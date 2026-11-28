@@ -26,6 +26,7 @@ func TestRegisterDateGroupedParameters(t *testing.T) {
 			require.NoError(t, db.InfoRegSet(ctx, reg, map[string]any{"Ключ": key}, map[string]any{"Момент": value}, nil))
 		}
 		params := map[string]any{"Д": moment, "Конец": next, "Даты": []any{moment, next}, "Строка": moment.Format(time.RFC3339)}
+		const mixedBounds = "Р.Момент МЕЖДУ (&Д) И (&Строка)"
 		same, all, later := []string{"bound", "offset"}, []string{"bound", "later", "offset"}, []string{"later"}
 		for _, tc := range []struct {
 			condition string
@@ -42,13 +43,18 @@ func TestRegisterDateGroupedParameters(t *testing.T) {
 			{"Р.Момент В (&Даты)", all},
 			{"(Р.Момент) МЕЖДУ ((&Д)) И (&Д)", same},
 			{"Р.Момент МЕЖДУ (&Д) И (&Конец)", all},
-			{"Р.Момент МЕЖДУ (&Д) И (&Строка)", same},
+			{mixedBounds, same},
 		} {
 			t.Run(tc.condition, func(t *testing.T) {
 				c, err := query.Compile("ВЫБРАТЬ Р.Ключ КАК Ключ ИЗ РегистрСведений.События КАК Р ГДЕ "+tc.condition,
 					query.CompileOpts{InfoRegs: registers, Dialect: db.Dialect(), Params: params})
 				require.NoError(t, err)
 				rows, _, err := query.Run(ctx, db, &c)
+				if tc.condition == mixedBounds && db.Dialect().Name() == "postgres" {
+					// As in a direct BETWEEN, PostgreSQL rejects the text bound.
+					require.ErrorContains(t, err, "SQLSTATE 42883", c.SQL)
+					return
+				}
 				require.NoError(t, err, c.SQL)
 				var got []string
 				for _, r := range rows {
