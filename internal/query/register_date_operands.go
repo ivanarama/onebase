@@ -121,18 +121,26 @@ func (tr *translator) dateInParam(pos int) bool {
 	return hasDate
 }
 
-func (tr *translator) addSQLiteDateParams(value any, register bool) string {
-	items, ok := value.([]any)
-	if !ok {
-		return tr.addSQLiteDateParam(value, register)
-	}
+// IN arrays ordinarily bind time.Time directly. On SQLite that would truncate
+// fractional seconds and leave UTC offsets incomparable with textual register dates.
+func (tr *translator) addSQLiteDateList(items []any) string {
 	var placeholders []string
 	for _, item := range items {
-		// addParam also ignores these empty entries in array parameters.
-		if item == nil || item == "" {
-			continue
+		var moment time.Time
+		switch v := item.(type) {
+		case time.Time:
+			moment = v
+		case *time.Time:
+			if v == nil {
+				placeholders = append(placeholders, "NULL")
+				continue
+			}
+			moment = *v
+		default:
+			continue // nil and empty string, as in addParam
 		}
-		placeholders = append(placeholders, tr.addSQLiteDateParam(item, register))
+		tr.args = append(tr.args, moment.UTC().Format(time.RFC3339Nano))
+		placeholders = append(placeholders, "ob_utc_datetime(?)")
 	}
 	return strings.Join(placeholders, ", ")
 }
@@ -141,7 +149,8 @@ func (tr *translator) addSQLiteDateParams(value any, register bool) string {
 // to the source text so parentheses, repeated parameters and aliases survive
 // emission, while string comparisons and scalar expressions stay unchanged.
 func (tr *translator) indexRegisterDateParams() map[int]int {
-	if dialectOrDefault(tr.opts.Dialect).Name() != "sqlite" || len(tr.paramValues) == 0 {
+	if dialectOrDefault(tr.opts.Dialect).Name() != "sqlite" || len(tr.paramValues) == 0 ||
+		(len(tr.opts.Registers)+len(tr.opts.InfoRegs)+len(tr.opts.AccountRegs) == 0) {
 		return nil
 	}
 	var fields map[int]int

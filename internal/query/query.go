@@ -4737,13 +4737,16 @@ func (tr *translator) dateBoundaryParamAt(idx int) bool {
 	return err == nil
 }
 
-func (tr *translator) addSQLiteDateParam(param any, register bool) string {
+func (tr *translator) addSQLiteDateParam(name string, register bool) string {
 	layout := time.RFC3339
 	if register {
 		layout = time.RFC3339Nano
 	}
 	var value any
-	switch v := param.(type) {
+	if items, ok := tr.paramValues[name].([]any); ok {
+		return tr.addSQLiteDateList(items)
+	}
+	switch v := tr.paramValues[name].(type) {
 	case string:
 		value = v // RFC3339 проверен общим решением для BETWEEN.
 	case time.Time:
@@ -4936,9 +4939,6 @@ func (tr *translator) dateFieldAt(idx int) bool {
 // Оборачиваем только поле того же прямого сравнения, чей параметр получил
 // ob_utc_datetime. SELECT/ORDER BY и сравнения строк не меняют представление.
 func (tr *translator) sqliteRegisterDateComparisonAt(idx int) bool {
-	if _, ok := tr.registerDateOperands[idx]; ok {
-		return true
-	}
 	if !tr.dateFieldAt(idx) || !tr.registerFieldAt(idx) {
 		return false
 	}
@@ -4951,7 +4951,8 @@ func (tr *translator) sqliteRegisterDateComparisonAt(idx int) bool {
 			return true
 		}
 	}
-	return false
+	_, grouped := tr.registerDateOperands[idx]
+	return grouped
 }
 
 // registerFieldAt — поле в позиции idx принадлежит источнику-регистру: по
@@ -6469,7 +6470,7 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 			registerDate := normalizeDate && tr.registerFieldAt(tr.sqliteDateParamField(tr.pos))
 			tr.advance()
 			if normalizeDate {
-				tr.emit(tr.addSQLiteDateParams(tr.paramValues[t.val], registerDate))
+				tr.emit(tr.addSQLiteDateParam(t.val, registerDate))
 			} else if tr.emptyRefParamAt(tr.pos - 1) {
 				tr.emit("NULL")
 			} else if tr.uuidParamComparedToStringField(tr.pos - 1) {
