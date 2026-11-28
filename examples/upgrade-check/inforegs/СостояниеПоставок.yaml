@@ -4,4 +4,4 @@ dimensions:
   - {name: КлючПоставки, type: string}
 resources:
   - {name: Срок, type: date}
-  - {name: Сумма, type: number, length: 12, scale: 2}
+  - {name: Сумма, type: 'number(12,2)'}
