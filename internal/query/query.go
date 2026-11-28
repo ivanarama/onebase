@@ -1145,6 +1145,8 @@ type translator struct {
 	onSourceAliases map[int]string    // текущий источник ПО каждого SELECT
 	columnSources   map[int][]columnSource
 	textComparisons map[int]bool
+
+	registerDateOperands map[int]int
 }
 
 // pendingRefJoin — отложенный авто-JOIN с глубиной скобок своего SELECT-scope:
@@ -4646,6 +4648,9 @@ func (tr *translator) sqliteDateParamComparedToField(idx int) bool {
 // Выражения над датами сохраняют прежнюю трансляцию. Строковая граница
 // регистра нормализуется только в паре с time.Time в прямом BETWEEN.
 func (tr *translator) sqliteDateParamField(idx int) int {
+	if field, ok := tr.registerDateOperands[idx]; ok {
+		return field
+	}
 	if dialectOrDefault(tr.opts.Dialect).Name() != "sqlite" {
 		return -1
 	}
@@ -4732,13 +4737,13 @@ func (tr *translator) dateBoundaryParamAt(idx int) bool {
 	return err == nil
 }
 
-func (tr *translator) addSQLiteDateParam(name string, register bool) string {
+func (tr *translator) addSQLiteDateParam(param any, register bool) string {
 	layout := time.RFC3339
 	if register {
 		layout = time.RFC3339Nano
 	}
 	var value any
-	switch v := tr.paramValues[name].(type) {
+	switch v := param.(type) {
 	case string:
 		value = v // RFC3339 проверен общим решением для BETWEEN.
 	case time.Time:
@@ -4931,6 +4936,9 @@ func (tr *translator) dateFieldAt(idx int) bool {
 // Оборачиваем только поле того же прямого сравнения, чей параметр получил
 // ob_utc_datetime. SELECT/ORDER BY и сравнения строк не меняют представление.
 func (tr *translator) sqliteRegisterDateComparisonAt(idx int) bool {
+	if _, ok := tr.registerDateOperands[idx]; ok {
+		return true
+	}
 	if !tr.dateFieldAt(idx) || !tr.registerFieldAt(idx) {
 		return false
 	}
@@ -6224,6 +6232,7 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 	tr.initSelectStates()
 	tr.assignRefJoinAliases()
 	tr.columnSources = indexColumnSources(tokens, opts, tr.sourceCtx)
+	tr.registerDateOperands = tr.indexRegisterDateParams()
 	tr.textComparisons = scalarTextComparisons(tokens, tr.sourceCtx)
 	tr.textEqIndex = positiveTextEqualities(tokens, tr.sourceCtx)
 	for {
@@ -6460,7 +6469,7 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 			registerDate := normalizeDate && tr.registerFieldAt(tr.sqliteDateParamField(tr.pos))
 			tr.advance()
 			if normalizeDate {
-				tr.emit(tr.addSQLiteDateParam(t.val, registerDate))
+				tr.emit(tr.addSQLiteDateParams(tr.paramValues[t.val], registerDate))
 			} else if tr.emptyRefParamAt(tr.pos - 1) {
 				tr.emit("NULL")
 			} else if tr.uuidParamComparedToStringField(tr.pos - 1) {
