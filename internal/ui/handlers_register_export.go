@@ -4,13 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"time"
 	"unicode/utf16"
 
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/storage"
-	"github.com/shopspring/decimal"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -85,14 +83,7 @@ func registerExcelValue(field metadata.Field, value any) any {
 	}
 	switch field.Type {
 	case metadata.FieldTypeNumber:
-		text := fmt.Sprint(value)
-		if number, err := decimal.NewFromString(text); err == nil && number.Exponent() >= -308 && number.Exponent() <= 308 {
-			if f, err := strconv.ParseFloat(text, 64); err == nil &&
-				len(number.Abs().Coefficient().String()) <= 15 && decimal.NewFromFloat(f).Equal(number) {
-				return f
-			}
-		}
-		return text
+		return excelNumberValue(value)
 	case metadata.FieldTypeDate:
 		if date, ok := value.(time.Time); ok {
 			return date
