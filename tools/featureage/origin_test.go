@@ -11,6 +11,7 @@ import (
 func TestFeatureageCLIUsesFirstParentForProvenance(t *testing.T) {
 	temp := t.TempDir()
 	binary := filepath.Join(temp, "featureage.exe")
+	//nolint:gosec // G204: the output executable is inside the private test directory.
 	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
