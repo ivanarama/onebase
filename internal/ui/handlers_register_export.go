@@ -102,7 +102,7 @@ func registerExcelValue(field metadata.Field, value any) any {
 	return value
 }
 
-func (s *Server) writeRegisterExcel(w http.ResponseWriter, r *http.Request, name string, fields []metadata.Field, rows []map[string]any, labelSuffix bool) {
+func (s *Server) writeRegisterExcel(w http.ResponseWriter, r *http.Request, name string, fields []metadata.Field, rows []map[string]any, infoRegister bool) {
 	book := excelize.NewFile()
 	defer func() { _ = book.Close() }()
 	dateStyle, err := book.NewStyle(&excelize.Style{CustomNumFmt: new("yyyy-mm-dd hh:mm:ss")})
@@ -128,6 +128,15 @@ func (s *Server) writeRegisterExcel(w http.ResponseWriter, r *http.Request, name
 		return book.SetCellValue("Sheet1", cell, value)
 	}
 	write := func() error {
+		if len(fields) > 0 {
+			last, err := excelize.CoordinatesToCellName(len(fields), len(rows)+1)
+			if err != nil {
+				return err
+			}
+			if err := book.SetSheetDimension("Sheet1", "A1:"+last); err != nil {
+				return err
+			}
+		}
 		for col, field := range fields {
 			cell, _ := excelize.CoordinatesToCellName(col+1, 1)
 			if err := setCellValue(cell, field.DisplayName(s.resolveLang(r))); err != nil {
@@ -135,8 +144,8 @@ func (s *Server) writeRegisterExcel(w http.ResponseWriter, r *http.Request, name
 			}
 			for rowIndex, row := range rows {
 				value := row[field.Name]
-				if labelSuffix && asString(row[field.Name+"_label"]) != "" {
-					value = row[field.Name+"_label"]
+				if infoRegister {
+					value = infoRegDisplayValue(field, row)
 				}
 				value = registerExcelValue(field, value)
 				cell, _ = excelize.CoordinatesToCellName(col+1, rowIndex+2)

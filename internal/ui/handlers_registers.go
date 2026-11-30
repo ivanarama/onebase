@@ -337,6 +337,22 @@ func (s *Server) resolveRegisterRows(ctx context.Context, rows []map[string]any,
 	}
 }
 
+// Metadata identifiers cannot contain NUL. Labels remain separate from raw
+// primary keys and user fields such as Product_label.
+const infoRegLabelSuffix = "\x00label"
+
+func infoRegDisplayValue(field metadata.Field, row map[string]any) any {
+	value := row[field.Name]
+	if field.RefEntity != "" {
+		if _, _, ok := uuidFromValue(value); ok {
+			if label, ok := row[field.Name+infoRegLabelSuffix].(string); ok && label != "" {
+				return label
+			}
+		}
+	}
+	return value
+}
+
 // resolveInfoRegRows подменяет UUID ссылочных измерений и ресурсов регистра
 // сведений на наименования (issue #44 — в списке регистра сведений показывались
 // id вместо представлений). Зеркало resolveRegisterRows.
@@ -352,7 +368,7 @@ func (s *Server) resolveInfoRegRows(ctx context.Context, rows []map[string]any, 
 	if len(cols) == 0 {
 		return
 	}
-	s.resolveRefColumns(ctx, rows, cols, "_label")
+	s.resolveRefColumns(ctx, rows, cols, infoRegLabelSuffix)
 }
 
 // resolveAccountRows резолвит reference-субконто (хранятся под ключами субконто<N>)

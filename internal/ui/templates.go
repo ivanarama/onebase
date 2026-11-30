@@ -239,6 +239,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		"listFilterPanelFields": listFilterPanelFields,
 		"listFilterChoices":     listFilterChoices,
 		"lower":                 strings.ToLower,
+		"infoRegDisplayValue":   infoRegDisplayValue,
 		"infoRegKeyValue":       infoRegKeyValue,
 		"gridLayoutAttr":        gridLayoutAttr,
 		"gridOrderAttr":         gridOrderAttr,
@@ -3801,8 +3802,8 @@ const tplInfoReg = `
 {{range .Rows}}{{$row := .}}<tr data-ob-list-row tabindex="-1" aria-selected="false"
   data-ob-detail='{{infoRegDetailPanel $.InfoReg $row $.Lang}}'>
   {{if $.InfoReg.Periodic}}<td>{{index $row "period"}}</td>{{end}}
-  {{range $.InfoReg.Dimensions}}<td>{{$lbl := index $row (printf "%s_label" .Name)}}{{if $lbl}}{{$lbl}}{{else}}{{index $row .Name}}{{end}}</td>{{end}}
-  {{range $.InfoReg.Resources}}<td style="font-weight:600">{{$lbl := index $row (printf "%s_label" .Name)}}{{if $lbl}}{{$lbl}}{{else}}{{index $row .Name}}{{end}}</td>{{end}}
+  {{range $.InfoReg.Dimensions}}<td>{{infoRegDisplayValue . $row}}</td>{{end}}
+  {{range $.InfoReg.Resources}}<td style="font-weight:600">{{infoRegDisplayValue . $row}}</td>{{end}}
   {{if $.CanDelete}}<td>
     <form method="POST" action="{{$.DeleteURL}}" style="display:inline"
           data-ob-confirm="{{t $.Lang "Удалить запись?"}}">

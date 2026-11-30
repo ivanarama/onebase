@@ -92,7 +92,7 @@ func TestRegisterExcelHTTPMatrix(t *testing.T) {
 		}
 		var infos []*metadata.InfoRegister
 		for _, periodic := range []bool{false, true} {
-			ir := &metadata.InfoRegister{Name: fmt.Sprintf("Rates%t", periodic), Periodic: periodic, Dimensions: []metadata.Field{{Name: "Owner", Type: metadata.FieldTypeString}, {Name: "Seq", Type: metadata.FieldTypeNumber, Length: 20, Scale: 2}}, Resources: []metadata.Field{{Name: "Value", Type: metadata.FieldTypeString}, {Name: "Amount", Type: metadata.FieldTypeNumber}, {Name: "Secret", Type: metadata.FieldTypeString}, {Name: "Product", Type: "reference:Goods", RefEntity: "Goods"}}}
+			ir := &metadata.InfoRegister{Name: fmt.Sprintf("Rates%t", periodic), Periodic: periodic, Dimensions: []metadata.Field{{Name: "Owner", Type: metadata.FieldTypeString}, {Name: "Seq", Type: metadata.FieldTypeNumber, Length: 20, Scale: 2}}, Resources: []metadata.Field{{Name: "Value", Type: metadata.FieldTypeString}, {Name: "Amount", Type: metadata.FieldTypeNumber}, {Name: "Value_label", Type: metadata.FieldTypeString}, {Name: "Product_label", Type: metadata.FieldTypeString}, {Name: "Secret", Type: metadata.FieldTypeString}, {Name: "Product", Type: "reference:Goods", RefEntity: "Goods"}}}
 			if err := db.MigrateInfoRegisters(ctx, []*metadata.InfoRegister{ir}); err != nil {
 				t.Fatal(err)
 			}
@@ -102,7 +102,7 @@ func TestRegisterExcelHTTPMatrix(t *testing.T) {
 					if periodic {
 						at = &period
 					}
-					if err := db.InfoRegSet(ctx, ir, map[string]any{"Owner": owner, "Seq": fmt.Sprintf("900719925474099%d.01", i)}, map[string]any{"Value": fmt.Sprintf("%s-row-%d", owner, i), "Amount": "-123456789012345", "Secret": "private-resource", "Product": product.String()}, at); err != nil {
+					if err := db.InfoRegSet(ctx, ir, map[string]any{"Owner": owner, "Seq": fmt.Sprintf("900719925474099%d.01", i)}, map[string]any{"Value": fmt.Sprintf("%s-row-%d", owner, i), "Amount": "-123456789012345", "Value_label": "Separate value", "Product_label": "Separate product", "Secret": "private-resource", "Product": product.String()}, at); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -154,6 +154,13 @@ func TestRegisterExcelHTTPMatrix(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
+					last, err := excelize.CoordinatesToCellName(len(rows[0]), len(rows))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if dim, err := book.GetSheetDimension("Sheet1"); err != nil || dim != "A1:"+last {
+						t.Fatalf("streaming reader bounds = %q, want A1:%s, err=%v", dim, last, err)
+					}
 					if len(table) == 0 && len(rows) != 1 {
 						t.Fatalf("empty export has data: %v", rows)
 					}
@@ -185,6 +192,23 @@ func TestRegisterExcelHTTPMatrix(t *testing.T) {
 						}
 						if !reflect.DeepEqual(rows, table) {
 							t.Fatalf("HTML/XLSX differ for %s: \nHTML %v\nXLSX %v", link, table, rows)
+						}
+					}
+					if strings.HasPrefix(path, "/ui/inforeg/") {
+						for col, name := range rows[0] {
+							for _, row := range rows[1:] {
+								switch name {
+								case "Value":
+									if !strings.HasPrefix(row[col], "mine-row-") {
+										t.Fatalf("stored Value replaced: %q", row[col])
+									}
+								case "Value_label", "Product_label", "Product":
+									want := map[string]string{"Value_label": "Separate value", "Product_label": "Separate product", "Product": "Chair"}[name]
+									if row[col] != want {
+										t.Fatalf("%s = %q, want %q", name, row[col], want)
+									}
+								}
+							}
 						}
 					}
 					serialized := fmt.Sprint(rows)
