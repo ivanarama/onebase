@@ -304,7 +304,11 @@ func (c *vtColumns) CallMethod(name string, args []any) any {
 		return nil
 	case "удалить", "delete":
 		if idx := c.vt.colIndex(strArg(args, 0)); idx >= 0 {
+			key := strings.ToLower(c.vt.columns[idx])
 			c.vt.columns = append(c.vt.columns[:idx], c.vt.columns[idx+1:]...)
+			for _, row := range c.vt.rows {
+				delete(row, key)
+			}
 		}
 	}
 	return nil
