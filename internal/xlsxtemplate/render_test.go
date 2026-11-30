@@ -194,6 +194,8 @@ func TestRenderBytesWritesNumericTagsAsNumbers(t *testing.T) {
 	must(f.SetCellStr(sheet, "G1", "{{ИНН | number:0}}"))
 	must(f.SetCellStr(sheet, "H1", "Итого: {{Сумма | number:2}}"))
 	must(f.SetCellStr(sheet, "I1", "{{Итог.Товары.Сумма | number:2}}"))
+	must(f.SetCellStr(sheet, "J1", "{{КрупнаяСумма | currency}}"))
+	must(f.SetCellStr(sheet, "K1", "{{КрупнаяСумма}}"))
 	must(f.SetCellStr(sheet, "A3", "{{Товары.Количество}}"))
 	must(f.SetCellStr(sheet, "B3", "{{Товары.Сумма | number:2}}"))
 	custom := "#,##0.00\" руб.\""
@@ -207,8 +209,9 @@ func TestRenderBytesWritesNumericTagsAsNumbers(t *testing.T) {
 
 	result, err := RenderBytes(input.Bytes(), &printform.RenderContext{
 		Document: map[string]any{
-			"Сумма": decimal.RequireFromString("1250.456"),
-			"ИНН":   "0012345678",
+			"Сумма":        decimal.RequireFromString("1250.456"),
+			"КрупнаяСумма": decimal.RequireFromString("999999999999999.99"),
+			"ИНН":          "0012345678",
 		},
 		TableParts: map[string][]map[string]any{
 			"Товары": {
@@ -246,6 +249,8 @@ func TestRenderBytesWritesNumericTagsAsNumbers(t *testing.T) {
 	// сколько просили в теге; свой формат автора бланка не перетирается.
 	assertNumFmt(t, out, sheet, "B1", "0.00")
 	assertNumFmt(t, out, sheet, "D1", "0")
+	assertTextCell(t, out, sheet, "J1", "999999999999999.99")
+	assertTextCell(t, out, sheet, "K1", "999999999999999.99")
 	assertNumFmt(t, out, sheet, "E1", custom)
 	if got, _ := out.GetCellValue(sheet, "B1"); got != "1250.46" {
 		t.Errorf("B1 formatted = %q, want 1250.46", got)
