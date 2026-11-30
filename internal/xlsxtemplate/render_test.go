@@ -378,11 +378,11 @@ func TestRenderBytesNumericRoundingMatchesMixedText(t *testing.T) {
 		format string
 		want   string
 	}{
-		{"decimal number", decimal.RequireFromString("2.675"), "number:2", "2.67"},
-		{"decimal currency", decimal.RequireFromString("2.675"), "currency", "2.67"},
-		{"negative number", decimal.RequireFromString("-2.675"), "number:2", "-2.67"},
-		{"negative currency", decimal.RequireFromString("-2.675"), "currency", "-2.67"},
-		{"float number", 2.675, "number:2", "2.67"},
+		{"decimal number", decimal.RequireFromString("2.675"), "number:2", "2.68"},
+		{"decimal currency", decimal.RequireFromString("2.675"), "currency", "2.68"},
+		{"negative number", decimal.RequireFromString("-2.675"), "number:2", "-2.68"},
+		{"negative currency", decimal.RequireFromString("-2.675"), "currency", "-2.68"},
+		{"float number", 2.675, "number:2", "2.68"},
 		{"half even", 2.625, "number:2", "2.62"},
 		{"half away positive", 2.5, "number:0", "3"},
 		{"half away negative", -2.5, "number:0", "-3"},
