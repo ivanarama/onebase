@@ -511,6 +511,7 @@
 |---|---|---|---|---|
 | 186 | [186-managed-index-reconciliation.md](186-managed-index-reconciliation.md) | Учёт владения индексами сущностей, атомарное согласование `indexes:` с YAML и явное принятие legacy-индексов (#1566) | ~8–11 дней | 📋 Проектирование |
 | 217 | [217-legacy-schema-index-transition.md](217-legacy-schema-index-transition.md) | Переход исторических имён, карты полей и индексов: точное владение, атомарный перенос и публичная SQLite/PostgreSQL-приёмка (#2370–#2373) | ~12,5–19,5 дня | 📋 Проектирование |
+| 218 | [218-json-number-contract.md](218-json-number-contract.md) | Точная передача чисел в REST и CLI, приёмка на SQLite и PostgreSQL (#2678, #2695) | ~3–4 дня | 📋 Проектирование |
 
 ### Направление Ф — производительность конструктора
 
