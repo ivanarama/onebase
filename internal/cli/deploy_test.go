@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/configdb"
 	"github.com/ivantit66/onebase/internal/dbtest"
 	"github.com/ivantit66/onebase/internal/storage"
@@ -94,6 +95,22 @@ func TestDeployReleaseKeepsPriorVersionOnFailure(t *testing.T) {
 		_, err = deployRelease(ctx, db, repo, dir, "invalid")
 		require.ErrorContains(t, err, "load project")
 		assertOriginal(t)
+
+		prior, err := project.LoadFromDB(ctx, repo)
+		require.NoError(t, err)
+		entity := prior.Entities[0]
+		for i := 0; i < 2; i++ {
+			require.NoError(t, db.Upsert(ctx, entity.Name, uuid.New(), map[string]any{"Title": "same"}, entity))
+		}
+		prior.Close()
+		withIndex := good + "indexes:\n  - fields: [Title]\n    unique: true\n"
+		require.NoError(t, os.WriteFile(item, []byte(withIndex), 0o600))
+		_, err = deployRelease(ctx, db, repo, dir, "conflicting index")
+		require.ErrorContains(t, err, "migrate entities")
+		assertOriginal(t)
+		var saved int
+		require.NoError(t, db.QueryRow(ctx, "SELECT count(*) FROM item WHERE title = 'same'").Scan(&saved))
+		require.Equal(t, 2, saved)
 
 		require.NoError(t, os.WriteFile(item, []byte(good), 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "catalogs", "NewItem.yaml"), []byte("name: NewItem\n"), 0o600))
