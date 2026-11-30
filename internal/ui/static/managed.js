@@ -5010,7 +5010,9 @@ function obManagedIdleManager(env) {
   }
   function schedule(t, ms) {
     if (t.handle) env.clearTimeout(t.handle);
-    t.handle = env.setTimeout(function () { tick(t); }, Math.max(0, ms));
+    // Browsers accept signed 32-bit delays. tick() checks the remaining time
+    // against the full interval when a long wait reaches the end of this chunk.
+    t.handle = env.setTimeout(function () { tick(t); }, Math.min(2147483647, Math.max(0, ms)));
   }
   function tick(t) {
     t.handle = null;
