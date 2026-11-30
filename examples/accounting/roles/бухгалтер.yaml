@@ -1,12 +1,14 @@
 name: Бухгалтер
 description: Полный доступ к бухгалтерскому учёту
 permissions:
-  processors: {}
+  processors:
+    ЗаполнитьТестовуюБазу: [run]
   catalogs:
     Контрагент: [read, write]
     Номенклатура: [read, write]
     Организация: [read, write]
     Склад: [read, write]
+    Договор: [read, write]
   documents:
     ПоступлениеТоваров: [read, write, post, unpost]
     РеализацияТоваров: [read, write, post, unpost]
@@ -16,9 +18,20 @@ permissions:
     ПоступлениеНаРасчётныйСчёт: [read, write, post, unpost]
     АвансовыйОтчёт: [read, write, post, unpost]
     ЗакрытиеМесяца: [read, write, post, unpost]
+    БухгалтерскаяОперация: [read, write, post, unpost]
+    ЗабалансоваяОперация: [read, write, post, unpost]
+    СписаниеМатериалов: [read, write, post, unpost]
+    ПеремещениеТоваров: [read, write, post, unpost]
+    КомплектацияНоменклатуры: [read, write, post, unpost]
+    ЗачётАванса: [read, write, post, unpost]
   registers:
     БухУчёт: [read]
+    Запасы: [read]
+    ЗабалансовыйУчёт: [read]
   reports:
+    РасчётыПоДоговорам: [run]
+    ЗабалансоваяВедомость: [run]
+    ОстаткиЗапасов: [run]
     ОборотноСальдовая: [run]
     ОборотыЗаПериод: [run]
     ГлавнаяКнига: [run]

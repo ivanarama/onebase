@@ -1,0 +1,27 @@
+name: ЗачётАванса
+title: Зачёт аванса
+numerator:
+  prefix: "ЗА-"
+  length: 5
+  period: year
+posting: true
+fields:
+  - name: Дата
+    type: date
+  - name: Номер
+    type: string
+  - name: Организация
+    type: reference:Организация
+    required: true
+  - name: Контрагент
+    type: reference:Контрагент
+    required: true
+  - name: Договор
+    type: reference:Договор
+    required: true
+  - name: Сторона
+    type: enum:СторонаРасчётов
+    required: true
+  - name: Сумма
+    type: number
+    required: true

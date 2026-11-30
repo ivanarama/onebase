@@ -1,0 +1,16 @@
+name: ЗабалансовыйУчёт
+title: Забалансовый учёт имущества
+dimensions:
+  - name: Организация
+    type: reference:Организация
+  - name: Счёт
+    type: string
+  - name: Контрагент
+    type: reference:Контрагент
+  - name: Номенклатура
+    type: reference:Номенклатура
+resources:
+  - name: Количество
+    type: number(18,6)
+  - name: Сумма
+    type: number(18,2)

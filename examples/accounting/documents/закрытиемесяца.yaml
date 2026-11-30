@@ -15,3 +15,6 @@ fields:
     type: string
   - name: Комментарий
     type: string
+  - name: РеформацияБаланса
+    title: Реформация баланса за год (31 декабря)
+    type: bool

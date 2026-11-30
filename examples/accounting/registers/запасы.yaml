@@ -1,0 +1,9 @@
+name: Запасы
+dimensions:
+  - { name: Организация, type: "reference:Организация" }
+  - { name: Склад, type: "reference:Склад" }
+  - { name: Номенклатура, type: "reference:Номенклатура" }
+  - { name: СчётЗапасов, type: string }
+resources:
+  - { name: Количество, type: number }
+  - { name: Сумма, type: number }

@@ -1,0 +1,34 @@
+name: ЗабалансоваяОперация
+title: Забалансовая операция
+posting: true
+numerator:
+  prefix: "ЗБ-"
+  length: 6
+  period: year
+fields:
+  - name: Номер
+    type: string
+  - name: Дата
+    type: date
+    default: сейчас
+  - name: Организация
+    type: reference:Организация
+    default: константа.Организация
+  - name: Содержание
+    type: string
+tableparts:
+  - name: Движения
+    fields:
+      - name: Сторона
+        type: enum:СторонаПроводки
+      - name: Счёт
+        type: enum:ЗабалансовыйСчёт
+      - name: Контрагент
+        title: Владелец имущества
+        type: reference:Контрагент
+      - name: Номенклатура
+        type: reference:Номенклатура
+      - name: Количество
+        type: number(18,6)
+      - name: Сумма
+        type: number(18,2)

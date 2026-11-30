@@ -325,7 +325,7 @@ jobs:
           trap 'rm -rf "$tmp"' EXIT
           go build -o "$tmp/onebase" ./cmd/onebase
           failed=0
-          for ex in trade crm finance tasks cms; do
+          for ex in trade crm finance tasks cms accounting; do
             echo "::group::seed $ex"
             if ! "$tmp/onebase" migrate --project "examples/$ex" --sqlite "$tmp/seed-$ex.db"; then
               echo "::error::$ex: миграция не прошла"

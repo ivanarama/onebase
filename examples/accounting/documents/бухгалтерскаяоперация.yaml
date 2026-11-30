@@ -1,0 +1,49 @@
+name: БухгалтерскаяОперация
+title: Бухгалтерская операция
+posting: true
+numerator:
+  prefix: "ОП-"
+  length: 6
+  period: year
+fields:
+  - name: Номер
+    type: string
+  - name: Дата
+    type: date
+    default: сейчас
+  - name: Организация
+    type: reference:Организация
+    default: константа.Организация
+  - name: ВводНачальныхОстатков
+    title: Начальные остатки (заполните один счёт строки)
+    type: bool
+  - name: Сторно
+    title: Сторно (записать с обратным знаком)
+    type: bool
+  - name: Содержание
+    type: string
+tableparts:
+  - name: Проводки
+    fields:
+      - name: СчётДт
+        type: string
+      - name: СчётКт
+        type: string
+      - name: Сумма
+        type: number(18,2)
+      - name: Контрагент
+        type: reference:Контрагент
+      - name: Договор
+        type: reference:Договор
+      - name: НоменклатураДт
+        type: reference:Номенклатура
+      - name: СкладДт
+        type: reference:Склад
+      - name: КоличествоДт
+        type: number(18,6)
+      - name: НоменклатураКт
+        type: reference:Номенклатура
+      - name: СкладКт
+        type: reference:Склад
+      - name: КоличествоКт
+        type: number(18,6)

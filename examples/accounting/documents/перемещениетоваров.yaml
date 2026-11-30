@@ -1,0 +1,17 @@
+name: ПеремещениеТоваров
+title: Перемещение товаров и материалов
+posting: true
+numerator: {prefix: "ПМ-", length: 5, period: year}
+fields:
+  - {name: Дата, type: date, default: сейчас}
+  - {name: Номер, type: string}
+  - {name: Организация, type: "reference:Организация"}
+  - {name: СкладОтправитель, type: "reference:Склад"}
+  - {name: СкладПолучатель, type: "reference:Склад"}
+  - {name: Комментарий, type: string}
+tableparts:
+  - name: Товары
+    fields:
+      - {name: Номенклатура, type: "reference:Номенклатура"}
+      - {name: Количество, type: number}
+      - {name: Себестоимость, type: number}

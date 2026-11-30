@@ -2,4 +2,5 @@ name: Прочее
 title: Прочие операции
 order: 30
 contents:
+  processors: [ЗаполнитьТестовуюБазу]
   documents: [АвансовыйОтчёт]
