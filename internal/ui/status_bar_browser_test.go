@@ -16,13 +16,21 @@ import (
 func TestStatusBarBrowserAcceptance(t *testing.T) {
 	browseracceptance.Require(t)
 	var calls atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if calls.Add(1) == 2 {
+	var hidden atomic.Bool
+	source := http.NewServeMux()
+	source.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if hidden.Load() {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		_, _ = fmt.Fprint(w, "ready")
-	}))
+	})
+	source.HandleFunc("POST /visibility", func(w http.ResponseWriter, r *http.Request) {
+		hidden.Store(r.URL.Query().Get("hidden") == "true")
+		w.WriteHeader(http.StatusNoContent)
+	})
+	upstream := httptest.NewServer(source)
 	defer upstream.Close()
 	s := newStatusBarTestServer(t)
 	program, err := parser.New(lexer.New(fmt.Sprintf(`Функция Строка() Экспорт
@@ -49,6 +57,7 @@ func TestStatusBarBrowserAcceptance(t *testing.T) {
 	english := mountedLocalizedStatusBarTestServer(t, newStatusBarTestServer(t), "en", "Оператор")
 	browseracceptance.Run(t, "status-bar", map[string]string{
 		"OB_ACCEPTANCE_URL":               server.URL,
+		"OB_ACCEPTANCE_STATUS_BAR_SOURCE": upstream.URL,
 		"OB_ACCEPTANCE_STATUS_BAR_EN_URL": english.URL,
 	})
 	if calls.Load() < 3 {
