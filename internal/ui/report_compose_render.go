@@ -86,10 +86,10 @@ func (h *htmlComposeSink) groupMarker(level int) string {
 // measureCells выводит ячейки показателей строки: выравнивание + условное
 // оформление по styles[поле]. Общий код для строк группы, подытога и детали
 // (раньше один и тот же цикл был скопирован трижды).
-func (h *htmlComposeSink) measureCells(vals map[string]any, styles map[string]report.CellStyle) {
-	for _, m := range h.spec.Measures {
+func (h *htmlComposeSink) measureCells(vals map[string]any, values []any, styles map[string]report.CellStyle) {
+	for i, m := range h.spec.Measures {
 		cell := joinStyles(measureAlign(m), cssOf(styles[m.Field]))
-		h.b.WriteString(`<td class="num" style="` + html.EscapeString(cell) + `">` + html.EscapeString(fmtMeasure(vals[m.Field], m)) + `</td>`)
+		h.b.WriteString(`<td class="num" style="` + html.EscapeString(cell) + `">` + html.EscapeString(fmtMeasure(composedCell(vals, values, i, m.Field), m)) + `</td>`)
 	}
 }
 
@@ -98,7 +98,7 @@ func (h *htmlComposeSink) group(g *compose.Group, level int, path string) {
 	rowStyle := joinStyles(cssOf(g.Styles[""]), h.hiddenStyle(level))
 	fmt.Fprintf(h.b, `<tr class="grp" data-group="%s" data-level="%d" style="%s"><td style="%s">%s %s</td>`,
 		html.EscapeString(path), level, html.EscapeString(rowStyle), pad, h.groupMarker(level), html.EscapeString(fmtVal(g.Key)))
-	h.measureCells(g.Subtotals, g.Styles)
+	h.measureCells(g.Subtotals, g.MeasureValues, g.Styles)
 	h.b.WriteString(`</tr>`)
 }
 
@@ -119,7 +119,7 @@ func (h *htmlComposeSink) detail(d compose.DetailRow, level int, path string) {
 	if !linked {
 		fmt.Fprintf(h.b, `<td style="padding-left:%dpx"></td>`, 8+level*18)
 	}
-	h.measureCells(d.Values, d.Styles)
+	h.measureCells(d.Values, nil, d.Styles)
 	h.b.WriteString(`</tr>`)
 }
 
@@ -127,15 +127,15 @@ func (h *htmlComposeSink) subtotal(g *compose.Group, level int, path string) {
 	rowStyle := joinStyles(cssOf(g.Styles[""]), h.hiddenStyle(level))
 	fmt.Fprintf(h.b, `<tr class="subtotal" data-parent="%s" style="%s"><td style="padding-left:%dpx">··· %s: %s ···</td>`,
 		html.EscapeString(path), html.EscapeString(rowStyle), 8+level*18, html.EscapeString(h.labels.subtotal), html.EscapeString(fmtVal(g.Key)))
-	h.measureCells(g.Subtotals, g.Styles)
+	h.measureCells(g.Subtotals, g.MeasureValues, g.Styles)
 	h.b.WriteString(`</tr>`)
 }
 
-func (h *htmlComposeSink) grand(grand map[string]any) {
+func (h *htmlComposeSink) grand(grand map[string]any, values []any) {
 	// У общего итога нет условного оформления — measureCells с nil-стилями даёт
 	// те же ячейки (только выравнивание), что и прежний отдельный код.
 	h.b.WriteString(`<tr class="grand"><td>` + html.EscapeString(h.labels.grand) + `</td>`)
-	h.measureCells(grand, nil)
+	h.measureCells(grand, values, nil)
 	h.b.WriteString(`</tr>`)
 }
 

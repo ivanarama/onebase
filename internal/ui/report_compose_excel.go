@@ -62,29 +62,29 @@ type excelComposeSink struct {
 
 // row добавляет строку: подпись в первой колонке + значения показателей
 // (numForExcel: nil → пустая ячейка, иначе float64).
-func (e *excelComposeSink) row(label string, vals map[string]any) {
+func (e *excelComposeSink) row(label string, vals map[string]any, values []any) {
 	r := make([]any, e.colCount)
 	r[0] = label
 	for i, m := range e.spec.Measures {
-		r[i+1] = measureCellForExcel(vals[m.Field], m)
+		r[i+1] = measureCellForExcel(composedCell(vals, values, i, m.Field), m)
 	}
 	e.rows = append(e.rows, r)
 }
 
 func (e *excelComposeSink) group(g *compose.Group, level int, _ string) {
-	e.row(strings.Repeat("  ", level)+fmtVal(g.Key), g.Subtotals)
+	e.row(strings.Repeat("  ", level)+fmtVal(g.Key), g.Subtotals, g.MeasureValues)
 }
 
 func (e *excelComposeSink) detail(d compose.DetailRow, level int, _ string) {
 	// Первая ячейка детали — только отступ (зеркалит HTML-рендер). Осмысленный
 	// идентификатор строки (ссылка на документ) — задача B3 (detail_link).
-	e.row(strings.Repeat("  ", level), d.Values)
+	e.row(strings.Repeat("  ", level), d.Values, nil)
 }
 
 func (e *excelComposeSink) subtotal(g *compose.Group, level int, _ string) {
-	e.row(fmt.Sprintf("%s··· %s: %s ···", strings.Repeat("  ", level), e.labels.subtotal, fmtVal(g.Key)), g.Subtotals)
+	e.row(fmt.Sprintf("%s··· %s: %s ···", strings.Repeat("  ", level), e.labels.subtotal, fmtVal(g.Key)), g.Subtotals, g.MeasureValues)
 }
 
-func (e *excelComposeSink) grand(grand map[string]any) {
-	e.row(e.labels.grand, grand)
+func (e *excelComposeSink) grand(grand map[string]any, values []any) {
+	e.row(e.labels.grand, grand, values)
 }
