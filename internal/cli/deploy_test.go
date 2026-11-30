@@ -1,7 +1,14 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/ivantit66/onebase/internal/configdb"
+	"github.com/ivantit66/onebase/internal/dbtest"
+	"github.com/ivantit66/onebase/internal/storage"
+	"github.com/stretchr/testify/require"
 
 	"github.com/ivantit66/onebase/internal/project"
 )
@@ -53,4 +60,55 @@ func TestDeployVersionMessage(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDeployReleaseKeepsPriorVersionOnFailure(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := t.Context()
+		dir := t.TempDir()
+		require.NoError(t, project.Scaffold(dir, "DeployTest"))
+		const good = "name: Item\nfields:\n  - {name: Title, type: string}\n"
+		item := filepath.Join(dir, "catalogs", "Item.yaml")
+		require.NoError(t, os.WriteFile(item, []byte(good), 0o600))
+		repo := configdb.New(db)
+		require.NoError(t, repo.EnsureSchema(ctx))
+		first, err := deployRelease(ctx, db, repo, dir, "one")
+		require.NoError(t, err)
+		assertOriginal := func(t *testing.T) {
+			t.Helper()
+			versions, err := repo.ListVersions(ctx, 0)
+			require.NoError(t, err)
+			require.Len(t, versions, 1)
+			require.Equal(t, first.ID, versions[0].ID)
+			restarted, err := project.LoadFromDB(ctx, repo)
+			require.NoError(t, err)
+			defer restarted.Close()
+			require.Len(t, restarted.Entities, 1)
+			require.Equal(t, "Item", restarted.Entities[0].Name)
+			raw, found, err := repo.ReadFile(ctx, "catalogs/Item.yaml")
+			require.NoError(t, err)
+			require.True(t, found)
+			require.Equal(t, good, string(raw))
+		}
+		require.NoError(t, os.WriteFile(item, []byte("name: Item\nfields: ["), 0o600))
+		_, err = deployRelease(ctx, db, repo, dir, "invalid")
+		require.ErrorContains(t, err, "load project")
+		assertOriginal(t)
+
+		require.NoError(t, os.WriteFile(item, []byte(good), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "catalogs", "NewItem.yaml"), []byte("name: NewItem\n"), 0o600))
+		_, err = db.Exec(ctx, "CREATE UNIQUE INDEX audit_release_message ON _config_versions(message)")
+		require.NoError(t, err)
+		_, err = deployRelease(ctx, db, repo, dir, "one")
+		require.ErrorContains(t, err, "config version")
+		assertOriginal(t)
+		exists, err := db.TableExists(ctx, "newitem")
+		require.NoError(t, err)
+		require.False(t, exists)
+		_, err = deployRelease(ctx, db, repo, dir, "two")
+		require.NoError(t, err)
+		exists, err = db.TableExists(ctx, "newitem")
+		require.NoError(t, err)
+		require.True(t, exists)
+	})
 }
