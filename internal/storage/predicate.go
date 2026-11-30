@@ -311,8 +311,7 @@ func ValidatePredicateNumberValue(field *metadata.Field, value any) error {
 	if field == nil || isPredicateNull(value) {
 		return nil
 	}
-	_, err := canonicalNumberArg(*field, value)
-	return err
+	return ValidateNumberValue(*field, value)
 }
 
 func predicateEntityHasField(entity *metadata.Entity, field string) bool {
