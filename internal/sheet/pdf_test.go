@@ -387,3 +387,37 @@ func TestColumnWidthsClampedToUsable(t *testing.T) {
 		t.Errorf("суммарная ширина %.2fмм существенно меньше usable %.2fмм — клампинг переусердствовал", sum, usable)
 	}
 }
+
+func TestPDFBorderUsesCellColor(t *testing.T) {
+	cases := []struct {
+		name    string
+		cell    Cell
+		color   [3]int
+		strokes int
+	}{
+		{"empty cell with right side removed", Cell{Border: "thin", BorderColor: "#ccc085",
+			BorderLeft: "thin", BorderTop: "thin", BorderRight: "none", BorderBottom: "thin"},
+			[3]int{204, 192, 133}, 3},
+		{"whole cell", Cell{Border: "thin", BorderColor: "#abcdef"}, [3]int{171, 205, 239}, 0},
+		{"missing color", Cell{BorderTop: "thin"}, [3]int{}, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pdf := fpdf.New("P", "mm", "A4", "")
+			pdf.SetCompression(false)
+			pdf.AddPage()
+			drawCellBorder(pdf, &tc.cell, 10, 10, 25, 5)
+			r, g, b := pdf.GetDrawColor()
+			if got := [3]int{r, g, b}; got != tc.color {
+				t.Fatalf("border color = %v, want %v", got, tc.color)
+			}
+			var data bytes.Buffer
+			if err := pdf.Output(&data); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Count(data.String(), " l S"); got != tc.strokes {
+				t.Errorf("individual borders = %d, want %d", got, tc.strokes)
+			}
+		})
+	}
+}

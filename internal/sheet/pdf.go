@@ -688,19 +688,25 @@ func drawCellPicture(pdf *fpdf.Fpdf, pic string, x, y, w, h float64) {
 // drawCellBorder рисует рамку ячейки. Per-side границы (BorderLeft/Top/Right/
 // Bottom) имеют приоритет: каждая сторона рисуется отдельной линией своей
 // толщиной (thin=0.2/medium=0.4/thick=0.6мм). Иначе — legacy-пресет Border
-// ("all"/"thin"/"thick"/"none"/"") целиком прямоугольником. Цвет — чёрный.
+// ("all"/"thin"/"thick"/"none"/"") целиком прямоугольником. Цвет берётся из макета.
 func drawCellBorder(pdf *fpdf.Fpdf, cell *Cell, x, y, w, h float64) {
-	if hasPerSideBorders(cell) {
+	preset := strings.ToLower(strings.TrimSpace(cell.Border))
+	perSide := hasPerSideBorders(cell)
+	if !perSide && (preset == "" || preset == "none") {
+		return
+	}
+	r, g, b, _ := parseHexColor(cell.BorderColor)
+	pdf.SetDrawColor(r, g, b)
+	if perSide {
 		drawPerSideBorders(pdf, cell, x, y, w, h)
 		return
 	}
-	preset := strings.ToLower(strings.TrimSpace(cell.Border))
 	var lw float64
 	switch preset {
-	case "", "none":
-		return
 	case "thick":
 		lw = 0.5
+	case "medium":
+		lw = 0.4
 	case "hair":
 		lw = 0.25 * ptToMM
 	case "thin", "all":
@@ -709,13 +715,11 @@ func drawCellBorder(pdf *fpdf.Fpdf, cell *Cell, x, y, w, h float64) {
 		lw = 0.2
 	}
 	pdf.SetLineWidth(lw)
-	pdf.SetDrawColor(0, 0, 0)
 	pdf.Rect(x, y, w, h, "D")
 }
 
 // drawPerSideBorders рисует каждую заданную сторону рамки отдельной линией.
 func drawPerSideBorders(pdf *fpdf.Fpdf, cell *Cell, x, y, w, h float64) {
-	pdf.SetDrawColor(0, 0, 0)
 	if lw := sideWidthMM(cell.BorderTop); lw > 0 {
 		pdf.SetLineWidth(lw)
 		pdf.Line(x, y, x+w, y)
