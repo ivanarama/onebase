@@ -78,10 +78,10 @@ var errIfMatchRequired = errors.New("If-Match header is required")
 // Делаем это вручную через generic map, чтобы пользователю не нужно было
 // оборачивать поля в "fields": {...}.
 func decodeBody(r *http.Request) (createUpdateBody, error) {
-	return decodeRESTBody(r)
+	return decodeRESTBody(r, nil)
 }
 
-func decodeRESTBody(r *http.Request) (createUpdateBody, error) {
+func decodeRESTBody(r *http.Request, entity *metadata.Entity) (createUpdateBody, error) {
 	var raw map[string]json.RawMessage
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(&raw); err != nil {
@@ -97,10 +97,33 @@ func decodeRESTBody(r *http.Request) (createUpdateBody, error) {
 		}
 		return createUpdateBody{}, fmt.Errorf("invalid trailing data: %w", err)
 	}
-	body := createUpdateBody{Fields: make(map[string]any, len(raw))}
+	var body createUpdateBody
 	if v, ok := raw["__tableparts"]; ok {
-		if err := json.Unmarshal(v, &body.TablePartRows); err != nil {
+		var parts map[string][]map[string]json.RawMessage
+		if err := json.Unmarshal(v, &parts); err != nil {
 			return createUpdateBody{}, fmt.Errorf("__tableparts: %w", err)
+		}
+		body.TablePartRows = make(map[string][]map[string]any, len(parts))
+		for part, rows := range parts {
+			var fields []metadata.Field
+			if entity != nil {
+				for _, tp := range entity.TableParts {
+					if strings.EqualFold(tp.Name, part) {
+						fields = tp.Fields
+						break
+					}
+				}
+			}
+			numbers := restNumberFields(fields)
+			decoded := make([]map[string]any, len(rows))
+			for i, row := range rows {
+				values, err := decodeRESTFields(row, numbers)
+				if err != nil {
+					return createUpdateBody{}, fmt.Errorf("__tableparts.%s[%d]: %w", part, i, err)
+				}
+				decoded[i] = values
+			}
+			body.TablePartRows[part] = decoded
 		}
 		delete(raw, "__tableparts")
 	}
@@ -110,21 +133,56 @@ func decodeRESTBody(r *http.Request) (createUpdateBody, error) {
 		}
 		delete(raw, "__action")
 	}
-	for k, v := range raw {
+	for k := range raw {
 		if strings.HasPrefix(k, "__") {
 			return createUpdateBody{}, fmt.Errorf("unknown metadata field %q", k)
 		}
-		var val any
-		if err := json.Unmarshal(v, &val); err != nil {
-			return createUpdateBody{}, fmt.Errorf("%s: %w", k, err)
-		}
-		body.Fields[k] = val
 	}
+	var fields []metadata.Field
+	if entity != nil {
+		fields = entity.Fields
+	}
+	values, err := decodeRESTFields(raw, restNumberFields(fields))
+	if err != nil {
+		return createUpdateBody{}, err
+	}
+	body.Fields = values
 	return body, nil
 }
 
+func restNumberFields(fields []metadata.Field) map[string]metadata.Field {
+	numbers := make(map[string]metadata.Field)
+	for _, f := range fields {
+		if f.Type == metadata.FieldTypeNumber {
+			numbers[strings.ToLower(f.Name)] = f
+		}
+	}
+	return numbers
+}
+
+func decodeRESTFields(raw map[string]json.RawMessage, numbers map[string]metadata.Field) (map[string]any, error) {
+	values := make(map[string]any, len(raw))
+	for name, v := range raw {
+		var value any
+		var err error
+		if field, ok := numbers[strings.ToLower(name)]; ok && len(v) > 0 && (v[0] == '-' || v[0] >= '0' && v[0] <= '9') {
+			value, err = storage.ParseJSONNumber(json.Number(v))
+			if err == nil {
+				err = storage.ValidateNumberValue(field, value)
+			}
+		} else {
+			err = json.Unmarshal(v, &value)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		values[name] = value
+	}
+	return values, nil
+}
+
 func decodeBodyForEntity(r *http.Request, entity *metadata.Entity) (createUpdateBody, error) {
-	body, err := decodeRESTBody(r)
+	body, err := decodeRESTBody(r, entity)
 	if err != nil {
 		return createUpdateBody{}, err
 	}
@@ -141,7 +199,7 @@ func decodeOptionalBodyForEntity(r *http.Request, entity *metadata.Entity) (crea
 	if r.Body == nil || r.ContentLength == 0 {
 		return createUpdateBody{}, false, nil
 	}
-	body, err := decodeRESTBody(r)
+	body, err := decodeRESTBody(r, entity)
 	if errors.Is(err, io.EOF) {
 		return createUpdateBody{}, false, nil
 	}

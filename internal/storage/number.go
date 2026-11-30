@@ -72,6 +72,12 @@ func canonicalNumberArg(f metadata.Field, v any) (any, error) {
 	return text, nil
 }
 
+// ValidateNumberValue checks whether the field can store a value with its declared scale.
+func ValidateNumberValue(field metadata.Field, value any) error {
+	_, err := canonicalNumberArg(field, value)
+	return err
+}
+
 // normalizeRegField applies reference and numeric normalization for register
 // columns. Register writers can report errors, so precision/format errors must
 // not be silently replaced with the original, non-canonical value.
@@ -143,6 +149,22 @@ func decimalFromStorageArg(v any) (decimal.Decimal, bool, error) {
 	default:
 		return decimal.Decimal{}, false, fmt.Errorf("тип %T не поддерживается", v)
 	}
+}
+
+// ParseJSONNumber preserves the numeric value seen by application hooks. Persistence
+// subsequently applies the declared field scale and precision in canonicalNumberArg.
+func ParseJSONNumber(literal json.Number) (decimal.Decimal, error) {
+	d, _, err := decimalFromBoundedString(literal.String())
+	if err != nil {
+		return decimal.Zero, err
+	}
+	if d.IsZero() {
+		return decimal.Zero, nil
+	}
+	if err := checkUnboundedDecimalSize(d); err != nil {
+		return decimal.Zero, err
+	}
+	return d, nil
 }
 
 func decimalFromBoundedString(raw string) (decimal.Decimal, bool, error) {
