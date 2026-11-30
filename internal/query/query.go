@@ -1145,6 +1145,8 @@ type translator struct {
 	onSourceAliases map[int]string    // текущий источник ПО каждого SELECT
 	columnSources   map[int][]columnSource
 	textComparisons map[int]bool
+
+	registerDateOperands map[int]int
 }
 
 // pendingRefJoin — отложенный авто-JOIN с глубиной скобок своего SELECT-scope:
@@ -4646,6 +4648,9 @@ func (tr *translator) sqliteDateParamComparedToField(idx int) bool {
 // Выражения над датами сохраняют прежнюю трансляцию. Строковая граница
 // регистра нормализуется только в паре с time.Time в прямом BETWEEN.
 func (tr *translator) sqliteDateParamField(idx int) int {
+	if field, ok := tr.registerDateOperands[idx]; ok {
+		return field
+	}
 	if dialectOrDefault(tr.opts.Dialect).Name() != "sqlite" {
 		return -1
 	}
@@ -4738,6 +4743,9 @@ func (tr *translator) addSQLiteDateParam(name string, register bool) string {
 		layout = time.RFC3339Nano
 	}
 	var value any
+	if items, ok := tr.paramValues[name].([]any); ok {
+		return tr.addSQLiteDateList(items)
+	}
 	switch v := tr.paramValues[name].(type) {
 	case string:
 		value = v // RFC3339 проверен общим решением для BETWEEN.
@@ -4943,7 +4951,8 @@ func (tr *translator) sqliteRegisterDateComparisonAt(idx int) bool {
 			return true
 		}
 	}
-	return false
+	_, grouped := tr.registerDateOperands[idx]
+	return grouped
 }
 
 // registerFieldAt — поле в позиции idx принадлежит источнику-регистру: по
@@ -6224,6 +6233,7 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 	tr.initSelectStates()
 	tr.assignRefJoinAliases()
 	tr.columnSources = indexColumnSources(tokens, opts, tr.sourceCtx)
+	tr.registerDateOperands = tr.indexRegisterDateParams()
 	tr.textComparisons = scalarTextComparisons(tokens, tr.sourceCtx)
 	tr.textEqIndex = positiveTextEqualities(tokens, tr.sourceCtx)
 	for {
