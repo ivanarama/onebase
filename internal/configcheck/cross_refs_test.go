@@ -518,3 +518,28 @@ home_page:
 		t.Errorf("ожидались ошибки: документ %v, вне contents %v, роль %v", badDoc, outOfScope, badRole)
 	}
 }
+
+func TestFullCheckScheduledProcessorReference(t *testing.T) {
+	dir := t.TempDir()
+	mkFile(t, filepath.Join(dir, "config", "app.yaml"), "name: CheckSchedule\n")
+	mkFile(t, filepath.Join(dir, "scheduled", "different.yaml"), "name: Daily\nprocessor: Missing\nschedule: '@daily'\nenabled: true\n")
+	for _, lint := range []bool{false, true} {
+		result := RunFullWithOptions(dir, Options{Lint: lint})
+		found := false
+		for _, issue := range result.Issues {
+			if issue.Code == "scheduled.processor-not-found" && issue.File == "scheduled/different.yaml" &&
+				issue.Object == "Daily" && strings.Contains(issue.Message, "Missing") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("missing validation with lint=%t: %+v", lint, result)
+		}
+	}
+	mkFile(t, filepath.Join(dir, "processors", "target.yaml"), "name: mISSing\n")
+	for _, issue := range RunFull(dir).Issues {
+		if issue.Code == "scheduled.processor-not-found" {
+			t.Fatal(issue)
+		}
+	}
+}

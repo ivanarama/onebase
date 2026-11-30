@@ -130,3 +130,29 @@ func TestRunProcessorCleansOwnedDSLTransaction(t *testing.T) {
 		t.Fatalf("scheduler left DB connection busy: one=%d err=%v", one, err)
 	}
 }
+
+func TestRunProcessorParameterContract(t *testing.T) {
+	db, _ := openSchedulerTestDB(t)
+	prog, err := parser.New(lexer.New("Процедура Выполнить(Region, Rate)\nСообщить(Region);\nСообщить(Rate);\nКонецПроцедуры", "budget.proc.os")).ParseProgram()
+	require.NoError(t, err)
+	reg := runtime.NewRegistry()
+	reg.Load(runtime.LoadOptions{Programs: map[string]*ast.Program{"Budget": prog}})
+	reg.LoadProcessors([]*processor.Processor{{Name: "Budget", Params: []processor.Param{
+		{Name: "Region", Type: "string", Required: true},
+		{Name: "Rate", Type: "number", Default: 20},
+	}}})
+	s := New(db, reg, interpreter.New())
+	run := func(params map[string]any) (string, error) {
+		return s.runProcessor(t.Context(), &metadata.ScheduledJob{Name: "Daily", Processor: "budget", Params: params})
+	}
+	out, err := run(map[string]any{"region": "North"})
+	require.NoError(t, err)
+	require.Equal(t, "North\n20", out)
+	for _, params := range []map[string]any{nil, {"region": "  "}} {
+		out, err := run(params)
+		require.ErrorContains(t, err, "Region")
+		require.Empty(t, out)
+	}
+	_, err = run(map[string]any{"region": "A", "REGION": "B"})
+	require.ErrorContains(t, err, "несколько раз")
+}

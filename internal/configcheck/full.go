@@ -2,9 +2,11 @@ package configcheck
 
 import (
 	"context"
+	"fmt"
 	oblog "github.com/ivantit66/onebase/internal/logging"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/project"
@@ -53,6 +55,7 @@ func RunFullWithOptions(dir string, opts Options) Result {
 
 	if proj, err := project.Load(dir); err == nil {
 		strictLexicalScope := appCfgErr == nil && appCfg != nil && appCfg.DSL != nil && appCfg.DSL.StrictLexicalScope
+		issues = append(issues, checkScheduledProcessors(proj)...)
 		issues = append(issues, CheckQueries(proj)...)
 		issues = append(issues, CheckWidgetRefreshOn(proj)...)
 		issues = append(issues, CheckWidgetSource(proj)...)
@@ -217,4 +220,23 @@ func BuildSchemaDB(proj *project.Project) (*storage.DB, func(), error) {
 		}
 	}
 	return db, closer, nil
+}
+
+func checkScheduledProcessors(proj *project.Project) []Issue {
+	known := make(map[string]bool, len(proj.Processors))
+	for _, proc := range proj.Processors {
+		known[strings.ToLower(proc.Name)] = true
+	}
+	var issues []Issue
+	for _, job := range proj.ScheduledJobs {
+		if !known[strings.ToLower(job.Processor)] {
+			issues = append(issues, Issue{
+				File: filepath.ToSlash(filepath.Join("scheduled", job.SourceFile)), Object: job.Name,
+				Kind: "Регламентное задание", Code: "scheduled.processor-not-found",
+				Message:      fmt.Sprintf("Задание %s ссылается на отсутствующую обработку %q", job.Name, job.Processor),
+				SuggestedFix: "Проверьте processor в задании и имя обработки в processors/.",
+			})
+		}
+	}
+	return issues
 }
