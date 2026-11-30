@@ -362,7 +362,7 @@ func TestInfoRegisterDetailPanel_UsesReferenceLabelAndPeriod(t *testing.T) {
 	}
 	rawUUID := "11111111-1111-1111-1111-111111111111"
 	raw := infoRegisterDetailPanelJSON(ir, map[string]any{
-		"period": "12.08.2026", "Товар": rawUUID, "Товар_label": "Кресло", "Цена": 18700,
+		"period": "12.08.2026", "Товар": rawUUID, "Товар" + infoRegLabelSuffix: "Кресло", "Цена": 18700,
 	}, "ru")
 	var data detailPanelData
 	if err := json.Unmarshal([]byte(raw), &data); err != nil {
@@ -385,7 +385,7 @@ func TestDetailPanel_HiddenFieldIsAbsentAndMaskedReferenceCannotUseStaleLabel(t 
 	}
 	raw := detailPanelJSON(fields, map[string]any{
 		// «Скрыто» отсутствует как после field_access.hide.
-		"Контрагент": "••••••", "Контрагент_label": "Секретная подпись",
+		"Контрагент": "••••••", "Контрагент" + infoRegLabelSuffix: "Секретная подпись",
 	}, "", nil, "ru")
 	var data detailPanelData
 	if err := json.Unmarshal([]byte(raw), &data); err != nil {
