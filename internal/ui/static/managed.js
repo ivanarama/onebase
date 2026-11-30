@@ -548,6 +548,7 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
         }
       });
     });
+    if (typeof refreshPictureBindings === 'function') refreshPictureBindings(form, values);
     // A form handler may change a choice_filter source without dispatching a
     // native change event. Re-scan fingerprints after the whole response has
     // been applied, so dependants see the final source and selected values.
@@ -556,6 +557,65 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
     }
   }
   // END onebase-ro-apply-values
+  // BEGIN onebase-picture-bind
+  // refreshPictureBindings — ПолеКартинки с data_path: идентификатор вложения в
+  // скрытом поле → картинка и ссылка «открыть в полном размере». Подставляется
+  // только UUID: чужой адрес или javascript: в src/href не попадает.
+  function refreshPictureBindings(form, values){
+    if (!form) return;
+    var esc = function(s){ return (window.CSS && CSS.escape) ? CSS.escape(s) : s; };
+    var bindings = new Map();
+    form.querySelectorAll('input[data-ob-picture-for]').forEach(function(inp){
+      var name = inp.getAttribute('data-ob-picture-for');
+      var field = inp.getAttribute('data-ob-picture-field');
+      if (field) {
+        var binding = bindings.get(field);
+        if (!binding) {
+          // Only the checked radio represents the group's value.
+          var controls = Array.prototype.filter.call(form.querySelectorAll('[name="' + esc(field) + '"]'), function(c){
+            return c.type !== 'radio' || c.checked;
+          });
+          var editors = controls.filter(function(c){ return c.getAttribute('data-ob-picture-for') === null; });
+          var editor = editors.find(controlSubmittable);
+          // Disabled editors still receive applyValues, but cannot carry the
+          // value on submit. Prefer the successful editor (and its newer typing),
+          // then an existing carrier when this is only a partial response.
+          var source = editor || editors[0] || controls.find(controlSubmittable) || inp;
+          var value = source.value;
+          if (!editors.length && values && Object.prototype.hasOwnProperty.call(values, field)) {
+            value = values[field] == null ? '' : String(values[field]);
+          }
+          binding = {value: value, carrier: !!editor};
+          bindings.set(field, binding);
+        }
+        inp.value = binding.value;
+        // Re-elect on every response: showing the editor retires the fallback,
+        // hiding it promotes exactly one successful preview. Never enable a
+        // disabled business control or a preview inside a disabled fieldset.
+        inp.removeAttribute('name');
+        if (!binding.carrier && controlSubmittable(inp)) {
+          inp.setAttribute('name', field);
+          binding.carrier = true;
+        }
+      }
+      var id = String(inp.value || '').trim().toLowerCase();
+      var ok = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id) &&
+        id !== '00000000-0000-0000-0000-000000000000';
+      var url = ok ? '/ui/attachments/' + id + '/download' : '';
+      var link = form.querySelector('[data-ob-picture-link="' + esc(name) + '"]');
+      var empty = form.querySelector('[data-ob-picture-empty="' + esc(name) + '"]');
+      if (link) {
+        if (ok) {
+          link.setAttribute('href', url);
+          var img = link.querySelector('img');
+          if (img && img.getAttribute('src') !== url) img.setAttribute('src', url);
+        }
+        link.hidden = !ok;
+      }
+      if (empty) empty.hidden = ok;
+    });
+  }
+  // END onebase-picture-bind
   // applyChoiceList — заполняет <select> элемента ПолеСписка динамическим списком
   // значений из ответа НачалоВыбора (choiceList). Текущее значение сохраняется,
   // если присутствует в новом списке.
@@ -719,6 +779,9 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
       el.querySelectorAll('select, button:not([data-ob-ref-current])').forEach(function (n) {
         if (!ownControl(el, n)) return;
         n.disabled = on;
+        // Пустой пункт подписан по доступности на момент отрисовки — после
+        // смены запрета подпись обязана смениться вместе с ним.
+        if (n.tagName === 'SELECT' && typeof window.obSyncEmptyOption === 'function') window.obSyncEmptyOption(n);
         if (n.tagName === 'SELECT' && roMirror) roMirror.value = n.value || '';
       });
     });
@@ -1301,6 +1364,19 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
 		throw new Error('invalid form-event response');
 	  }
       responseKnown = true;
+      if (res.ok && data.ok && !data.error && !data.cancel && data.csv) {
+        var bytes = Uint8Array.from(atob(data.csv.content), function (character) { return character.charCodeAt(0); });
+        var objectURL = window.URL.createObjectURL(new Blob([bytes], {type: 'text/csv;charset=utf-8'}));
+        var link = document.createElement('a');
+        link.href = objectURL;
+        link.download = data.csv.name;
+        document.body.appendChild(link);
+        try { link.click(); }
+        finally {
+          link.remove();
+          setTimeout(function () { window.URL.revokeObjectURL(objectURL); }, 1000);
+        }
+      }
       if (!res.ok || !data.ok || data.error || data.cancel) data.revealed = [];
       if (window.obApplyConcealed) window.obApplyConcealed(data.revealed, form);
 	  // Even parseable JSON on non-2xx may come from an intermediary after the
@@ -1903,6 +1979,36 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
   window.obRequestFormClose = function(options){
     options = options || {};
     if (beforePostState) return Promise.resolve({allowed: false, intentId: '', error: 'form-event-pending'});
+	if (formEventPending && !options.__awaitedFormEvent) {
+	  // Закрытие ждёт текущее событие формы вместо немедленного отказа. Отказ
+	  // был ложным в двух частых сценариях: обработчик закрывает форму своей
+	  // же командой ui.закрытьФорму (уведомление приходит по SSE, пока его
+	  // собственный запрос ещё в полёте — и повторить закрытие некому, форма
+	  // не закрывалась никогда), и «Закрыть» сразу после правки поля — уход
+	  // фокуса запускает ПриИзменении, и пользователь жал второй раз.
+	  //
+	  // Ждём ровно один круг очереди: если к её концу подоспело новое событие,
+	  // отказываем как прежде — иначе поток событий откладывал бы закрытие
+	  // навсегда. Ожидание ограничено таймаутом самого закрытия. Нативный
+	  // submit по-прежнему не проходит, пока событие в очереди.
+	  var awaited = new Promise(function(resolve){
+	    var done = false, timer = null;
+	    var finish = function(){
+	      if (done) return;
+	      done = true;
+	      if (timer) clearTimeout(timer);
+	      resolve();
+	    };
+	    timer = setTimeout(finish, CLOSE_TIMEOUT_MS);
+	    formEventQueue.catch(function(){}).then(finish);
+	  });
+	  return awaited.then(function(){
+	    var next = {};
+	    Object.keys(options).forEach(function(key){ next[key] = options[key]; });
+	    next.__awaitedFormEvent = true;
+	    return window.obRequestFormClose(next);
+	  });
+	}
     // An unknown result belongs to an already checked operation. Recover its
     // exact payload/UUID before starting any new BeforePost handler.
     if (BEFORE_POST && options.mode === 'post' && !options.__beforePostDone && !retryableClose && !closePending) {
@@ -1921,7 +2027,7 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
     }
 	if (formEventPending) {
 	  // An embedded adapter may already have raised the handoff flag before its
-	  // parent asks for this decision. This early refusal completes that handoff;
+	  // parent asks for this decision. This refusal completes that handoff;
 	  // leaving it set would permanently block later form events and submits.
 	  closeHandoffPending = false;
 	  flash(closeMessage('operationPending', 'Команда формы ещё выполняется. Дождитесь её завершения и повторите закрытие.'), 'err');
@@ -4904,7 +5010,9 @@ function obManagedIdleManager(env) {
   }
   function schedule(t, ms) {
     if (t.handle) env.clearTimeout(t.handle);
-    t.handle = env.setTimeout(function () { tick(t); }, Math.max(0, ms));
+    // Browsers accept signed 32-bit delays. tick() checks the remaining time
+    // against the full interval when a long wait reaches the end of this chunk.
+    t.handle = env.setTimeout(function () { tick(t); }, Math.min(2147483647, Math.max(0, ms)));
   }
   function tick(t) {
     t.handle = null;
