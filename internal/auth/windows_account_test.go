@@ -169,3 +169,54 @@ func TestConcurrentCappedEnterpriseLogins(t *testing.T) {
 		require.Equal(t, 1, live)
 	})
 }
+
+func TestSetDisabledPreservesRoleBasedAdminAccess(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := t.Context()
+		repo := auth.NewRepo(db)
+		require.NoError(t, repo.EnsureSchema(ctx))
+		create := func(login string, admin bool) *auth.User {
+			t.Helper()
+			u, err := repo.CreateManaged(ctx, login, "Password-123", "", admin)
+			require.NoError(t, err)
+			return u
+		}
+		current := create("current", true)
+		backup := create("backup", true)
+		clerk := create("clerk", false)
+		duty, reader := &auth.Role{Name: "Équipe"}, &auth.Role{Name: "Reader"}
+		finance, sales := &auth.Role{Name: "Finance"}, &auth.Role{Name: "Sales"}
+		require.NoError(t, repo.SyncRoles(ctx, []*auth.Role{duty, reader, finance, sales}))
+		require.NoError(t, repo.AssignRole(ctx, current.ID, duty.ID))
+		require.NoError(t, repo.AssignRole(ctx, current.ID, reader.ID))
+		require.NoError(t, repo.AssignRole(ctx, backup.ID, finance.ID))
+		require.NoError(t, repo.AssignRole(ctx, clerk.ID, sales.ID))
+
+		policy := auth.Policy{Require2FARoles: []string{"éQUIPE", "Finance", "Sales"}}
+		require.NoError(t, repo.SaveAuthPolicy(ctx, policy))
+		// The unenrolled current admin already needs a factor through Équipe,
+		// even though Reader does not require one. Disabling it loses no access.
+		require.NoError(t, repo.SetDisabled(ctx, current.ID, true))
+		require.NoError(t, repo.SetDisabled(ctx, current.ID, false))
+
+		secret, err := auth.GenerateTOTPSecret()
+		require.NoError(t, err)
+		require.NoError(t, repo.EnableTOTP(ctx, current.ID, secret, 0))
+		err = repo.SetDisabled(ctx, current.ID, true)
+		require.ErrorContains(t, err, "сначала подготовьте другого администратора")
+		protected, err := repo.GetByID(ctx, current.ID)
+		require.NoError(t, err)
+		require.False(t, protected.Disabled)
+		// The enrolled current admin can cover for the backup; the Sales
+		// user's outstanding enrollment must not prevent this handover.
+		require.NoError(t, repo.SetDisabled(ctx, backup.ID, true))
+		require.NoError(t, repo.SetDisabled(ctx, backup.ID, false))
+
+		policy.SelfEnroll2FA = true
+		require.NoError(t, repo.SaveAuthPolicy(ctx, policy))
+		require.NoError(t, repo.SetDisabled(ctx, current.ID, true))
+		remaining, err := repo.GetByID(ctx, backup.ID)
+		require.NoError(t, err)
+		require.False(t, remaining.Disabled)
+	})
+}

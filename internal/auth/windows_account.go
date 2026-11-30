@@ -90,6 +90,9 @@ func (r *Repo) SetDisabled(ctx context.Context, userID string, disabled bool) er
 			if count <= 1 {
 				return ErrLastAdmin
 			}
+			if err := r.checkAdminTwoFactorAccess(txCtx, userID); err != nil {
+				return err
+			}
 		}
 		d := r.db.Dialect()
 		q := fmt.Sprintf(`UPDATE _users SET disabled = %s WHERE id = %s`, d.Placeholder(1), d.Placeholder(2))

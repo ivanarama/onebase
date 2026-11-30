@@ -8,6 +8,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -70,15 +71,18 @@ func (p Policy) RequiresTwoFactor(u *User) bool {
 	if p.Require2FAAdmins && u.IsAdmin {
 		return true
 	}
-	for _, want := range p.Require2FARoles {
-		want = strings.TrimSpace(want)
-		if want == "" {
-			continue
+	for _, role := range u.Roles {
+		if p.requiresTwoFactorRole(role.Name) {
+			return true
 		}
-		for _, role := range u.Roles {
-			if strings.EqualFold(role.Name, want) {
-				return true
-			}
+	}
+	return false
+}
+
+func (p Policy) requiresTwoFactorRole(name string) bool {
+	for _, want := range p.Require2FARoles {
+		if want = strings.TrimSpace(want); want != "" && strings.EqualFold(name, want) {
+			return true
 		}
 	}
 	return false
@@ -150,6 +154,52 @@ func (r *Repo) SaveAuthPolicy(ctx context.Context, p Policy) error {
 // единственного работающего способа войти — верный способ запереть базу (#620).
 func (r *Repo) TwoFactorLockoutRisk(ctx context.Context, p Policy) (string, error) {
 	return r.twoFactorLockoutRisk(ctx, p, "")
+}
+
+// checkAdminTwoFactorAccess runs under the user invariant lock, before an
+// administrator is disabled. Only the loss of the last usable administrator
+// matters here. An unrelated role may already lack an enrolled member.
+func (r *Repo) checkAdminTwoFactorAccess(ctx context.Context, disablingID string) error {
+	p, err := r.readAuthPolicy(ctx)
+	if err != nil {
+		return err
+	}
+	if p.SelfEnroll2FA || (!p.Require2FAAdmins && len(p.Require2FARoles) == 0) {
+		return nil
+	}
+	rows, err := r.db.Query(ctx, `SELECT u.id, u.totp_enabled, COALESCE(rl.name, '')
+		FROM _users u
+		LEFT JOIN _user_roles ur ON ur.user_id = u.id
+		LEFT JOIN _roles rl ON rl.id = ur.role_id
+		WHERE u.is_admin AND NOT u.disabled`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	// Any one assigned role can require enrollment. Keep the same role-name
+	// matching as login, including case-insensitive names in non-Latin scripts.
+	needsEnrollment := make(map[string]bool)
+	for rows.Next() {
+		var id, role string
+		var enrolled bool
+		if err := rows.Scan(&id, &enrolled, &role); err != nil {
+			return err
+		}
+		required := p.Require2FAAdmins || p.requiresTwoFactorRole(role)
+		needsEnrollment[id] = needsEnrollment[id] || (!enrolled && required)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for id, needs := range needsEnrollment {
+		if id != disablingID && !needs {
+			return nil
+		}
+	}
+	if !needsEnrollment[disablingID] {
+		return errors.New("сначала подготовьте другого администратора, который сможет войти при действующей политике двухфакторной аутентификации")
+	}
+	return nil
 }
 
 // TwoFactorLockoutRiskAfterDisable отвечает на вопрос «а если снять второй
