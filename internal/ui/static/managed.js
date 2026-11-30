@@ -70,7 +70,7 @@ function obManagedBoolLabel(value) {
   return value == null ? "" : obManagedEscapeHTML(String(value));
 }
 function obAppendTableCheckbox(cell, checkbox) {
-  checkbox.classList.add('ob-tp-bool');
+  checkbox.className = 'ob-tp-bool';
   cell.appendChild(checkbox);
   var labels = document.createElement('span');
   labels.className = 'ob-tp-bool-text';
