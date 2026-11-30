@@ -137,8 +137,9 @@ var exchangeTables = []string{
 // safeSettingKeys are non-secret _settings values that may travel in a
 // universal .obz. Do not add secret-bearing keys such as llm.config here.
 var safeSettingKeys = map[string]bool{
-	"ai.data_scope":      true,
-	"ai.daily_token_cap": true,
+	"ai.data_scope":            true,
+	"ai.daily_token_cap":       true,
+	storage.PostingLockSetting: true,
 }
 
 // scheduledEnabledPrefix — семейство ключей с административными решениями о
@@ -331,7 +332,7 @@ func ExportUniversal(
 	// --- 7. META.txt ----------------------------------------------------------
 	dbType := db.Dialect().Name()
 	meta := fmt.Sprintf(
-		"onebase_full_export\nversion=2\nformat=universal\nsource_db_type=%s\nsource_base=%s\ndate=%s\nhas_attachments=%v\nhas_exchange_state=%v\n",
+		"onebase_full_export\nversion=2\nformat=universal\nsource_db_type=%s\nsource_base=%s\ndate=%s\nhas_attachments=%v\nhas_exchange_state=%v\nhas_rollup_settings=true\n",
 		dbType, baseName, time.Now().UTC().Format(time.RFC3339), hasAttachments, hasExchangeState,
 	)
 	mfw, err := zw.Create("META.txt")
@@ -1401,6 +1402,22 @@ func ImportUniversalWithOptions(
 			}
 		} else if !os.IsNotExist(err) {
 			return err
+		}
+
+		// Old .obz files preserve the rollup journal but omit the posting lock.
+		// Newly exported files also distinguish a deliberately cleared date.
+		if meta["has_rollup_settings"] != "true" && report.Tables["_rollup"] > 0 {
+			var latest string
+			if err := db.QueryRow(txCtx, "SELECT MAX(cutoff) FROM _rollup").Scan(&latest); err != nil {
+				return fmt.Errorf("import rollup journal: %w", err)
+			}
+			cutoff, err := time.Parse("2006-01-02", latest)
+			if err != nil {
+				return fmt.Errorf("import rollup cutoff: %w", err)
+			}
+			if err := db.SavePostingLockDate(txCtx, cutoff); err != nil {
+				return fmt.Errorf("import rollup posting lock: %w", err)
+			}
 		}
 
 		effectiveExchangeMode := opts.ExchangeMode
