@@ -134,6 +134,81 @@ func acctRowValue(row map[string]any, col string) any {
 	return nil
 }
 
+func TestAccountVirtualTables_OffBalanceFilter_Matrix(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		ar := &metadata.AccountRegister{
+			Name: "Учёт", Accounts: "План", Resources: []metadata.Field{{Name: "Сумма", Type: "number"}},
+			Totals: metadata.RegisterTotals{Enabled: true},
+		}
+		if err := db.EnsureAccountsTable(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SyncAccounts(ctx, []*metadata.ChartOfAccounts{{
+			Name: "План", Accounts: []metadata.Account{{Code: "51"}, {Code: "60"}, {Code: "004", OffBalance: true}},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.MigrateAccountRegisters(ctx, []*metadata.AccountRegister{ar}); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Date(2026, 5, 5, 0, 0, 0, 0, time.UTC)
+		if err := db.WriteAccountMovements(ctx, ar.Name, "Док", uuid.New(), []map[string]any{
+			{"счётдт": "60", "счёткт": "51", "сумма": 100},
+			{"счётдт": "004", "сумма": 20},
+		}, ar, &at); err != nil {
+			t.Fatal(err)
+		}
+		for _, enabled := range []bool{false, true} {
+			ar.Totals.Enabled = enabled
+			for _, tc := range []struct{ source, codes string }{
+				{"Остатки() ГДЕ Забалансовый", "004"},
+				{"Остатки(&Дата) ГДЕ НЕ Забалансовый", "51,60"},
+				{"Обороты() ГДЕ Забалансовый", "004"},
+				{"Обороты(&Дата, &Дата) ГДЕ НЕ Забалансовый", "51,60"},
+				{"Остатки(, Забалансовый = Истина)", "004"},
+				{"Обороты(, , Забалансовый = Ложь)", "51,60"},
+			} {
+				t.Run(fmt.Sprintf("%s/totals=%v", tc.source, enabled), func(t *testing.T) {
+					res, err := query.Compile("ВЫБРАТЬ Счёт, Забалансовый ИЗ РегистрБухгалтерии.Учёт."+tc.source+" УПОРЯДОЧИТЬ ПО Счёт", query.CompileOpts{
+						Dialect: db.Dialect(), AccountRegs: []*metadata.AccountRegister{ar}, Params: map[string]any{"Дата": at},
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					rows, _, err := db.RunQuery(ctx, res.SQL, res.Args)
+					if err != nil {
+						t.Fatalf("query: %v\n%s", err, res.SQL)
+					}
+					var codes []string
+					for _, row := range rows {
+						codes = append(codes, fmt.Sprint(acctRowValue(row, "Счёт")))
+					}
+					if got := strings.Join(codes, ","); got != tc.codes {
+						t.Fatalf("accounts = %s, want %s", got, tc.codes)
+					}
+				})
+			}
+		}
+	})
+}
+
+func TestAccountOffBalanceFilterKeepsExistingSubconto(t *testing.T) {
+	ar := &metadata.AccountRegister{
+		Name: "Учёт", Accounts: "План", Resources: []metadata.Field{{Name: "Сумма", Type: "number"}},
+		Subconto: []metadata.Field{{Name: "Забалансовый", Type: "string"}},
+	}
+	result, err := query.Compile("ВЫБРАТЬ Забалансовый ИЗ РегистрБухгалтерии.Учёт.Остатки(, Забалансовый = 'комиссия') ГДЕ Забалансовый", query.CompileOpts{
+		AccountRegs: []*metadata.AccountRegister{ar},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result.SQL, "r.субконто1 = 'комиссия'") {
+		t.Fatalf("existing subconto filter lost: %s", result.SQL)
+	}
+}
+
 func acctDecimalString(t *testing.T, v any) string {
 	t.Helper()
 	switch x := v.(type) {

@@ -25,7 +25,10 @@ CREATE TABLE IF NOT EXISTS _accounts (
     parent TEXT,
     PRIMARY KEY (plan, code)
 )`)
-	return err
+	if err != nil {
+		return err
+	}
+	return db.AddColumnIfMissing(ctx, "_accounts", "off_balance", db.dialect.TypeBool()+" NOT NULL DEFAULT "+boolFalseLit(db.dialect))
 }
 
 // SyncAccounts upserts all accounts from a ChartOfAccounts into _accounts.
@@ -33,10 +36,10 @@ func (db *DB) SyncAccounts(ctx context.Context, charts []*metadata.ChartOfAccoun
 	for _, chart := range charts {
 		for _, a := range chart.Accounts {
 			_, err := db.Exec(ctx,
-				`INSERT INTO _accounts (plan, code, name, kind, parent)
-				 VALUES ($1,$2,$3,$4,$5)
-				 ON CONFLICT (plan, code) DO UPDATE SET name=EXCLUDED.name, kind=EXCLUDED.kind, parent=EXCLUDED.parent`,
-				chart.Name, a.Code, a.Name, a.Kind, nullStr(a.Parent),
+				`INSERT INTO _accounts (plan, code, name, kind, parent, off_balance)
+				 VALUES ($1,$2,$3,$4,$5,$6)
+				 ON CONFLICT (plan, code) DO UPDATE SET name=EXCLUDED.name, kind=EXCLUDED.kind, parent=EXCLUDED.parent, off_balance=EXCLUDED.off_balance`,
+				chart.Name, a.Code, a.Name, a.Kind, nullStr(a.Parent), a.OffBalance,
 			)
 			if err != nil {
 				return fmt.Errorf("sync accounts %s.%s: %w", chart.Name, a.Code, err)
@@ -49,7 +52,7 @@ func (db *DB) SyncAccounts(ctx context.Context, charts []*metadata.ChartOfAccoun
 // GetAccounts returns all accounts for a given plan, ordered by code.
 func (db *DB) GetAccounts(ctx context.Context, plan string) ([]map[string]any, error) {
 	rows, err := db.Query(ctx,
-		`SELECT code, name, kind, parent FROM _accounts WHERE plan=$1 ORDER BY code`,
+		`SELECT code, name, kind, parent, off_balance FROM _accounts WHERE plan=$1 ORDER BY code`,
 		plan,
 	)
 	if err != nil {
@@ -60,10 +63,11 @@ func (db *DB) GetAccounts(ctx context.Context, plan string) ([]map[string]any, e
 	for rows.Next() {
 		var code, name, kind string
 		var parent *string
-		if err := rows.Scan(&code, &name, &kind, &parent); err != nil {
+		var offBalance bool
+		if err := rows.Scan(&code, &name, &kind, &parent, &offBalance); err != nil {
 			return nil, err
 		}
-		row := map[string]any{"code": code, "name": name, "kind": kind}
+		row := map[string]any{"code": code, "name": name, "kind": kind, "off_balance": offBalance}
 		if parent != nil {
 			row["parent"] = *parent
 		}
@@ -100,7 +104,7 @@ func (db *DB) migrateAccountReg(ctx context.Context, ar *metadata.AccountRegiste
 	sb.WriteString(d.TypeTimestamp())
 	sb.WriteString(" NOT NULL,\n    регистратор ")
 	sb.WriteString(d.TypeUUID())
-	sb.WriteString(" NOT NULL,\n    регистратор_тип TEXT NOT NULL,\n    счётдт TEXT NOT NULL,\n    счёткт TEXT NOT NULL")
+	sb.WriteString(" NOT NULL,\n    регистратор_тип TEXT NOT NULL,\n    счётдт TEXT,\n    счёткт TEXT")
 	for _, r := range ar.Resources {
 		sb.WriteString(",\n    ")
 		sb.WriteString(metadata.ColumnName(r))
@@ -116,6 +120,9 @@ func (db *DB) migrateAccountReg(ctx context.Context, ar *metadata.AccountRegiste
 	sb.WriteString("\n)")
 	if _, err := db.Exec(ctx, sb.String()); err != nil {
 		return fmt.Errorf("migrate account register %s: %w", ar.Name, err)
+	}
+	if err := db.allowEmptyAccountSide(ctx, table); err != nil {
+		return fmt.Errorf("migrate account register %s debit/credit: %w", ar.Name, err)
 	}
 	if err := db.renameLegacyColumns(ctx, table, logicalColumnNames(ar.Resources)); err != nil {
 		return fmt.Errorf("migrate account register %s: %w", ar.Name, err)
@@ -165,6 +172,30 @@ func (db *DB) migrateAccountReg(ctx context.Context, ar *metadata.AccountRegiste
 	return nil
 }
 
+// Earlier versions required both columns on disk. Relax that constraint in place
+// on existing registers; SQL NULL is the absent side of an off-balance entry.
+func (db *DB) allowEmptyAccountSide(ctx context.Context, table string) error {
+	query := `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = $1
+		AND column_name IN ('счётдт', 'счёткт') AND is_nullable = 'NO')`
+	if db.sqlDB != nil {
+		query = `SELECT EXISTS (SELECT 1 FROM pragma_table_info(?)
+			WHERE name IN ('счётдт', 'счёткт') AND "notnull" = 1)`
+	}
+	var constrained bool
+	if err := db.QueryRow(ctx, query, table).Scan(&constrained); err != nil || !constrained {
+		return err
+	}
+	return db.WithTxScope(ctx, func(ctx context.Context) error {
+		for _, side := range []string{"счётдт", "счёткт"} {
+			if _, err := db.Exec(ctx, "ALTER TABLE "+quoteIdent(table)+" ALTER COLUMN "+quoteIdent(side)+" DROP NOT NULL"); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // WriteAccountMovements inserts account register movements for a document.
 // It first clears existing movements for this recorder. При включённых итогах
 // (totals.enabled) правит итоги_акк_<name> в той же транзакции: снимает кортежи
@@ -172,7 +203,7 @@ func (db *DB) migrateAccountReg(ctx context.Context, ar *metadata.AccountRegiste
 // (updateAccountTotalsForRecorder), поэтому итоги согласованы с проводками — в т.ч.
 // при отмене проведения (rows=nil) и проведении задним числом.
 func (db *DB) WriteAccountMovements(ctx context.Context, regName, docType string, docID uuid.UUID, rows []map[string]any, ar *metadata.AccountRegister, period *time.Time) error {
-	return db.WithTxIfNeeded(ctx, func(ctx context.Context) error {
+	return db.WithTxScope(ctx, func(ctx context.Context) error {
 		if ar.TotalsUsable() {
 			if err := db.AdvisoryXactLock(ctx, []string{"account-totals|" + strings.ToLower(ar.Name)}); err != nil {
 				return err
@@ -206,13 +237,13 @@ func (db *DB) writeAccountMovementsInTx(ctx context.Context, regName, docType st
 	// Коды счетов плана регистра — один раз на вызов. Без проверки проводка на
 	// код вне плана записывалась молча, а остатки (соединение с _accounts по
 	// коду) теряли её половину: баланс не сходился, и никто не узнавал почему.
-	var codes map[string]bool
+	var offBalance map[string]bool
 	if len(rows) > 0 {
 		var err error
-		if codes, err = db.chartAccountCodes(ctx, ar.Accounts); err != nil {
+		if offBalance, err = db.chartAccountOffBalance(ctx, ar.Accounts); err != nil {
 			return fmt.Errorf("account movement %s: %w", regName, err)
 		}
-		if len(codes) == 0 {
+		if len(offBalance) == 0 {
 			return i18nerr.Errorf("регистр бухгалтерии %s: план счетов «%s» не загружен в базу — в нём нет ни одного счёта (план счетов синхронизирует onebase migrate)",
 				regName, ar.Accounts)
 		}
@@ -230,11 +261,7 @@ func (db *DB) writeAccountMovementsInTx(ctx context.Context, regName, docType st
 			p = &now
 		}
 
-		dtCode, err := movementAccountCode(row, "дт", codes, ar, i+1)
-		if err != nil {
-			return fmt.Errorf("account movement %s: %w", regName, err)
-		}
-		ktCode, err := movementAccountCode(row, "кт", codes, ar, i+1)
+		dtCode, ktCode, err := movementAccountPair(row, offBalance, ar, i+1)
 		if err != nil {
 			return fmt.Errorf("account movement %s: %w", regName, err)
 		}
@@ -269,7 +296,7 @@ func (db *DB) writeAccountMovementsInTx(ctx context.Context, regName, docType st
 		// чего .Обороты() (HAVING по r.id IS NOT NULL) всегда возвращала пусто.
 		colList := "id, period, регистратор, регистратор_тип, счётдт, счёткт"
 		phs := []string{d.Placeholder(1), d.Placeholder(2), d.Placeholder(3), d.Placeholder(4), d.Placeholder(5), d.Placeholder(6)}
-		args := []any{idArg(d, uuid.New()), *p, idArg(d, docID), docType, dtCode, ktCode}
+		args := []any{idArg(d, uuid.New()), *p, idArg(d, docID), docType, nullStr(dtCode), nullStr(ktCode)}
 		for i, ec := range extraCols {
 			colList += ", " + ec
 			phs = append(phs, d.Placeholder(7+i))
@@ -545,22 +572,46 @@ func validateSubconto(row map[string]any, ar *metadata.AccountRegister) error {
 	return nil
 }
 
-// chartAccountCodes — коды счетов плана счетов plan из _accounts.
-func (db *DB) chartAccountCodes(ctx context.Context, plan string) (map[string]bool, error) {
-	rows, err := db.Query(ctx, "SELECT code FROM _accounts WHERE plan = "+db.dialect.Placeholder(1), plan)
+// chartAccountOffBalance maps every account in the chart to its off-balance flag.
+func (db *DB) chartAccountOffBalance(ctx context.Context, plan string) (map[string]bool, error) {
+	rows, err := db.Query(ctx, "SELECT code, off_balance FROM _accounts WHERE plan = "+db.dialect.Placeholder(1), plan)
 	if err != nil {
 		return nil, fmt.Errorf("чтение плана счетов %s: %w", plan, err)
 	}
 	defer rows.Close()
-	codes := map[string]bool{}
+	offBalance := map[string]bool{}
 	for rows.Next() {
 		var code string
-		if err := rows.Scan(&code); err != nil {
+		var flag bool
+		if err := rows.Scan(&code, &flag); err != nil {
 			return nil, fmt.Errorf("чтение плана счетов %s: %w", plan, err)
 		}
-		codes[code] = true
+		offBalance[code] = flag
 	}
-	return codes, rows.Err()
+	return offBalance, rows.Err()
+}
+
+// Off-balance accounts admit exactly one side. Balance-sheet accounts retain
+// double entry, including self-postings and the historical error on an empty side.
+func movementAccountPair(row map[string]any, offBalance map[string]bool, ar *metadata.AccountRegister, line int) (string, string, error) {
+	dt, err := movementAccountCode(row, "дт", offBalance, ar, line)
+	if err != nil {
+		return "", "", err
+	}
+	kt, err := movementAccountCode(row, "кт", offBalance, ar, line)
+	if err != nil {
+		return "", "", err
+	}
+	if offBalance[dt] || offBalance[kt] {
+		if dt != "" && kt != "" {
+			return "", "", i18nerr.Errorf("проводка %d: для забалансового счёта заполняется только одна сторона (Дт «%s», Кт «%s»)", line, dt, kt)
+		}
+	} else if dt == "" {
+		return "", "", i18nerr.Errorf("проводка %d: не указан счёт %s", line, "Дт")
+	} else if kt == "" {
+		return "", "", i18nerr.Errorf("проводка %d: не указан счёт %s", line, "Кт")
+	}
+	return dt, kt, nil
 }
 
 // movementAccountCode — код счёта стороны side («дт»/«кт») проводки line.
@@ -570,7 +621,7 @@ func (db *DB) chartAccountCodes(ctx context.Context, plan string) (map[string]bo
 // строку ровно то имя, которое написал модуль, а storage читал только «счётдт»:
 // СчетДт терялся, и в колонку уходила строка «<nil>». Код обязан быть в плане
 // счетов регистра — счёт с тем же кодом в другом плане не подходит.
-func movementAccountCode(row map[string]any, side string, codes map[string]bool, ar *metadata.AccountRegister, line int) (string, error) {
+func movementAccountCode(row map[string]any, side string, offBalance map[string]bool, ar *metadata.AccountRegister, line int) (string, error) {
 	sideTitle := "Дт"
 	if side == "кт" {
 		sideTitle = "Кт"
@@ -588,10 +639,7 @@ func movementAccountCode(row map[string]any, side string, codes map[string]bool,
 		}
 		code, given = c, true
 	}
-	if code == "" {
-		return "", i18nerr.Errorf("проводка %d: не указан счёт %s", line, sideTitle)
-	}
-	if !codes[code] {
+	if _, ok := offBalance[code]; code != "" && !ok {
 		return "", i18nerr.Errorf("проводка %d: счёта «%s» (%s) нет в плане счетов «%s» регистра %s",
 			line, code, sideTitle, ar.Accounts, ar.Name)
 	}

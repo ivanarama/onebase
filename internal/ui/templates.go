@@ -4477,6 +4477,7 @@ const tplAccountReg = `
     {{if eq (str (index . "kind")) "active"}}{{t $.Lang "активный"}}
     {{else if eq (str (index . "kind")) "passive"}}{{t $.Lang "пассивный"}}
     {{else}}{{t $.Lang "активно-пассивный"}}{{end}}
+    {{if index . "off_balance"}}({{t $.Lang "забалансовый"}}){{end}}
   </td>
   <td style="color:#94a3b8;font-size:12px">{{index . "parent"}}</td>
 </tr>

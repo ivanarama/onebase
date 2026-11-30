@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/dbtest"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/query"
 	"github.com/ivantit66/onebase/internal/storage"
@@ -421,4 +422,67 @@ func BenchmarkAccountBalancesTotals(b *testing.B) {
 			}
 		})
 	}
+}
+
+func TestOffBalanceAccountingVirtualTablesMatrix(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		ar := &metadata.AccountRegister{
+			Name: "Забаланс", Accounts: "План",
+			Resources: []metadata.Field{{Name: "Сумма", Type: metadata.FieldTypeNumber}},
+			Totals:    metadata.RegisterTotals{Enabled: true},
+		}
+		if err := db.MigrateAccountRegisters(ctx, []*metadata.AccountRegister{ar}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.EnsureAccountsTable(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SyncAccounts(ctx, []*metadata.ChartOfAccounts{{
+			Name: ar.Accounts, Accounts: []metadata.Account{{Code: "004.01", OffBalance: true}},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		jan := time.Date(2026, 1, 20, 12, 0, 0, 0, time.UTC)
+		feb := jan.AddDate(0, 1, 0)
+		credit := uuid.New()
+		post := func(recorder uuid.UUID, when time.Time, side string, sum int) {
+			t.Helper()
+			err := db.WriteAccountMovements(ctx, ar.Name, "Операция", recorder,
+				[]map[string]any{{side: "004.01", "Сумма": sum}}, ar, &when)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		post(uuid.New(), jan, "СчётДт", 70)
+		post(credit, feb, "СчётКт", 20)
+		post(credit, feb, "СчётКт", 30)
+		check := func(source, want string) {
+			t.Helper()
+			for _, enabled := range []bool{false, true} {
+				reg := *ar
+				reg.Totals.Enabled = enabled
+				balance := "СуммаОстаток"
+				if strings.HasPrefix(source, "Обороты") {
+					balance = "Сумма_Дт - Сумма_Кт"
+				}
+				opts := query.CompileOpts{Dialect: db.Dialect(), AccountRegs: []*metadata.AccountRegister{&reg},
+					Params: map[string]any{"Начало": jan, "Конец": feb}}
+				assertQualifiedRows(t, db, opts, "ВЫБРАТЬ Счёт, Сумма_Дт КАК Дт, Сумма_Кт КАК Кт, "+
+					balance+" КАК Сальдо ИЗ РегистрБухгалтерии.Забаланс."+source,
+					[]string{"счёт", "дт", "кт", "сальдо"}, []string{"004.01|" + want})
+			}
+		}
+		check("Остатки()", "70|30|40")
+		check("Остатки(&Начало)", "70|0|70")
+		check("Обороты(&Конец, &Конец)", "0|30|-30")
+		if err := db.RecalcAccountRegisterTotals(ctx, ar); err != nil {
+			t.Fatal(err)
+		}
+		check("Обороты()", "70|30|40")
+		if err := db.ClearRecorderMovements(ctx, "Операция", credit, nil, nil, []*metadata.AccountRegister{ar}); err != nil {
+			t.Fatal(err)
+		}
+		check("Остатки(&Конец)", "70|0|70")
+	})
 }
