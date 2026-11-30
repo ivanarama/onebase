@@ -501,7 +501,24 @@ func allSchemas() map[string]map[string]any {
 		"subsystem": navigationContainerSchema(false),
 		"journal":   looseNamedSchema("OneBase document journal"),
 		"scheduled": looseNamedSchema("OneBase scheduled job"),
-		"accounts":  looseNamedSchema("OneBase chart of accounts"),
+		"accounts": {
+			"$schema":  "https://json-schema.org/draft/2020-12/schema",
+			"title":    "OneBase chart of accounts",
+			"type":     "object",
+			"required": []string{"name"},
+			"properties": map[string]any{
+				"name": stringSchema("Имя плана счетов"), "title": stringSchema("Синоним"), "titles": stringMapSchema(),
+				"accounts": arrayOf(map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"code": map[string]any{"type": []string{"string", "number"}, "description": "Код счёта"},
+						"name": stringSchema("Наименование счёта"), "names": stringMapSchema(),
+						"kind": stringSchema("Вид счёта"), "parent": map[string]any{"type": []string{"string", "number"}, "description": "Код родительского счёта"},
+						"off_balance": boolSchema("Забалансовый счёт: заполняется только дебет или только кредит проводки"),
+					},
+				}),
+			},
+		},
 		"accountreg": fieldGroupSchema("OneBase accounting register", accountRegField, []string{"resources", "subconto"}, map[string]any{
 			"accounts": stringSchema("Имя плана счетов"),
 		}),

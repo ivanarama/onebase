@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/shopspring/decimal"
 )
 
 type accountTotalsCheck struct{}
@@ -22,13 +23,8 @@ func (accountTotalsCheck) Name() string  { return "account-totals" }
 func (accountTotalsCheck) Title() string { return "Итоги регистра бухгалтерии" }
 func (accountTotalsCheck) CanFix() bool  { return true }
 
-// Итоги бухрегистра строятся разворотом КАЖДОЙ проводки на две половины —
-// в дебет счётдт и в кредит счёткт — безусловно (storage.insertAccountTotalsSelectSQL
-// с пустыми условиями при полном пересчёте). Поэтому глобально сумма ресурса по
-// проводкам обязана совпасть И с суммой дебетового оборота в итогах, И с суммой
-// кредитового: каждая строка проводки кладёт ресурс ровно раз в каждую половину.
-// Группировка по (счёт, субконто, месяц) на эти глобальные суммы не влияет, так
-// что разворот по субконто разбирать не нужно — расхождение он бы не скрыл.
+// Дебетовый и кредитовый обороты сверяются каждый со своей стороной проводок.
+// У забалансовой проводки ресурс входит только в оборот заполненной стороны.
 func (c accountTotalsCheck) Run(ctx context.Context, env *Env) Result {
 	res := Result{Check: c.Name(), Title: c.Title(), Severity: SeverityOK}
 	checked := 0
@@ -52,25 +48,23 @@ func (c accountTotalsCheck) Run(ctx context.Context, env *Env) Result {
 			debitExpr := "SUM(CAST(" + quoteIdent(col+"_дт") + " AS NUMERIC))"
 			creditExpr := "SUM(CAST(" + quoteIdent(col+"_кт") + " AS NUMERIC))"
 
-			fromMoves, err := sumExpr(ctx, env, src, moveExpr)
-			if err != nil {
-				return failed(c, err)
+			// Оба источника читаем в одном снимке: проведение может идти одновременно.
+			q := "SELECT m.dt, m.kt, t.dt, t.kt FROM (SELECT " +
+				"CAST(COALESCE(" + moveExpr + " FILTER (WHERE счётдт IS NOT NULL),0) AS TEXT) AS dt, " +
+				"CAST(COALESCE(" + moveExpr + " FILTER (WHERE счёткт IS NOT NULL),0) AS TEXT) AS kt FROM " + quoteIdent(src) +
+				") m CROSS JOIN (SELECT CAST(COALESCE(" + debitExpr + ",0) AS TEXT) AS dt, " +
+				"CAST(COALESCE(" + creditExpr + ",0) AS TEXT) AS kt FROM " + quoteIdent(totals) + ") t"
+			var moveDebit, moveCredit, debit, credit decimal.Decimal
+			if err := env.DB.QueryRow(ctx, q).Scan(&moveDebit, &moveCredit, &debit, &credit); err != nil {
+				return failed(c, fmt.Errorf("%s.%s: сверка оборотов: %w", ar.Name, r.Name, err))
 			}
-			debit, err := sumExpr(ctx, env, totals, debitExpr)
-			if err != nil {
-				return failed(c, err)
-			}
-			credit, err := sumExpr(ctx, env, totals, creditExpr)
-			if err != nil {
-				return failed(c, err)
-			}
-			if fromMoves.Equal(debit) && fromMoves.Equal(credit) {
+			if moveDebit.Equal(debit) && moveCredit.Equal(credit) {
 				continue
 			}
 			res.Findings = append(res.Findings, Finding{
 				Object: ar.Name + "." + r.Name,
-				Detail: fmt.Sprintf("проводки %s, итоги Дт %s / Кт %s",
-					fromMoves.String(), debit.String(), credit.String()),
+				Detail: fmt.Sprintf("проводки Дт %s / Кт %s, итоги Дт %s / Кт %s",
+					moveDebit.String(), moveCredit.String(), debit.String(), credit.String()),
 			})
 		}
 	}

@@ -606,7 +606,7 @@ func scheduledYAMLSchema() *yamlLintSchema {
 }
 
 func accountsYAMLSchema() *yamlLintSchema {
-	account := with(obj("code", "name", "kind", "parent"), map[string]*yamlLintSchema{"names": freeMap()})
+	account := with(obj("code", "name", "kind", "parent", "off_balance"), map[string]*yamlLintSchema{"names": freeMap()})
 	return with(obj("name", "title"), map[string]*yamlLintSchema{
 		"titles":   freeMap(),
 		"accounts": seq(account),
