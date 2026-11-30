@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
+
+	"github.com/ivantit66/onebase/internal/processor"
 
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/debugger"
@@ -102,13 +105,21 @@ func (s *Server) RunProcessor(ctx context.Context, reg *runtime.Registry, procNa
 		return nil, nil, fmt.Errorf("процедура Выполнить() не найдена в обработке %q", procName)
 	}
 
+	strParams, err = processor.FoldInputKeys(strParams)
+	if err != nil {
+		return nil, nil, err
+	}
+	fileParams, err = processor.FoldInputKeys(fileParams)
+	if err != nil {
+		return nil, nil, err
+	}
 	paramValues := map[string]any{}
 	for _, p := range proc.Params {
 		if p.Type == processorBinaryParamType {
 			// Двоичный параметр — это путь. В CLI файл уже лежит на диске, и
 			// копировать его во временный незачем: обработка получает тот же
 			// вид значения, что и из формы.
-			path, ok := fileParams[p.Name]
+			path, ok := fileParams[strings.ToLower(p.Name)]
 			if !ok {
 				continue
 			}
@@ -119,7 +130,7 @@ func (s *Server) RunProcessor(ctx context.Context, reg *runtime.Registry, procNa
 			continue
 		}
 		if p.Type == "file" {
-			path, ok := fileParams[p.Name]
+			path, ok := fileParams[strings.ToLower(p.Name)]
 			if !ok {
 				continue
 			}
@@ -130,13 +141,17 @@ func (s *Server) RunProcessor(ctx context.Context, reg *runtime.Registry, procNa
 			paramValues[p.Name] = decodeUploadText(data)
 			continue
 		}
-		raw, ok := strParams[p.Name]
+		raw, ok := strParams[strings.ToLower(p.Name)]
 		if !ok {
 			continue
 		}
 		paramValues[p.Name] = parseParamValue(raw, p.Type)
 	}
 
+	processor.ApplyDefaults(proc.Params, paramValues)
+	if missing := processor.MissingRequired(proc.Params, paramValues); missing != "" {
+		return nil, nil, fmt.Errorf("заполните обязательные поля: %s", missing)
+	}
 	paramsThis := &interpreter.MapThis{M: paramValues}
 	mc := runtime.NewMovementsCollector("processor", uuid.Nil)
 	dslVars, txState := s.buildDSLVarsWithMessagesTx(ctx, mc, &messages)
