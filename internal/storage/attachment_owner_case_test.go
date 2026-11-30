@@ -35,7 +35,11 @@ func TestAttachmentOwnerCaseAfterRename(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer r.Close()
+		defer func() {
+			if err := r.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
 		b, err := io.ReadAll(r)
 		if err != nil || string(b) != "catalogТовар" {
 			t.Fatalf("reading stored file: %q, %v", b, err)
