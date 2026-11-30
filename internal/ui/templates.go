@@ -11,7 +11,6 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
-	"github.com/ivantit66/onebase/internal/csssafe"
 	"github.com/ivantit66/onebase/internal/i18n"
 	"github.com/ivantit66/onebase/internal/metadata"
 	processorpkg "github.com/ivantit66/onebase/internal/processor"
@@ -630,10 +629,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 			return initial
 		},
 		"fieldLabelStyle": func(el *metadata.FormElement) template.CSS {
-			if color := csssafe.Color(el.LabelColor); color != "" {
-				return template.CSS("color:" + color + ";") //nolint:gosec // G203: цвет проверен csssafe.Color
-			}
-			return ""
+			return template.CSS(metadata.FormFieldLabelCSS(el)) //nolint:gosec // G203: validated color
 		},
 
 		// fieldTitleRU достаёт ru-вариант из map[string]string или возвращает fallback.
@@ -692,18 +688,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		// страницы и tab_titles_bold набора. Цвет идёт через --ob-tab-color: им
 		// же красится черта активной закладки (правило .managed-tab-btn.active).
 		"tabTitleStyle": func(pages, page *metadata.FormElement) template.CSS {
-			var css string
-			if page != nil {
-				if color := csssafe.Color(page.TitleColor); color != "" {
-					css += "--ob-tab-color:" + color + ";color:" + color + ";"
-				}
-			}
-			if pages != nil && pages.TabTitlesBold {
-				css += "font-weight:700;font-size:15px;"
-			} else if page != nil && page.TitleBold {
-				css += "font-weight:700;"
-			}
-			return template.CSS(css) //nolint:gosec // G203: цвет прошёл csssafe.Color, остальное — константы
+			return template.CSS(metadata.FormTabTitleCSS(pages, page)) //nolint:gosec // G203: validated colors and fixed declarations
 		},
 		"elBackground": func(el *metadata.FormElement) template.CSS {
 			return template.CSS(metadata.FormElementBackgroundCSS(el)) //nolint:gosec // G203: значение прошло csssafe.Color, иначе пустая строка
