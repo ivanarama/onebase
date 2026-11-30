@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/ivanarama/onebase/internal/report"
+	"github.com/ivantit66/onebase/internal/report"
 	"github.com/xuri/excelize/v2"
 )
 
