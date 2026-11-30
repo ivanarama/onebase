@@ -39,7 +39,11 @@ func TestRepeatedReportMeasuresHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer book.Close()
+	defer func() {
+		if err := book.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	rows, err := book.GetRows(book.GetSheetName(0))
 	if err != nil {
 		t.Fatal(err)
