@@ -30,7 +30,7 @@ func measureByIdx(spec *report.Composition) func(compose.CrossCol) report.Measur
 	}
 }
 
-func renderCrossTable(cr *compose.CrossResult, spec *report.Composition) template.HTML {
+func renderCrossTable(cr *compose.CrossResult, spec *report.Composition, labels reportTotalLabels) template.HTML {
 	measureAt := measureByIdx(spec)
 	multiMeasure := len(spec.Measures) > 1
 
@@ -52,7 +52,7 @@ func renderCrossTable(cr *compose.CrossResult, spec *report.Composition) templat
 	}
 
 	// Нижняя строка ВСЕГО — итоги по колонкам.
-	b.WriteString(`<tr class="grand"><td>ВСЕГО</td>`)
+	b.WriteString(`<tr class="grand"><td>` + html.EscapeString(labels.grand) + `</td>`)
 	for _, c := range cr.Cols {
 		m := measureAt(c)
 		b.WriteString(`<td class="num" style="` + html.EscapeString(measureAlign(m)) + `">` +

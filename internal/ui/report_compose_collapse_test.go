@@ -29,7 +29,7 @@ func collapseFixture(t *testing.T, collapseTo *int) string {
 	if err != nil {
 		t.Fatalf("Compose: %v", err)
 	}
-	return string(renderComposedTable(res, &spec))
+	return string(renderComposedTable(res, &spec, russianReportTotalLabels))
 }
 
 func intPtr(v int) *int { return &v }
@@ -172,7 +172,7 @@ func TestRenderComposedCollapseNegativeAndConditional(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Compose: %v", err)
 	}
-	out := string(renderComposedTable(res, &spec))
+	out := string(renderComposedTable(res, &spec, russianReportTotalLabels))
 	if !strings.Contains(out, `style="color:#c00;display:none"`) {
 		t.Fatalf("скрытый подытог должен сохранить условное оформление:\n%s", out)
 	}

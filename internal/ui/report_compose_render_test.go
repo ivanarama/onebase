@@ -23,7 +23,7 @@ func TestRenderGroupConditional(t *testing.T) {
 		Conditional: []report.CondRule{{When: "Сумма < 0", Field: "", Style: report.CellStyle{Color: "#c00", Bold: true}}},
 	}
 	res, _ := compose.Compose(rows, spec, newInterpEvaluator(interpreter.New()))
-	out := string(renderComposedTable(res, &spec))
+	out := string(renderComposedTable(res, &spec, russianReportTotalLabels))
 	if !strings.Contains(out, "color:#c00") || !strings.Contains(out, "font-weight:bold") {
 		t.Fatalf("строка убыточной группы должна иметь стиль:\n%s", out)
 	}
@@ -148,7 +148,7 @@ func TestRenderComposedTable(t *testing.T) {
 		Totals:    report.Totals{Grand: true, Subtotals: true},
 	}
 	res, _ := compose.Compose(rows, spec, nil)
-	out := string(renderComposedTable(res, &spec))
+	out := string(renderComposedTable(res, &spec, russianReportTotalLabels))
 	for _, want := range []string{"Иванов", "Петров", "150", "Сумма, ₽", "ВСЕГО", "data-group", "<table"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("HTML не содержит %q:\n%s", want, out)
@@ -172,7 +172,7 @@ func TestRenderMeasureAlign(t *testing.T) {
 		Detail: true,
 	}
 	res, _ := compose.Compose(rows, spec, nil)
-	out := string(renderComposedTable(res, &spec))
+	out := string(renderComposedTable(res, &spec, russianReportTotalLabels))
 
 	if !strings.Contains(out, "text-align:center") {
 		t.Fatalf("ожидали text-align:center для показателя Сумма:\n%s", out)
@@ -194,7 +194,7 @@ func TestRenderMeasureFormat(t *testing.T) {
 		Detail:    true,
 	}
 	res, _ := compose.Compose(rows, spec, nil)
-	out := string(renderComposedTable(res, &spec))
+	out := string(renderComposedTable(res, &spec, russianReportTotalLabels))
 	// Значение 12333.32 при формате "#,##0.00" → "12 333,32" (неразрывный пробел)
 	want := "12 333,32"
 	if !strings.Contains(out, want) {
@@ -218,7 +218,7 @@ func TestWriteDetailLink(t *testing.T) {
 		DetailEntity: "расходнаянакладная",
 	}
 	res, _ := compose.Compose(rows, spec, nil)
-	out := string(renderComposedTable(res, &spec))
+	out := string(renderComposedTable(res, &spec, russianReportTotalLabels))
 
 	// Ссылка должна присутствовать: href содержит UUID и маркер →.
 	// Имя сущности может быть URL-закодировано (кириллица → %XX), поэтому
@@ -243,7 +243,7 @@ func TestWriteDetailLink(t *testing.T) {
 		Detail:    true,
 	}
 	res2, _ := compose.Compose(rows, specNoLink, nil)
-	out2 := string(renderComposedTable(res2, &specNoLink))
+	out2 := string(renderComposedTable(res2, &specNoLink, russianReportTotalLabels))
 	if strings.Contains(out2, `<a href=`) {
 		t.Fatalf("без DetailLink не должно быть ссылки:\n%s", out2)
 	}
@@ -266,7 +266,7 @@ func TestWriteDetailLinkNoEntity(t *testing.T) {
 		DetailEntity: "", // намеренно пусто
 	}
 	res, _ := compose.Compose(rows, spec, nil)
-	out := string(renderComposedTable(res, &spec))
+	out := string(renderComposedTable(res, &spec, russianReportTotalLabels))
 
 	if strings.Contains(out, `<a href`) {
 		t.Fatalf("при пустом DetailEntity не должно быть ссылки <a href=...>:\n%s", out)
@@ -293,7 +293,7 @@ func TestWriteDetailLinkCaseInsensitive(t *testing.T) {
 		DetailEntity: "поступление",
 	}
 	res, _ := compose.Compose(rows, spec, nil)
-	out := string(renderComposedTable(res, &spec))
+	out := string(renderComposedTable(res, &spec, russianReportTotalLabels))
 
 	// UUID должен присутствовать в href — регистронезависимый поиск сработал
 	if !strings.Contains(out, uuid) {
@@ -337,7 +337,7 @@ func TestRenderComposedAppearance(t *testing.T) {
 		Appearance: report.Appearance{Lines: "both", Zebra: true},
 	}
 	res, _ := compose.Compose(rows, spec, nil)
-	out := string(renderComposedTable(res, &spec))
+	out := string(renderComposedTable(res, &spec, russianReportTotalLabels))
 	if !strings.Contains(out, `class="report-composed rep-lines-both rep-zebra"`) {
 		t.Fatalf("ожидали классы оформления на таблице:\n%s", out)
 	}
@@ -345,7 +345,7 @@ func TestRenderComposedAppearance(t *testing.T) {
 	specDef := spec
 	specDef.Appearance = report.Appearance{}
 	res2, _ := compose.Compose(rows, specDef, nil)
-	out2 := string(renderComposedTable(res2, &specDef))
+	out2 := string(renderComposedTable(res2, &specDef, russianReportTotalLabels))
 	if !strings.Contains(out2, `class="report-composed"`) || strings.Contains(out2, "rep-lines") || strings.Contains(out2, "rep-zebra") {
 		t.Fatalf("дефолт не должен содержать классы оформления:\n%s", out2)
 	}
@@ -364,7 +364,7 @@ func TestComposedPathEscaping(t *testing.T) {
 		Measures:  []report.Measure{{Field: "Сумма", Agg: "sum"}},
 	}
 	res, _ := compose.Compose(rows, spec, nil)
-	out := string(renderComposedTable(res, &spec))
+	out := string(renderComposedTable(res, &spec, russianReportTotalLabels))
 	if !strings.Contains(out, `data-group="/Иванов"`) {
 		t.Fatalf("нет группы Иванов:\n%s", out)
 	}

@@ -9,6 +9,7 @@ package ui
 import (
 	"github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/report/compose"
+	"net/http"
 )
 
 // composeSink принимает события обхода в порядке рендера:
@@ -51,4 +52,14 @@ func walkComposed(res *compose.Result, spec *report.Composition, s composeSink) 
 	if spec.Totals.Grand {
 		s.grand(res.Grand)
 	}
+}
+
+type reportTotalLabels struct {
+	subtotal string
+	grand    string
+}
+
+func (s *Server) reportTotalLabels(r *http.Request) reportTotalLabels {
+	lang := s.resolveLang(r)
+	return reportTotalLabels{subtotal: s.tr(lang, "Итого"), grand: s.tr(lang, "ВСЕГО")}
 }

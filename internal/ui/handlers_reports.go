@@ -371,7 +371,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 			}
 			s.render(w, r, "page-report", map[string]any{
 				"Report":             rep,
-				"ComposedHTML":       renderCrossTable(cr, comp),
+				"ComposedHTML":       renderCrossTable(cr, comp, s.reportTotalLabels(r)),
 				"Capped":             cr.Capped,
 				"ComposeWarnings":    cr.Warnings,
 				"ParamValues":        paramValues,
@@ -409,7 +409,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		}
 		s.render(w, r, "page-report", map[string]any{
 			"Report":             rep,
-			"ComposedHTML":       renderComposedTable(res, comp),
+			"ComposedHTML":       renderComposedTable(res, comp, s.reportTotalLabels(r)),
 			"Capped":             res.Capped,
 			"ComposeWarnings":    res.Warnings,
 			"ChartOption":        chartOption,
@@ -732,14 +732,14 @@ func (s *Server) reportExportRowsWithContext(ctx context.Context, r *http.Reques
 			if cerr != nil {
 				return nil, nil, newReportExportError(http.StatusInternalServerError, "compose error", cerr)
 			}
-			h, xr := crossSheetRows(cr, comp)
+			h, xr := crossSheetRows(cr, comp, s.reportTotalLabels(r))
 			return h, xr, nil
 		}
 		res, cerr := compose.Compose(data, *comp, ev)
 		if cerr != nil {
 			return nil, nil, newReportExportError(http.StatusInternalServerError, "compose error", cerr)
 		}
-		h, xr := composedRows(res, comp)
+		h, xr := composedRows(res, comp, s.reportTotalLabels(r))
 		return h, xr, nil
 	}
 

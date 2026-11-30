@@ -16,7 +16,7 @@ import (
 // renderComposedTable строит единую <table> с раскрываемыми группами,
 // подитогами, общим итогом и условным оформлением деталей. Порядок строк задаёт
 // walkComposed (общий с Excel-выгрузкой); htmlComposeSink рисует каждую строку.
-func renderComposedTable(res *compose.Result, spec *report.Composition) template.HTML {
+func renderComposedTable(res *compose.Result, spec *report.Composition, labels reportTotalLabels) template.HTML {
 	var b strings.Builder
 	depth, collapsed := collapseLevel(spec)
 	b.WriteString(`<table class="` + appearanceClass(spec) + `"`)
@@ -29,7 +29,7 @@ func renderComposedTable(res *compose.Result, spec *report.Composition) template
 		b.WriteString(`<th class="num" style="` + html.EscapeString(measureAlign(m)) + `">` + html.EscapeString(measureTitle(m)) + `</th>`)
 	}
 	b.WriteString(`</tr></thead><tbody>`)
-	sink := &htmlComposeSink{b: &b, spec: spec, collapseTo: depth}
+	sink := &htmlComposeSink{b: &b, spec: spec, labels: labels, collapseTo: depth}
 	if !collapsed {
 		sink.collapseTo = -1
 	}
@@ -61,6 +61,7 @@ func collapseLevel(spec *report.Composition) (int, bool) {
 type htmlComposeSink struct {
 	b          *strings.Builder
 	spec       *report.Composition
+	labels     reportTotalLabels
 	collapseTo int
 }
 
@@ -124,8 +125,8 @@ func (h *htmlComposeSink) detail(d compose.DetailRow, level int, path string) {
 
 func (h *htmlComposeSink) subtotal(g *compose.Group, level int, path string) {
 	rowStyle := joinStyles(cssOf(g.Styles[""]), h.hiddenStyle(level))
-	fmt.Fprintf(h.b, `<tr class="subtotal" data-parent="%s" style="%s"><td style="padding-left:%dpx">··· Итого: %s ···</td>`,
-		html.EscapeString(path), html.EscapeString(rowStyle), 8+level*18, html.EscapeString(fmtVal(g.Key)))
+	fmt.Fprintf(h.b, `<tr class="subtotal" data-parent="%s" style="%s"><td style="padding-left:%dpx">··· %s: %s ···</td>`,
+		html.EscapeString(path), html.EscapeString(rowStyle), 8+level*18, html.EscapeString(h.labels.subtotal), html.EscapeString(fmtVal(g.Key)))
 	h.measureCells(g.Subtotals, g.Styles)
 	h.b.WriteString(`</tr>`)
 }
@@ -133,7 +134,7 @@ func (h *htmlComposeSink) subtotal(g *compose.Group, level int, path string) {
 func (h *htmlComposeSink) grand(grand map[string]any) {
 	// У общего итога нет условного оформления — measureCells с nil-стилями даёт
 	// те же ячейки (только выравнивание), что и прежний отдельный код.
-	h.b.WriteString(`<tr class="grand"><td>ВСЕГО</td>`)
+	h.b.WriteString(`<tr class="grand"><td>` + html.EscapeString(h.labels.grand) + `</td>`)
 	h.measureCells(grand, nil)
 	h.b.WriteString(`</tr>`)
 }

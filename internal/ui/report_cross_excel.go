@@ -15,7 +15,7 @@ import (
 // результата кросс-компоновки. Значения показателей проходят через
 // measureCellForExcel (nil → пустая ячейка; формат показателя учитывается, как в
 // обычной выгрузке), чтобы вид совпадал с HTML и Excel видел числа, а не текст.
-func crossSheetRows(cr *compose.CrossResult, spec *report.Composition) (headers []string, rows [][]any) {
+func crossSheetRows(cr *compose.CrossResult, spec *report.Composition, labels reportTotalLabels) (headers []string, rows [][]any) {
 	// Показатель колонки берём по ИНДЕКСУ (CrossCol.MeasureIdx), а не по Field —
 	// общий с HTML-рендером хелпер (issue #17), чтобы пути не расходились.
 	measureAt := measureByIdx(spec)
@@ -45,7 +45,7 @@ func crossSheetRows(cr *compose.CrossResult, spec *report.Composition) (headers 
 	}
 
 	tot := make([]any, colCount)
-	tot[0] = "ВСЕГО"
+	tot[0] = labels.grand
 	for i, c := range cr.Cols {
 		tot[i+1] = measureCellForExcel(cr.RowTotal[c.Key()], measureAt(c))
 	}

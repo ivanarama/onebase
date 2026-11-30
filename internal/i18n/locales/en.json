@@ -1,4 +1,6 @@
 {
+  "ВСЕГО": "TOTAL",
+  "Итого": "Subtotal",
   "Выгрузка в Excel отменена: текст ячейки превышает лимит %d единиц UTF-16. Файл не создан.": "Excel export cancelled: cell text exceeds the limit of %d UTF-16 units. No file was created.",
   "поле %s локального источника %s не разрешено однозначно; внешнее поле затенено": "Field %s of local source %s cannot be resolved unambiguously; the outer field is shadowed",
   "Строковый доступ по карточке сотрудника": "Row access from an employee card",

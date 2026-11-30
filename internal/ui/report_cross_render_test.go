@@ -20,7 +20,7 @@ func TestRenderCrossTable(t *testing.T) {
 		Measures:  []report.Measure{{Field: "Сумма", Agg: "sum"}},
 	}
 	cr, _ := compose.ComposeCross(rows, *spec, nil)
-	out := string(renderCrossTable(cr, spec))
+	out := string(renderCrossTable(cr, spec, russianReportTotalLabels))
 	for _, want := range []string{"<table", "Товар", "Янв", "Фев", "100", "200", "ВСЕГО", "130"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("HTML кросс-таблицы не содержит %q:\n%s", want, out)
@@ -39,7 +39,7 @@ func TestRenderCrossFormatAlign(t *testing.T) {
 		Measures:  []report.Measure{{Field: "Сумма", Agg: "sum", Format: "#,##0.00", Align: "center"}},
 	}
 	cr, _ := compose.ComposeCross(rows, *spec, nil)
-	out := string(renderCrossTable(cr, spec))
+	out := string(renderCrossTable(cr, spec, russianReportTotalLabels))
 	// Разделитель разрядов — неразрывный пробел (U+00A0), как в FormatNumber (этап A4).
 	if !strings.Contains(out, "12 333,32") {
 		t.Fatalf("ожидали форматированное число 12 333,32:\n%s", out)
@@ -63,7 +63,7 @@ func TestRenderCrossMultiMeasureTitle(t *testing.T) {
 		},
 	}
 	cr, _ := compose.ComposeCross(rows, *spec, nil)
-	out := string(renderCrossTable(cr, spec))
+	out := string(renderCrossTable(cr, spec, russianReportTotalLabels))
 	if !strings.Contains(out, "Сумма") || !strings.Contains(out, "Кол-во") {
 		t.Fatalf("ожидали названия показателей в шапке:\n%s", out)
 	}
@@ -80,7 +80,7 @@ func TestRenderCrossAppearance(t *testing.T) {
 		Appearance: report.Appearance{Lines: "vertical"},
 	}
 	cr, _ := compose.ComposeCross(rows, *spec, nil)
-	out := string(renderCrossTable(cr, spec))
+	out := string(renderCrossTable(cr, spec, russianReportTotalLabels))
 	if !strings.Contains(out, `class="report-composed rep-lines-v report-cross"`) {
 		t.Fatalf("ожидали класс оформления на кросс-таблице:\n%s", out)
 	}
@@ -88,7 +88,7 @@ func TestRenderCrossAppearance(t *testing.T) {
 	specDef := *spec
 	specDef.Appearance = report.Appearance{}
 	cr2, _ := compose.ComposeCross(rows, specDef, nil)
-	out2 := string(renderCrossTable(cr2, &specDef))
+	out2 := string(renderCrossTable(cr2, &specDef, russianReportTotalLabels))
 	if !strings.Contains(out2, `class="report-composed report-cross"`) {
 		t.Fatalf("дефолт кросс-таблицы должен сохранять прежний класс:\n%s", out2)
 	}
@@ -110,7 +110,7 @@ func TestCrossSheetRowsDuplicateField(t *testing.T) {
 		},
 	}
 	cr, _ := compose.ComposeCross(rows, *spec, nil)
-	headers, sheet := crossSheetRows(cr, spec)
+	headers, sheet := crossSheetRows(cr, spec, russianReportTotalLabels)
 	if len(headers) != 3 {
 		t.Fatalf("ожидали 3 заголовка (измерение + 2 показателя), получили %v", headers)
 	}
@@ -145,7 +145,7 @@ func TestCrossSheetRows(t *testing.T) {
 		Measures:  []report.Measure{{Field: "Сумма", Agg: "sum"}},
 	}
 	cr, _ := compose.ComposeCross(rows, *spec, nil)
-	headers, sheet := crossSheetRows(cr, spec)
+	headers, sheet := crossSheetRows(cr, spec, russianReportTotalLabels)
 	if len(headers) != 3 || headers[0] != "Товар" {
 		t.Fatalf("headers: %v", headers)
 	}

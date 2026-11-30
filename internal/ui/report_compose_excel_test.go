@@ -37,7 +37,7 @@ func TestComposedRows(t *testing.T) {
 		t.Fatalf("compose error: %v", err)
 	}
 
-	headers, xlsRows := composedRows(res, &spec)
+	headers, xlsRows := composedRows(res, &spec, russianReportTotalLabels)
 
 	// Проверяем заголовки
 	if len(headers) != 2 {
@@ -132,7 +132,7 @@ func TestComposedRowsDetail(t *testing.T) {
 		t.Fatalf("compose error: %v", err)
 	}
 
-	_, xlsRows := composedRows(res, &spec)
+	_, xlsRows := composedRows(res, &spec, russianReportTotalLabels)
 
 	// Ожидаем 4 строки: группа + 2 детали + подытог (Grand=false → без ВСЕГО).
 	wantRows := 4
@@ -190,7 +190,7 @@ func TestComposedRowsNilMeasure(t *testing.T) {
 		Totals:    report.Totals{Grand: true, Subtotals: true},
 	}
 
-	_, xlsRows := composedRows(res, spec)
+	_, xlsRows := composedRows(res, spec, russianReportTotalLabels)
 
 	// Ожидаем 3 строки: строка группы + подытог + ВСЕГО.
 	if len(xlsRows) != 3 {
@@ -225,7 +225,7 @@ func TestComposedRowsFlat(t *testing.T) {
 		Totals:    report.Totals{Grand: true},
 	}
 	res, _ := compose.Compose(rows, spec, nil)
-	headers, xlsRows := composedRows(res, &spec)
+	headers, xlsRows := composedRows(res, &spec, russianReportTotalLabels)
 
 	if headers[0] != "М" {
 		t.Errorf("headers[0] = %q, ожидали %q", headers[0], "М")
