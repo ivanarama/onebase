@@ -1,6 +1,9 @@
 name: Основной
 title: Основной план счетов
 accounts:
+  - code: "000"
+    name: Ввод начальных остатков
+    kind: active_passive
   # Внеоборотные активы
   - code: "01"
     name: Основные средства
@@ -13,38 +16,108 @@ accounts:
   - code: "10"
     name: Материалы
     kind: active
+  - code: "10.01"
+    name: Сырьё и материалы
+    kind: active
+    parent: "10"
   - code: "19"
     name: НДС по приобретённым ценностям
     kind: active
+  - code: "19.03"
+    name: НДС по приобретённым материально-производственным запасам
+    kind: active
+    parent: "19"
+  - code: "19.04"
+    name: НДС по приобретённым услугам
+    kind: active
+    parent: "19"
   - code: "19.3"
     name: НДС по приобретённым МПЗ
     kind: active
     parent: "19"
+  - code: "20"
+    name: Основное производство
+    kind: active
+  - code: "20.01"
+    name: Основное производство по основной системе налогообложения
+    kind: active
+    parent: "20"
+  - code: "26"
+    name: Общехозяйственные расходы
+    kind: active
   - code: "41"
     name: Товары
     kind: active
+  - code: "41.01"
+    name: Товары на складах
+    kind: active
+    parent: "41"
 
   # Денежные средства
   - code: "50"
     name: Касса
     kind: active
+  - code: "50.01"
+    name: Касса организации
+    kind: active
+    parent: "50"
   - code: "51"
     name: Расчётный счёт
     kind: active
   - code: "57"
     name: Переводы в пути
     kind: active
+  - code: "57.03"
+    name: Продажи по платёжным картам
+    kind: active
+    parent: "57"
 
   # Расчёты
   - code: "60"
     name: Расчёты с поставщиками
     kind: active_passive
+  - code: "60.01"
+    name: Расчёты с поставщиками и подрядчиками
+    kind: passive
+    parent: "60"
+  - code: "60.02"
+    name: Авансы выданные
+    kind: active
+    parent: "60"
+  - code: "60.21"
+    name: Расчёты с поставщиками в валюте
+    kind: passive
+    parent: "60"
+  - code: "60.22"
+    name: Авансы выданные в валюте
+    kind: active
+    parent: "60"
   - code: "62"
     name: Расчёты с покупателями
     kind: active_passive
+  - code: "62.01"
+    name: Расчёты с покупателями и заказчиками
+    kind: active
+    parent: "62"
+  - code: "62.02"
+    name: Авансы полученные
+    kind: passive
+    parent: "62"
+  - code: "62.21"
+    name: Расчёты с покупателями в валюте
+    kind: active
+    parent: "62"
+  - code: "62.22"
+    name: Авансы полученные в валюте
+    kind: passive
+    parent: "62"
   - code: "68"
     name: Налоги и сборы
     kind: active_passive
+  - code: "68.02"
+    name: Налог на добавленную стоимость
+    kind: active_passive
+    parent: "68"
   - code: "68.2"
     name: НДС
     kind: active_passive
@@ -74,6 +147,34 @@ accounts:
   - code: "90"
     name: Продажи
     kind: active_passive
+  - code: "90.01"
+    name: Выручка от продаж
+    kind: passive
+    parent: "90"
+  - code: "90.01.1"
+    name: Выручка от продаж по основной системе налогообложения
+    kind: passive
+    parent: "90.01"
+  - code: "90.02"
+    name: Себестоимость продаж
+    kind: active
+    parent: "90"
+  - code: "90.02.1"
+    name: Себестоимость продаж по основной системе налогообложения
+    kind: active
+    parent: "90.02"
+  - code: "90.03"
+    name: Налог на добавленную стоимость с продаж
+    kind: active
+    parent: "90"
+  - code: "90.08"
+    name: Управленческие расходы
+    kind: active
+    parent: "90"
+  - code: "90.09"
+    name: Прибыль и убыток от продаж
+    kind: active_passive
+    parent: "90"
   - code: "90.1"
     name: Выручка
     kind: passive
@@ -93,6 +194,18 @@ accounts:
   - code: "91"
     name: Прочие доходы и расходы
     kind: active_passive
+  - code: "91.01"
+    name: Прочие доходы
+    kind: passive
+    parent: "91"
+  - code: "91.02"
+    name: Прочие расходы
+    kind: active
+    parent: "91"
+  - code: "91.09"
+    name: Сальдо прочих доходов и расходов
+    kind: active_passive
+    parent: "91"
   - code: "91.1"
     name: Прочие доходы
     kind: passive

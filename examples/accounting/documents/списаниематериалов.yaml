@@ -1,0 +1,17 @@
+name: СписаниеМатериалов
+title: Списание материалов
+posting: true
+numerator: {prefix: "СМ-", length: 5, period: year}
+fields:
+  - {name: Дата, type: date, default: сейчас}
+  - {name: Номер, type: string}
+  - {name: Организация, type: "reference:Организация"}
+  - {name: Склад, type: "reference:Склад"}
+  - {name: Назначение, type: "enum:НазначениеМатериалов"}
+  - {name: Комментарий, type: string}
+tableparts:
+  - name: Материалы
+    fields:
+      - {name: Номенклатура, type: "reference:Номенклатура"}
+      - {name: Количество, type: number}
+      - {name: Себестоимость, type: number}

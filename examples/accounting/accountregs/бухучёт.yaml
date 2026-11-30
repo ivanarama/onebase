@@ -4,8 +4,26 @@ accounts: Основной
 resources:
   - name: Сумма
     type: number
+  - name: КоличествоДт
+    type: number(18,6)
+  - name: КоличествоКт
+    type: number(18,6)
 subconto:
   - name: Контрагент
     type: reference:Контрагент
   - name: Номенклатура
     type: reference:Номенклатура
+  - name: Организация
+    type: reference:Организация
+  - name: Договор
+    type: reference:Договор
+  - name: НоменклатураДт
+    type: reference:Номенклатура
+  - name: НоменклатураКт
+    type: reference:Номенклатура
+  - name: СкладДт
+    type: reference:Склад
+  - name: СкладКт
+    type: reference:Склад
+  - name: ПодотчётноеЛицо
+    type: string

@@ -1,0 +1,10 @@
+name: Договор
+owner: Контрагент
+fields:
+  - name: Наименование
+    type: string
+  - name: Организация
+    type: reference:Организация
+    required: true
+  - name: СчетаРасчётов
+    type: enum:СчетаДоговора

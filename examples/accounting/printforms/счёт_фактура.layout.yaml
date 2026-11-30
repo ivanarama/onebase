@@ -42,7 +42,7 @@ areas:
               bold: true
               align: right
               border: all
-            - text: Цена
+            - text: Цена без НДС
               bold: true
               align: right
               border: all
@@ -85,7 +85,7 @@ areas:
             - border: all
             - border: all
             - border: all
-            - text: 'Итого: {{Итог.Товары.Сумма | number:2}}'
+            - text: 'Итого: {{Итог.Товары.СуммаБезНДС | number:2}}'
               bold: true
               align: right
               border: all
@@ -134,6 +134,6 @@ binding:
             Кол1: Номенклатура.Наименование
             Кол2: Количество
             Кол3: Цена | number:2
-            Кол4: Сумма | number:2
+            Кол4: СуммаБезНДС | number:2
             Кол5: СтавкаНДС
             Кол6: НДС | number:2

@@ -13,6 +13,12 @@ fields:
     type: reference:Организация
   - name: Контрагент
     type: reference:Контрагент
+  - name: Договор
+    type: reference:Договор
+  - name: Аванс
+    type: bool
+  - name: ПодотчётноеЛицо
+    type: string
   - name: Сумма
     type: number
   - name: ВидПлатежа

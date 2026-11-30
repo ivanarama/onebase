@@ -4,6 +4,8 @@ permissions:
   processors: {}
   catalogs:
     Контрагент: [read]
+    Договор: [read]
+    Организация: [read]
   documents:
     ПриходныйКассовыйОрдер: [read, write, post, unpost]
     РасходныйКассовыйОрдер: [read, write, post, unpost]

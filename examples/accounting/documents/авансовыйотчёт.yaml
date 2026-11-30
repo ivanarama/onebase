@@ -24,3 +24,9 @@ tableparts:
         type: number
       - name: СчётУчёта
         type: string
+      - name: Номенклатура
+        type: reference:Номенклатура
+      - name: Склад
+        type: reference:Склад
+      - name: Количество
+        type: number(18,6)

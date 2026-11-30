@@ -11,10 +11,15 @@ fields:
     type: string
   - name: Покупатель
     type: reference:Контрагент
+  - name: Договор
+    type: reference:Договор
   - name: Организация
     type: reference:Организация
   - name: Склад
     type: reference:Склад
+  - name: СпособУчетаНДС
+    title: НДС в сумме или сверху
+    type: enum:СпособУчетаНДС
   - name: СуммаДокумента
     type: number
   - name: НДС
@@ -34,7 +39,14 @@ tableparts:
         type: number
       - name: Себестоимость
         type: number
+      - name: СуммаБезНДС
+        type: number
       - name: НДС
+        type: number
+      - name: НДСВручную
+        type: bool
+      - name: РасчётныйНДС
+        title: НДС по формуле
         type: number
       - name: СтавкаНДС
         type: enum:СтавкаНДС
