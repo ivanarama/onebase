@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/format1c"
 	"github.com/ivantit66/onebase/internal/i18n"
 	"github.com/ivantit66/onebase/internal/metadata"
 	processorpkg "github.com/ivantit66/onebase/internal/processor"
@@ -1459,18 +1460,11 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		"stageSourceLabel":    stageSourceLabel,
 		"splitCamel":          splitCamel,
 		"fmtCell":             fmtReportCell,
+		"displayValue":        format1c.DisplayValue,
 		// fmtBool нужен там, где шаблон РАЗБИРАЕТ тип колонки: без типа поля
 		// int64(1)-булево неотличимо от числа 1, и bool доезжал до fmtCell,
 		// показываясь как «1» на SQLite против «true» на PostgreSQL (#1076).
-		"fmtBool": func(v any) string {
-			if v == nil {
-				return ""
-			}
-			if asBool(v) {
-				return "✓"
-			}
-			return "—"
-		},
+		"fmtBool":          boolDisplayText,
 		"widgetChartsJSON": widgetChartsJSON,
 		"pageChartsJSON":   pageChartsJSON,
 		// pageRaw помечает уже санитизированный HTML страницы (план 66) как
@@ -1744,6 +1738,9 @@ details[open] summary::before{content:"▼ "}
 .tp-table td{padding:5px 6px;border-bottom:1px solid #e2e8f0;border-right:1px solid #eef2f7;vertical-align:middle}
 .tp-table tbody tr:nth-child(even) td{background:#f1f5f9}
 .tp-table tbody tr:hover td{background:#eef4ff}
+.tp-table .ob-tp-bool-text > span,.tp-table input.ob-tp-bool:disabled{display:none}
+.tp-table input.ob-tp-bool:disabled:not(:checked) + .ob-tp-bool-text > span:last-child,
+.tp-table input.ob-tp-bool:disabled:checked + .ob-tp-bool-text > span:first-child{display:inline}
 /* Подбор: фон ячеек сохраняет выделение поверх зебры и наведения. */
 #_item-picker-modal .tp-table tbody tr._ip-row-highlight td{background:#e5e7eb}
 /* Инпуты прозрачны, чтобы зебра/выделение строки просвечивали; на фокусе — белый фон. */
@@ -2862,7 +2859,7 @@ const tplForm = `
           {{/* Флажок, а не текст (#1010): в текстовом поле стояло сырое
                значение из БД («1» на SQLite), а разбор сохранения признаёт
                истиной только «true» — пересохранение формы снимало флажок. */}}
-          <input type="checkbox" name="tp.{{$tpName}}.{{$i}}.{{$fn}}" value="true"{{if checked (index $row $fn)}} checked{{end}}{{if $tpReadOnly}} disabled{{end}}>
+          <input type="checkbox" class="ob-tp-bool" name="tp.{{$tpName}}.{{$i}}.{{$fn}}" value="true"{{if checked (index $row $fn)}} checked{{end}}{{if $tpReadOnly}} disabled{{end}}>{{template "tp-bool-text"}}
         {{else}}
           <input type="text" autocomplete="off" name="tp.{{$tpName}}.{{$i}}.{{$fn}}" value="{{index $row $fn}}"
             data-ob-tp-recalc{{if $tpReadOnly}} disabled{{end}}>
@@ -3292,6 +3289,8 @@ const tplRegister = `
 </form>
 {{end}}
 
+{{define "tp-bool-text"}}<span class="ob-tp-bool-text"><span>Да</span><span>Нет</span></span>{{end}}
+
 {{define "page-register-movements"}}
 {{template "head" .}}{{template "nav" .}}
 <main>
@@ -3314,9 +3313,9 @@ const tplRegister = `
 {{range .Rows}}{{$row := .}}<tr>
   {{if $.ShowMovementKind}}<td>{{$v := index $row "вид_движения"}}{{if eq (str $v) "Приход"}}<span style="color:#16a34a;font-weight:600">▲ {{$v}}</span>{{else if eq (str $v) "Расход"}}<span style="color:#dc2626;font-weight:600">▼ {{$v}}</span>{{else}}{{$v}}{{end}}</td>{{end}}
   {{if $.ShowRecorder}}<td style="font-size:12px;color:#475569">{{if index $row "recorder_label"}}{{index $row "recorder_label"}}{{else}}{{index $row "recorder_type"}}{{end}}</td>{{end}}
-  {{range $.VisibleDimensions}}<td>{{index $row .Name}}</td>{{end}}
-  {{range $.VisibleResources}}<td>{{index $row .Name}}</td>{{end}}
-  {{range $.VisibleAttributes}}<td>{{index $row .Name}}</td>{{end}}
+  {{range $.VisibleDimensions}}<td>{{if eq (str .Type) "bool"}}{{fmtBool (index $row .Name)}}{{else}}{{index $row .Name}}{{end}}</td>{{end}}
+  {{range $.VisibleResources}}<td>{{if eq (str .Type) "bool"}}{{fmtBool (index $row .Name)}}{{else}}{{index $row .Name}}{{end}}</td>{{end}}
+  {{range $.VisibleAttributes}}<td>{{if eq (str .Type) "bool"}}{{fmtBool (index $row .Name)}}{{else}}{{index $row .Name}}{{end}}</td>{{end}}
 </tr>{{end}}
 </tbody></table>
 </div>
@@ -3341,8 +3340,8 @@ const tplRegister = `
   {{range .VisibleResources}}<th>{{.DisplayName $.Lang}}</th>{{end}}
 </tr></thead><tbody>
 {{range .Rows}}{{$row := .}}<tr>
-  {{range $.VisibleDimensions}}<td>{{index $row .Name}}</td>{{end}}
-  {{range $.VisibleResources}}<td style="font-weight:600">{{index $row .Name}}</td>{{end}}
+  {{range $.VisibleDimensions}}<td>{{if eq (str .Type) "bool"}}{{fmtBool (index $row .Name)}}{{else}}{{index $row .Name}}{{end}}</td>{{end}}
+  {{range $.VisibleResources}}<td style="font-weight:600">{{if eq (str .Type) "bool"}}{{fmtBool (index $row .Name)}}{{else}}{{index $row .Name}}{{end}}</td>{{end}}
 </tr>{{end}}
 </tbody></table>
 </div>
@@ -4055,7 +4054,7 @@ const tplJournal = `
   {{range $.JournalColumns}}
     {{$v := index $row .Field}}
     {{if eq (index $fmts .Field) "date"}}<td style="{{journalCellStyle $row .Field}}">{{fmtDate $v}}</td>
-    {{else}}<td style="{{journalCellStyle $row .Field}}">{{$v}}</td>{{end}}
+    {{else}}<td style="{{journalCellStyle $row .Field}}">{{displayValue $v}}</td>{{end}}
   {{end}}
   <td><a class="btn btn-sm btn-primary" href="/ui/document/{{lower (str (index . "_doc_kind"))}}/{{str (index . "id")}}">{{t $.Lang "Открыть"}}</a></td>
 </tr>
