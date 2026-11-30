@@ -99,7 +99,7 @@ func (t *ValueTable) CallMethod(name string, args []any) any {
 		for _, r := range t.rows {
 			sum = addTableNumber(sum, r[col])
 		}
-		return sum
+		return tableNumberResult(sum)
 	case "выгрузитьколонку", "unloadcolumn":
 		col := strings.ToLower(strArg(args, 0))
 		arr := &Array{}
@@ -245,6 +245,17 @@ func addTableNumber(sum decimal.Decimal, value any) decimal.Decimal {
 	return sum.Add(d)
 }
 
+// A whole total fits the same JSON number contract as other DSL int64 values.
+func tableNumberResult(sum decimal.Decimal) any {
+	if sum.IsInteger() {
+		n := sum.BigInt()
+		if n.IsInt64() {
+			return n.Int64()
+		}
+	}
+	return sum
+}
+
 // collapse — Свернуть("КолонкиГруппировки", "КолонкиСуммирования"): группирует
 // строки по группировочным колонкам, суммируя числовые колонки суммирования.
 func (t *ValueTable) collapse(groupSpec, sumSpec string) {
@@ -291,7 +302,14 @@ func (t *ValueTable) collapse(groupSpec, sumSpec string) {
 
 	t.rows = t.rows[:0]
 	for _, gk := range order {
-		t.rows = append(t.rows, groups[gk])
+		row := groups[gk]
+		for _, sc := range sumCols {
+			key := strings.ToLower(sc)
+			if total, ok := row[key].(decimal.Decimal); ok {
+				row[key] = tableNumberResult(total)
+			}
+		}
+		t.rows = append(t.rows, row)
 	}
 	t.columns = append(append([]string{}, groupCols...), sumCols...)
 }
