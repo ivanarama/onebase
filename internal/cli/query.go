@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"sort"
 	"strings"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/ivantit66/onebase/internal/project"
 	querylang "github.com/ivantit66/onebase/internal/query"
+	"github.com/ivantit66/onebase/internal/storage"
+	"github.com/shopspring/decimal"
 	"github.com/spf13/cobra"
 )
 
@@ -70,7 +73,7 @@ func runQuery(cmd *cobra.Command, args []string) error {
 	if !isSelectQuery(text) {
 		return fmt.Errorf("onebase query выполняет только read-only запросы ВЫБРАТЬ/SELECT")
 	}
-	params, err := paramsFromJSONFlag(cmd)
+	params, err := queryParamsFromJSON(cmd, bc.DBType == "sqlite")
 	if err != nil {
 		return err
 	}
@@ -137,7 +140,12 @@ func runQuery(cmd *cobra.Command, args []string) error {
 	}
 	if showSQL || jsonOut {
 		out.SQL = compiled.SQL
-		out.Args = compiled.Args
+		out.Args = append([]any(nil), compiled.Args...)
+		for i, arg := range out.Args {
+			if d, ok := arg.(decimal.Decimal); ok {
+				out.Args[i] = json.Number(d.String())
+			}
+		}
 	}
 	if jsonOut {
 		enc := json.NewEncoder(os.Stdout)
@@ -184,16 +192,75 @@ func queryTextFromFlags(cmd *cobra.Command, args []string) (string, error) {
 	return "", fmt.Errorf("укажите текст запроса аргументом или через --file")
 }
 
-func paramsFromJSONFlag(cmd *cobra.Command) (map[string]any, error) {
+func queryParamsFromJSON(cmd *cobra.Command, sqlite bool) (map[string]any, error) {
+	params, err := paramsFromJSONFlag(cmd, true)
+	if err != nil {
+		return nil, err
+	}
+	for name, value := range params {
+		params[name], err = queryParamValue(value, sqlite)
+		if err != nil {
+			return nil, fmt.Errorf("--params.%s: %w", name, err)
+		}
+	}
+	return params, nil
+}
+
+func paramsFromJSONFlag(cmd *cobra.Command, exact bool) (map[string]any, error) {
 	raw, _ := cmd.Flags().GetString("params")
 	if strings.TrimSpace(raw) == "" {
 		return nil, nil
 	}
 	var params map[string]any
-	if err := json.Unmarshal([]byte(raw), &params); err != nil {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	if exact {
+		dec.UseNumber()
+	}
+	if err := dec.Decode(&params); err != nil {
 		return nil, fmt.Errorf("--params должен быть JSON-объектом: %w", err)
 	}
+	if strings.Trim(raw[dec.InputOffset():], " \t\r\n") != "" || (exact && params == nil) {
+		return nil, fmt.Errorf("--params должен содержать один JSON-объект")
+	}
 	return params, nil
+}
+
+func queryParamValue(value any, sqlite bool) (any, error) {
+	switch v := value.(type) {
+	case []any:
+		for i, item := range v {
+			n, err := queryParamValue(item, sqlite)
+			if err != nil {
+				return nil, fmt.Errorf("[%d]: %w", i, err)
+			}
+			v[i] = n
+		}
+		return v, nil
+	case json.Number:
+		if i, err := v.Int64(); err == nil {
+			return i, nil
+		}
+		d, err := storage.ParseJSONNumber(v)
+		if err != nil {
+			return nil, err
+		}
+		if d.IsInteger() {
+			if d.LessThan(decimal.NewFromInt(math.MinInt64)) || d.GreaterThan(decimal.NewFromInt(math.MaxInt64)) {
+				return nil, fmt.Errorf("целое вне диапазона int64")
+			}
+			return d.IntPart(), nil
+		}
+		if !sqlite {
+			return d, nil
+		}
+		f, _ := d.Float64()
+		if math.IsInf(f, 0) || !decimal.NewFromFloat(f).Equal(d) {
+			return nil, fmt.Errorf("SQLite REAL не сохраняет точность дроби")
+		}
+		return f, nil
+	default:
+		return v, nil
+	}
 }
 
 func isSelectQuery(text string) bool {

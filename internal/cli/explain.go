@@ -176,7 +176,7 @@ func runReportExplain(cmd *cobra.Command, args []string) error {
 	if rep == nil {
 		return fmt.Errorf("отчёт %q не найден", args[0])
 	}
-	rawParams, err := paramsFromJSONFlag(cmd)
+	rawParams, err := paramsFromJSONFlag(cmd, false)
 	if err != nil {
 		return err
 	}
