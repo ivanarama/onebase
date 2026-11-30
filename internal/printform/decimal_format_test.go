@@ -1,6 +1,7 @@
 package printform
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/shopspring/decimal"
@@ -28,5 +29,24 @@ func TestDecimalValuesFormatAndSum(t *testing.T) {
 	// Без формата значение остаётся как есть — поведение не менялось.
 	if got := InterpolateText("{{Цена}}", ctx, row, 1); got != "620" {
 		t.Errorf("значение без формата: got %q, want 620", got)
+	}
+}
+
+func TestPrintSheetPreservesCurrency(t *testing.T) {
+	layout := miniLayout()
+	layout.Binding.Repeat[0].Parameters["Сум"] = "Сумма | currency"
+	ctx := buildSheetCtx()
+	ctx.TableParts["Товары"] = []map[string]any{
+		{"Номенклатура": "Точный остаток", "Сумма": decimal.RequireFromString("999999999999999.99")},
+		{"Номенклатура": "Поправка", "Сумма": decimal.RequireFromString("-0.015")},
+	}
+	doc, err := BuildSheet(layout, ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"999999999999999.99", "-0.02", "999999999999999.98"} {
+		if !strings.Contains(doc.TextString(), want) {
+			t.Errorf("missing %s in %s", want, doc.TextString())
+		}
 	}
 }
