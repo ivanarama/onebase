@@ -281,3 +281,14 @@ func TestInitPreservesExistingProjectAndQuotesName(t *testing.T) {
 		})
 	}
 }
+
+func TestInitTemplateRejectsDirectoryAtAppConfig(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "config", "app.yaml"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	withInitFlags(t, "tasks", false)
+	if err := runInit(&cobra.Command{}, []string{dir}); err == nil {
+		t.Fatal("init reported success with a directory at config/app.yaml")
+	}
+}

@@ -2,6 +2,7 @@ package project
 
 import (
 	"errors"
+	"fmt"
 	"github.com/ivantit66/onebase/internal/fsmode"
 	"os"
 	"path/filepath"
@@ -41,6 +42,13 @@ func scaffoldAppConfig(dir, name string) error {
 func WriteScaffoldFile(path, content string) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fsmode.File)
 	if errors.Is(err, os.ErrExist) {
+		info, statErr := os.Stat(path)
+		if statErr != nil {
+			return statErr
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s: expected a regular project file", path)
+		}
 		return nil
 	}
 	if err != nil {
