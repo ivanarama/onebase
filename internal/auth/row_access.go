@@ -19,13 +19,14 @@ func (ra RowAccess) IsZero() bool {
 type RowPolicies map[string]RowPolicy
 
 type RowPolicy struct {
-	All    []RowPolicy `yaml:"all,omitempty" json:"all,omitempty"`
-	Any    []RowPolicy `yaml:"any,omitempty" json:"any,omitempty"`
-	Not    *RowPolicy  `yaml:"not,omitempty" json:"not,omitempty"`
-	Field  string      `yaml:"field,omitempty" json:"field,omitempty"`
-	Op     string      `yaml:"op,omitempty" json:"op,omitempty"`
-	Value  RowValue    `yaml:"value,omitempty" json:"value,omitempty"`
-	SameAs string      `yaml:"same_as,omitempty" json:"same_as,omitempty"`
+	All           []RowPolicy `yaml:"all,omitempty" json:"all,omitempty"`
+	Any           []RowPolicy `yaml:"any,omitempty" json:"any,omitempty"`
+	Not           *RowPolicy  `yaml:"not,omitempty" json:"not,omitempty"`
+	Field         string      `yaml:"field,omitempty" json:"field,omitempty"`
+	SameReference string      `yaml:"same_reference,omitempty" json:"same_reference,omitempty"`
+	Op            string      `yaml:"op,omitempty" json:"op,omitempty"`
+	Value         RowValue    `yaml:"value,omitempty" json:"value,omitempty"`
+	SameAs        string      `yaml:"same_as,omitempty" json:"same_as,omitempty"`
 }
 
 type RowValue struct {
@@ -73,6 +74,7 @@ func normalizeRowPolicyMap(in map[string]RowPolicies) map[string]RowPolicies {
 
 func normalizeRowPolicy(p RowPolicy) RowPolicy {
 	p.Field = strings.TrimSpace(p.Field)
+	p.SameReference = strings.TrimSpace(p.SameReference)
 	p.Op = strings.ToLower(strings.TrimSpace(p.Op))
 	p.SameAs = strings.ToLower(strings.TrimSpace(p.SameAs))
 	for i := range p.All {
