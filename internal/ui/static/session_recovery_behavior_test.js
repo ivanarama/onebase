@@ -13,7 +13,7 @@ assert.ok(streamEnd > streamStart);
 const recovery = source.slice(sessionStart, sessionEnd) +
   source.slice(streamStart, streamEnd);
 
-function fixture(fetchResponse) {
+function fixture(fetchResponse, pathname = '/ui') {
   const calls = [];
   const navigations = [];
   const streams = [];
@@ -34,7 +34,7 @@ function fixture(fetchResponse) {
   }
   const context = vm.createContext({
     EventSource,
-    window: { location: { replace: url => navigations.push(url) } },
+    window: { location: { pathname, replace: url => navigations.push(url) } },
     fetch(url, options) {
       calls.push({url, options});
       return fetchResponse();
@@ -90,6 +90,18 @@ test('terminal SSE response has one delayed reconnect while a session is valid',
   assert.equal(f.timers[0].delay, 3000);
   f.timers[0].callback();
   assert.equal(f.streams.length, 2);
+});
+
+test('a document outside /ui stays in place on an unauthorized message poll', async () => {
+  const f = fixture(() => Promise.resolve(response(401)), '/standalone');
+  f.context.connect();
+  const stream = f.streams[0];
+  stream.readyState = 2;
+  await stream.onerror();
+  assert.equal(f.calls.length, 0);
+  assert.equal(await f.context.obFetchMessages(), null);
+  assert.deepEqual(f.navigations, []);
+  assert.equal(stream.closeCalls, 0);
 });
 
 test('network failure respects native SSE reconnect and does not open login', async () => {

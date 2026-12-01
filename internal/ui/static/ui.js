@@ -3530,9 +3530,14 @@ window.obToast = obToast;
 var obMessagesRequest = null;
 var obSessionEnding = false;
 
+function obIsApplicationPage() {
+  var path = window.location.pathname;
+  return path === '/ui' || path.indexOf('/ui/') === 0;
+}
+
 function obCheckSessionResponse(response) {
   if (response.status !== 401) return response.ok;
-  if (!obSessionEnding) {
+  if (obIsApplicationPage() && !obSessionEnding) {
     obSessionEnding = true;
     if (window.__obEvents) {
       window.__obEvents.close();
@@ -6520,7 +6525,7 @@ window.onebaseDevice = {
       }
     };
     es.onerror = function () {
-      if (obSessionEnding || window.__obEvents !== es) return;
+      if (!obIsApplicationPage() || obSessionEnding || window.__obEvents !== es) return;
       return obFetchMessages().then(function () {
         // CONNECTING is already retried by the browser. A terminal HTTP
         // response closes the stream and needs a new EventSource.
