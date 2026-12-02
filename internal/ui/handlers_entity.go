@@ -1317,6 +1317,32 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 	// контрагент, потом договор. Связи параметров выбора (план 170) едут своим
 	// контрактом choice и в flt не попадают.
 	base, fltOK := refOptionsFilters(ent, r.URL.Query().Get("flt"), storage.ListParams{})
+	if choice == nil && r.URL.Query().Get("report_groups") == "1" {
+		if !ent.Hierarchical || ent.Kind != metadata.KindCatalog {
+			http.Error(w, "not a hierarchical catalog", http.StatusBadRequest)
+			return
+		}
+		base.ParentStr = "root"
+		base.IncludeFolders = true
+		base.OnlyFolders = true
+	}
+	if raw := r.URL.Query().Get("report_selected"); choice == nil && raw != "" {
+		values := strings.Split(raw, ",")
+		if len(values) > 100 {
+			http.Error(w, "too many references", http.StatusBadRequest)
+			return
+		}
+		ids := make([]uuid.UUID, 0, len(values))
+		for _, value := range values {
+			id, err := uuid.Parse(value)
+			if err != nil {
+				http.Error(w, "invalid reference", http.StatusBadRequest)
+				return
+			}
+			ids = append(ids, id)
+		}
+		base.ChoicePredicates = append(base.ChoicePredicates, storage.ChoicePredicate{ByIDs: true, IDs: ids})
+	}
 	items := make([]map[string]any, 0)
 	total := 0
 	if fltOK && (choice == nil || !choice.Empty) {

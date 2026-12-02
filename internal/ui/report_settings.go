@@ -130,7 +130,7 @@ func reportSupportsRuntimeSettings(rep *reportpkg.Report) bool {
 	if rep == nil {
 		return false
 	}
-	if rep.Composition != nil {
+	if strings.TrimSpace(rep.Query) != "" || rep.Composition != nil {
 		return true
 	}
 	for i := range rep.Variants {
@@ -188,10 +188,33 @@ func effectiveComposition(rep *reportpkg.Report, s *reportpkg.UserReportSettings
 	if base == nil {
 		return nil
 	}
-	if s == nil || s.Composition == nil {
+	if s == nil {
 		return base
 	}
-	return mergeUserComposition(base, s.Composition)
+	comp := base
+	if s.Composition != nil {
+		comp = mergeUserComposition(base, s.Composition)
+	}
+	if len(s.Sort) == 0 {
+		return comp
+	}
+	out := *comp
+	out.Sort = append([]reportpkg.SortKey(nil), s.Sort...)
+	for i := range out.Sort {
+		for _, level := range out.Levels() {
+			for _, grouping := range level {
+				if strings.EqualFold(out.Sort[i].Field, grouping) {
+					out.Sort[i].Field = grouping
+				}
+			}
+		}
+		for _, measure := range out.Measures {
+			if strings.EqualFold(out.Sort[i].Field, measure.Field) {
+				out.Sort[i].Field = measure.Field
+			}
+		}
+	}
+	return &out
 }
 
 // reportSettingsPanelJSON возвращает JSON, которым панель «Настройка отчёта»
@@ -214,19 +237,26 @@ func reportSettingsPanelState(rep *reportpkg.Report, s *reportpkg.UserReportSett
 	if !reportSupportsRuntimeSettings(rep) {
 		return nil
 	}
-	comp := effectiveComposition(rep, s)
-	if comp == nil {
-		return nil
+	// The panel stores a user order separately. Copying that effective order
+	// into the legacy Composition field would resurrect it when all sort
+	// rows are deleted and the Author variant's order should take over.
+	baseSettings := s
+	if s != nil && len(s.Sort) != 0 {
+		copy := *s
+		copy.Sort = nil
+		baseSettings = &copy
 	}
+	comp := effectiveComposition(rep, baseSettings)
 	out := &reportpkg.UserReportSettings{}
 	if s != nil {
 		out.Variant = s.Variant
 		out.Filters = append([]reportpkg.Filter(nil), s.Filters...)
+		out.Sort = append([]reportpkg.SortKey(nil), s.Sort...)
 	}
 	if comp != nil {
 		out.Composition = panelComposition(comp)
 	}
-	if out.Variant == "" && out.Composition == nil && len(out.Filters) == 0 {
+	if out.Variant == "" && out.Composition == nil && len(out.Filters) == 0 && len(out.Sort) == 0 {
 		return nil
 	}
 	return out
@@ -237,13 +267,15 @@ func panelComposition(c *reportpkg.Composition) *reportpkg.Composition {
 		return nil
 	}
 	out := &reportpkg.Composition{
-		Groupings:  append([]string(nil), c.Groupings...),
-		Columns:    append([]string(nil), c.Columns...),
-		Measures:   panelMeasures(c.Measures),
-		Totals:     c.Totals,
-		Detail:     c.Detail,
-		Sort:       append([]reportpkg.SortKey(nil), c.Sort...),
-		Appearance: safeAppearance(c.Appearance),
+		Groupings:      append([]string(nil), c.Groupings...),
+		GroupingLevels: c.GroupingLevels,
+		Columns:        append([]string(nil), c.Columns...),
+		Measures:       panelMeasures(c.Measures),
+		MeasuresEdited: c.MeasuresEdited,
+		Totals:         c.Totals,
+		Detail:         c.Detail,
+		Sort:           append([]reportpkg.SortKey(nil), c.Sort...),
+		Appearance:     safeAppearance(c.Appearance),
 	}
 	return out
 }
@@ -301,8 +333,10 @@ func mergeUserComposition(base, u *reportpkg.Composition) *reportpkg.Composition
 			canonicalField[strings.ToLower(field)] = field
 		}
 	}
-	for _, g := range base.Groupings {
-		addCanonical(g)
+	for _, fields := range base.Levels() {
+		for _, field := range fields {
+			addCanonical(field)
+		}
 	}
 	for _, c := range base.Columns {
 		addCanonical(c)
@@ -325,10 +359,14 @@ func mergeUserComposition(base, u *reportpkg.Composition) *reportpkg.Composition
 	// группировок или показателей для отчёта, где YAML задаёт их явно, считаем
 	// повреждённой настройкой и не даём ей стереть стандартную компоновку.
 	invalidEmptyGroupings := len(base.Groupings) > 0 && u.Groupings != nil && len(u.Groupings) == 0
-	invalidEmptyMeasures := len(base.Measures) > 0 && u.Measures != nil && len(u.Measures) == 0
+	invalidEmptyMeasures := len(base.Measures) > 0 && u.Measures != nil && len(u.Measures) == 0 && !u.MeasuresEdited
 	invalidEmptyComposition := invalidEmptyGroupings || invalidEmptyMeasures
-	if u.Groupings != nil && !invalidEmptyComposition {
-		out.Groupings = canonicalStrings(u.Groupings, canonicalField)
+	if !invalidEmptyComposition {
+		if levels := userGroupingLevels(u.GroupingLevels, canonicalField); len(levels) > 0 {
+			out.GroupingLevels = levels
+		} else if u.Groupings != nil {
+			out.Groupings = canonicalStrings(u.Groupings, canonicalField)
+		}
 	}
 	if u.Columns != nil && !invalidEmptyComposition {
 		out.Columns = canonicalStrings(u.Columns, canonicalField)
@@ -349,7 +387,7 @@ func mergeUserComposition(base, u *reportpkg.Composition) *reportpkg.Composition
 
 	// Показатели: презентация — из пользовательского ввода, Expr — только из
 	// доверенной компоновки (по совпадению Field), иначе обнуляем.
-	if len(u.Measures) > 0 && !invalidEmptyComposition {
+	if (len(u.Measures) > 0 || (u.MeasuresEdited && u.Measures != nil)) && !invalidEmptyComposition {
 		measures := make([]reportpkg.Measure, 0, len(u.Measures))
 		for _, m := range u.Measures {
 			baseMeasure := trustedMeasure[strings.ToLower(m.Field)]
@@ -370,8 +408,35 @@ func mergeUserComposition(base, u *reportpkg.Composition) *reportpkg.Composition
 			measures = append(measures, safe)
 		}
 		out.Measures = measures
+		out.MeasuresEdited = u.MeasuresEdited
 	}
 	return &out
+}
+
+// userGroupingLevels accepts presentation field names from the report editor.
+func userGroupingLevels(in [][]string, canonical map[string]string) [][]string {
+	const maxFields = 32
+	if len(in) > maxFields {
+		return nil
+	}
+	var out [][]string
+	count := 0
+	for _, level := range in {
+		if len(level) == 0 || count+len(level) > maxFields {
+			return nil
+		}
+		count += len(level)
+		fields := make([]string, 0, len(level))
+		for _, name := range canonicalStrings(level, canonical) {
+			name = strings.TrimSpace(name)
+			if name == "" || containsFold(fields, name) {
+				return nil
+			}
+			fields = append(fields, name)
+		}
+		out = append(out, fields)
+	}
+	return out
 }
 
 func canonicalStrings(in []string, canonical map[string]string) []string {
@@ -408,27 +473,6 @@ func firstNonEmpty(v, fallback string) string {
 		return v
 	}
 	return fallback
-}
-
-func reportGroupChecked(rep *reportpkg.Report, settings *reportpkg.UserReportSettings, field string) bool {
-	state := reportSettingsPanelState(rep, settings)
-	if state == nil || state.Composition == nil {
-		return false
-	}
-	return containsFold(state.Composition.Groupings, field)
-}
-
-func reportMeasureChecked(rep *reportpkg.Report, settings *reportpkg.UserReportSettings, field string) bool {
-	state := reportSettingsPanelState(rep, settings)
-	if state == nil || state.Composition == nil {
-		return false
-	}
-	for _, m := range state.Composition.Measures {
-		if strings.EqualFold(m.Field, field) {
-			return true
-		}
-	}
-	return false
 }
 
 func containsFold(values []string, want string) bool {
@@ -578,6 +622,10 @@ func (s *Server) reportSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st = reportSettingsWithRequestVariant(r, st)
+	if err := s.validateReportFilterSettings(r, rep, st); err != nil {
+		http.Error(w, s.errText(r, err), http.StatusBadRequest)
+		return
+	}
 	canon := ""
 	if normalized := reportSettingsPanelState(rep, st); normalized != nil {
 		if canon, err = normalized.JSON(); err != nil {

@@ -61,17 +61,32 @@ type ReportVariant struct {
 
 // Composition описывает настройки компоновки данных отчёта.
 type Composition struct {
-	Groupings    []string   `yaml:"groupings"`
-	Columns      []string   `yaml:"columns"` // непусто = режим кросс-таблицы: измерения в колонки
-	Measures     []Measure  `yaml:"measures"`
-	Totals       Totals     `yaml:"totals"`
-	Detail       bool       `yaml:"detail"`
-	Sort         []SortKey  `yaml:"sort"`
-	Conditional  []CondRule `yaml:"conditional"`
-	Appearance   Appearance `yaml:"appearance"` // общее оформление вывода (линии, зебра)
-	Chart        *ChartSpec `yaml:"chart"`
-	DetailLink   string     `yaml:"detail_link"`   // поле строки с UUID регистратора/ссылки
-	DetailEntity string     `yaml:"detail_entity"` // имя сущности для перехода по ссылке
+	Groupings      []string   `yaml:"groupings"`
+	GroupingLevels [][]string `yaml:"-" json:",omitempty"` // уровни из пользовательских настроек
+	Columns        []string   `yaml:"columns"`             // непусто = режим кросс-таблицы: измерения в колонки
+	Measures       []Measure  `yaml:"measures"`
+	// MeasuresEdited distinguishes an intentional empty selection from an incomplete older preset.
+	MeasuresEdited bool       `yaml:"-" json:",omitempty"`
+	Totals         Totals     `yaml:"totals"`
+	Detail         bool       `yaml:"detail"`
+	Sort           []SortKey  `yaml:"sort"`
+	Conditional    []CondRule `yaml:"conditional"`
+	Appearance     Appearance `yaml:"appearance"` // общее оформление вывода (линии, зебра)
+	Chart          *ChartSpec `yaml:"chart"`
+	DetailLink     string     `yaml:"detail_link"`   // поле строки с UUID регистратора/ссылки
+	DetailEntity   string     `yaml:"detail_entity"` // имя сущности для перехода по ссылке
+}
+
+// Levels возвращает поля каждого уровня в порядке вложенности.
+func (c Composition) Levels() [][]string {
+	if len(c.GroupingLevels) > 0 {
+		return c.GroupingLevels
+	}
+	levels := make([][]string, len(c.Groupings))
+	for i, field := range c.Groupings {
+		levels[i] = []string{field}
+	}
+	return levels
 }
 
 // Measure описывает измеримый показатель (поле + агрегат) в компоновке.
