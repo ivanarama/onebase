@@ -1227,7 +1227,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 			return existing + sep + "__settings=" + url.QueryEscape(rs)
 		},
 
-		"mul":                  func(a, b int) int { return a * b },
+		"mul": func(a, b int) int { return a * b },
 		"int": func(v any) int {
 			switch t := v.(type) {
 			case int:
