@@ -2,6 +2,7 @@ package interpreter_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -106,4 +107,23 @@ func TestReadJSON_Aliases(t *testing.T) {
 	out, ok := evalJSON(t, src).(string)
 	require.True(t, ok)
 	assert.JSONEq(t, `{"x":5}`, out)
+}
+
+func TestReadJSONExactNumbers(t *testing.T) {
+	const input = `{"amount":999999999999999.99,"ids":[9007199254740993,9223372036854775807,9223372036854775808,-9223372036854775808],"rate":1.25e-2}`
+	src := `Процедура Тест()
+ Возврат ЗаписатьJSON(ПрочитатьJSON("` + strings.ReplaceAll(input, `"`, `""`) + `"));
+ КонецПроцедуры`
+	assert.Equal(t, strings.ReplaceAll(input, "1.25e-2", "0.0125"), evalJSON(t, src))
+}
+func TestReadJSONRejectsTrailingData(t *testing.T) {
+	result := evalJSON(t, `Процедура Тест()
+ Попытка
+ ПрочитатьJSON("1 2");
+ Возврат Ложь;
+ Исключение
+ Возврат Истина;
+ КонецПопытки;
+ КонецПроцедуры`)
+	assert.Equal(t, true, result)
 }
