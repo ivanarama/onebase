@@ -92,3 +92,12 @@ func windowSessionPhase(s *windowSession) windowPhase {
 	defer s.mu.Unlock()
 	return s.phase
 }
+
+func TestCloseFailureExitText(t *testing.T) {
+	if got := closeFailureExitText("ru"); got != "\n\nЛаунчер завершится через 5 с." {
+		t.Errorf("Russian notice: %q", got)
+	}
+	if got := closeFailureExitText("en"); got != "\n\nThe launcher will close in 5 seconds." {
+		t.Errorf("English notice: %q", got)
+	}
+}

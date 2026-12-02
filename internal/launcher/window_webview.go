@@ -317,7 +317,7 @@ func (s *windowSession) handleWindowClose() bool {
 	if err != nil {
 		lang := currentLang()
 		if s.lifetime != nil {
-			s.finishFailedClose(closeStateErrorText(lang, err))
+			s.finishFailedClose(closeStateErrorReason(lang, err))
 			return true
 		}
 		showNativeError(s.hwnd, closeStateErrorText(lang, err), tr(lang, "Ошибка"))
@@ -346,7 +346,7 @@ func (s *windowSession) handleWindowClose() bool {
 	if err != nil {
 		respondLog().Warn("не удалось показать вопрос при закрытии лаунчера", "err", err)
 		if s.lifetime != nil {
-			s.finishFailedClose(closeStateErrorText(lang, err))
+			s.finishFailedClose(closeStateErrorReason(lang, err))
 			return true
 		}
 		s.cancelCloseCheck()
@@ -389,7 +389,11 @@ func (s *windowSession) closeState() ([]RunningBase, string, error) {
 	case out := <-results:
 		return out.bases, out.policy, out.err
 	case <-timer.C:
-		return nil, "", fmt.Errorf("%s", stopTimeoutErrorText(currentLang()))
+		seconds := int(closeStateTimeout / time.Second)
+		if isEnglishLang(currentLang()) {
+			return nil, "", fmt.Errorf("no response within %d seconds", seconds)
+		}
+		return nil, "", fmt.Errorf("ответ не получен за %d с", seconds)
 	}
 }
 
@@ -399,7 +403,7 @@ func (s *windowSession) finishFailedClose(message string) {
 	s.mu.Unlock()
 	bringWindowToFront(s.hwnd)
 	deadline := time.AfterFunc(closeFailureNotice, func() { os.Exit(1) })
-	showNativeError(s.hwnd, message, tr(currentLang(), "Ошибка"))
+	showNativeError(s.hwnd, message+closeFailureExitText(currentLang()), tr(currentLang(), "Ошибка"))
 	deadline.Stop()
 	procPostQuitMessage.Call(0)
 }
@@ -563,7 +567,7 @@ func (s *windowSession) handleStopTimeout() {
 
 	lang := currentLang()
 	if s.lifetime != nil {
-		s.finishFailedClose(stopTimeoutErrorText(lang))
+		s.finishFailedClose(stopTimeoutReason(lang))
 		return
 	}
 	bringWindowToFront(s.hwnd)
@@ -599,7 +603,7 @@ func (s *windowSession) handleStopFinished() {
 	s.mu.Unlock()
 
 	if s.lifetime != nil {
-		s.finishFailedClose(stopBasesErrorText(currentLang(), err))
+		s.finishFailedClose(stopBasesErrorReason(currentLang(), err))
 		return
 	}
 	bringWindowToFront(s.hwnd)
@@ -715,30 +719,56 @@ func (s *windowSession) reset() {
 	s.mu.Unlock()
 }
 
-func closeStateErrorText(lang string, err error) string {
+func closeStateErrorReason(lang string, err error) string {
 	if isEnglishLang(lang) {
-		return "Could not check running bases:\n\n" + err.Error() +
-			"\n\nThe launcher window will remain open."
+		return "Could not check running bases:\n\n" + err.Error()
 	}
-	return "Не удалось проверить работающие базы:\n\n" + err.Error() +
-		"\n\nОкно лаунчера останется открытым."
+	return "Не удалось проверить работающие базы:\n\n" + err.Error()
+}
+
+func closeStateErrorText(lang string, err error) string {
+	return closeStateErrorReason(lang, err) + closeFailureKeepOpenText(lang)
+}
+
+func stopBasesErrorReason(lang string, err error) string {
+	if isEnglishLang(lang) {
+		return "Could not stop all bases:\n\n" + err.Error()
+	}
+	return "Не удалось остановить все базы:\n\n" + err.Error()
 }
 
 func stopBasesErrorText(lang string, err error) string {
+	return stopBasesErrorReason(lang, err) + closeFailureKeepOpenText(lang)
+}
+
+func closeFailureKeepOpenText(lang string) string {
 	if isEnglishLang(lang) {
-		return "Could not stop all bases:\n\n" + err.Error() +
-			"\n\nThe launcher window will remain open."
+		return "\n\nThe launcher window will remain open."
 	}
-	return "Не удалось остановить все базы:\n\n" + err.Error() +
-		"\n\nОкно лаунчера останется открытым."
+	return "\n\nОкно лаунчера останется открытым."
+}
+
+func closeFailureExitText(lang string) string {
+	seconds := int(closeFailureNotice / time.Second)
+	if isEnglishLang(lang) {
+		return fmt.Sprintf("\n\nThe launcher will close in %d seconds.", seconds)
+	}
+	return fmt.Sprintf("\n\nЛаунчер завершится через %d с.", seconds)
+}
+
+func stopTimeoutReason(lang string) string {
+	seconds := int(closeStopTimeout / time.Second)
+	if isEnglishLang(lang) {
+		return fmt.Sprintf("The bases did not stop within %d seconds.", seconds)
+	}
+	return fmt.Sprintf("Базы не остановились за %d секунд.", seconds)
 }
 
 func stopTimeoutErrorText(lang string) string {
-	seconds := int(closeStopTimeout / time.Second)
 	if isEnglishLang(lang) {
-		return fmt.Sprintf("The bases did not stop within %d seconds.\n\nThe launcher window will remain open until the stop operation finishes.", seconds)
+		return stopTimeoutReason(lang) + "\n\nThe launcher window will remain open until the stop operation finishes."
 	}
-	return fmt.Sprintf("Базы не остановились за %d секунд.\n\nОкно лаунчера останется открытым до завершения остановки.", seconds)
+	return stopTimeoutReason(lang) + "\n\nОкно лаунчера останется открытым до завершения остановки."
 }
 
 func isEnglishLang(lang string) bool {
