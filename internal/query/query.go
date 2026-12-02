@@ -121,6 +121,8 @@ type Result struct {
 type SourceOccurrence struct {
 	SourceRef
 	Qualifier string
+	// ImplicitReference is the compiler-generated join for a reference label.
+	ImplicitReference bool
 	// Virtual distinguishes a generated SQL source from a physical table.
 	// OutputColumns preserves its actual projection, including derived names
 	// and duplicates. nil means the output schema could not be proved; callers
@@ -1641,6 +1643,7 @@ func (tr *translator) addRefSource(rd refDimInfo) {
 	}
 	tr.addSource(rd.refSrcType, rd.refEntity)
 	tr.sourceRefs[len(tr.sourceRefs)-1].Qualifier = rd.joinAlias
+	tr.sourceRefs[len(tr.sourceRefs)-1].ImplicitReference = true
 }
 
 func (tr *translator) sourceRowFilter(kind, name string) *storage.Predicate {

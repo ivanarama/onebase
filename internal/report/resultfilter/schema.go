@@ -184,7 +184,7 @@ func sourcePath(sources []query.SourceOccurrence, path []string) (query.SourceOc
 		var found query.SourceOccurrence
 		n := 0
 		for _, s := range sources {
-			if strings.EqualFold(s.Qualifier, path[0]) {
+			if !s.ImplicitReference && strings.EqualFold(s.Qualifier, path[0]) {
 				found = s
 				n++
 			}
@@ -196,10 +196,15 @@ func sourcePath(sources []query.SourceOccurrence, path []string) (query.SourceOc
 			return query.SourceOccurrence{}, nil, false
 		}
 	}
-	if len(sources) == 1 {
-		return sources[0], path, true
+	var source query.SourceOccurrence
+	count := 0
+	for _, occurrence := range sources {
+		if !occurrence.ImplicitReference {
+			source = occurrence
+			count++
+		}
 	}
-	return query.SourceOccurrence{}, nil, false
+	return source, path, count == 1
 }
 func outputName(res query.Result, col query.ProjectionColumn) string {
 	name := strings.ToLower(col.Output)
