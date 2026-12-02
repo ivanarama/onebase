@@ -241,6 +241,7 @@ func panelComposition(c *reportpkg.Composition) *reportpkg.Composition {
 		GroupingLevels: c.GroupingLevels,
 		Columns:        append([]string(nil), c.Columns...),
 		Measures:       panelMeasures(c.Measures),
+		MeasuresEdited: c.MeasuresEdited,
 		Totals:         c.Totals,
 		Detail:         c.Detail,
 		Sort:           append([]reportpkg.SortKey(nil), c.Sort...),
@@ -328,7 +329,7 @@ func mergeUserComposition(base, u *reportpkg.Composition) *reportpkg.Composition
 	// группировок или показателей для отчёта, где YAML задаёт их явно, считаем
 	// повреждённой настройкой и не даём ей стереть стандартную компоновку.
 	invalidEmptyGroupings := len(base.Groupings) > 0 && u.Groupings != nil && len(u.Groupings) == 0
-	invalidEmptyMeasures := len(base.Measures) > 0 && u.Measures != nil && len(u.Measures) == 0
+	invalidEmptyMeasures := len(base.Measures) > 0 && u.Measures != nil && len(u.Measures) == 0 && !u.MeasuresEdited
 	invalidEmptyComposition := invalidEmptyGroupings || invalidEmptyMeasures
 	if !invalidEmptyComposition {
 		if levels := userGroupingLevels(u.GroupingLevels, canonicalField); len(levels) > 0 {
@@ -356,7 +357,7 @@ func mergeUserComposition(base, u *reportpkg.Composition) *reportpkg.Composition
 
 	// Показатели: презентация — из пользовательского ввода, Expr — только из
 	// доверенной компоновки (по совпадению Field), иначе обнуляем.
-	if len(u.Measures) > 0 && !invalidEmptyComposition {
+	if (len(u.Measures) > 0 || (u.MeasuresEdited && u.Measures != nil)) && !invalidEmptyComposition {
 		measures := make([]reportpkg.Measure, 0, len(u.Measures))
 		for _, m := range u.Measures {
 			baseMeasure := trustedMeasure[strings.ToLower(m.Field)]
@@ -377,6 +378,7 @@ func mergeUserComposition(base, u *reportpkg.Composition) *reportpkg.Composition
 			measures = append(measures, safe)
 		}
 		out.Measures = measures
+		out.MeasuresEdited = u.MeasuresEdited
 	}
 	return &out
 }

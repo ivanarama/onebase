@@ -1191,3 +1191,28 @@ func TestReportSettingsSaveGroupingLevels(t *testing.T) {
 		t.Fatalf("legacy grouping order: %v", levels)
 	}
 }
+
+func TestReportExplicitEmptyMeasuresSurvivesPreset(t *testing.T) {
+	rep := &reportpkg.Report{Composition: &reportpkg.Composition{
+		Groupings: []string{"Branch"},
+		Measures:  []reportpkg.Measure{{Field: "Amount", Agg: "sum"}},
+	}}
+	for _, edited := range []bool{false, true} {
+		st := &reportpkg.UserReportSettings{Composition: &reportpkg.Composition{
+			Measures: []reportpkg.Measure{}, MeasuresEdited: edited,
+		}}
+		canonical := reportSettingsPanelJSON(rep, st)
+		reopened, err := reportpkg.ParseUserSettings(canonical)
+		if err != nil {
+			t.Fatal(err)
+		}
+		comp := effectiveComposition(rep, reopened)
+		want := 1
+		if edited {
+			want = 0
+		}
+		if len(comp.Measures) != want || comp.MeasuresEdited != edited || len(comp.Groupings) != 1 {
+			t.Fatalf("edited=%v: settings=%s, comp=%+v", edited, canonical, comp)
+		}
+	}
+}

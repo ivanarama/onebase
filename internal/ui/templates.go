@@ -3160,6 +3160,18 @@ const tplReport = `
       </div>
     </template>
   </fieldset>
+  {{if .ReportMeasureOptions}}
+  <fieldset id="rs-measures" style="margin:12px 0;padding:12px">
+    <legend>{{t $.Lang "Показатели"}}</legend>
+    <div style="display:flex;flex-wrap:wrap;gap:6px 16px">
+      {{range .ReportMeasureOptions}}
+      <label style="display:inline-flex;align-items:center;gap:6px">
+        <input type="checkbox" class="rs-measure" value="{{.Field}}"{{if .Checked}} checked{{end}}> {{.Label}}
+      </label>
+      {{end}}
+    </div>
+  </fieldset>
+  {{end}}
   <div class="rs-filters" style="margin:12px 0">
     <div style="font-weight:600;margin-bottom:6px">{{t $.Lang "Отбор"}}</div>
     <div id="rs-filter-rows">

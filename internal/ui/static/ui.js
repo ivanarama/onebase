@@ -1576,6 +1576,25 @@ window.rsCollect = function () {
     delete nextComp.Groupings;
     delete nextComp.groupings;
   }
+  var measures = document.getElementById('rs-measures');
+  if (measures && measures.dataset.edited === '1') {
+    var running = new Map((prevComp.Measures || prevComp.measures || []).map(function (measure) {
+      return [String(measure.Field || measure.field).toLowerCase(), measure];
+    }));
+    var choices = new Map(Array.from(measures.querySelectorAll('.rs-measure')).map(function (choice) {
+      return [choice.value.toLowerCase(), choice];
+    }));
+    // Preserve legacy resources absent from the editable projection and keep
+    // the saved order and presentation for resources that stay selected.
+    nextComp.Measures = Array.from(running).filter(function (entry) {
+      return !choices.has(entry[0]) || choices.get(entry[0]).checked;
+    }).map(function (entry) { return entry[1]; });
+    choices.forEach(function (choice, key) {
+      if (choice.checked && !running.has(key)) nextComp.Measures.push({Field: choice.value});
+    });
+    nextComp.MeasuresEdited = true;
+    delete nextComp.measures;
+  }
   var filters = [];
   document.querySelectorAll('.rs-filter-row').forEach(function (row) {
     var f = row.querySelector('.rs-f-field');
@@ -1625,6 +1644,8 @@ function obInitReportDelegates() {
     if (!e.target.closest) return;
     var levels = e.target.closest('#rs-levels');
     if (levels) levels.dataset.edited = '1';
+    var measures = e.target.closest('#rs-measures');
+    if (measures) measures.dataset.edited = '1';
     var preset = e.target.closest('[data-ob-report-preset-submit]');
     if (preset) {
       obReportSubmitSelect(preset, false);
