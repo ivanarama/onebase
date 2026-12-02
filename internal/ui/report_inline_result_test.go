@@ -33,6 +33,21 @@ func TestReportActionsAfterSettings(t *testing.T) {
 	}
 
 	out := render()
+	formStart := strings.Index(out, `<form method="POST" id="ob-report-params"`)
+	if formStart < 0 {
+		t.Fatal("missing shared report form")
+	}
+	form := strings.SplitN(out[formStart:], "</form>", 2)[0]
+	for _, field := range []string{`name="Filter"`, `name="__settings"`, `name="__variant"`, `name="__preset"`} {
+		if strings.Count(form, field) != 1 {
+			t.Errorf("shared form must submit exactly one %s", field)
+		}
+	}
+	for _, block := range []string{`data-block="params"`, `data-block="settings"`} {
+		if !strings.Contains(form, block) {
+			t.Errorf("shared form must contain %s", block)
+		}
+	}
 	previous := -1
 	for _, want := range []string{
 		`href="/ui/export-jobs"`, `data-block="params"`, `value="retained"`,

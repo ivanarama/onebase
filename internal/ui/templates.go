@@ -1226,8 +1226,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 			}
 			return existing + sep + "__settings=" + url.QueryEscape(rs)
 		},
-		"reportGroupChecked":   reportGroupChecked,
-		"reportMeasureChecked": reportMeasureChecked,
+
 		"mul":                  func(a, b int) int { return a * b },
 		"int": func(v any) int {
 			switch t := v.(type) {
@@ -3052,17 +3051,21 @@ const tplReport = `
 {{template "head" .}}{{template "nav" .}}
 <main>
 {{$hasReportParams := or .ReportParams .Report.Variants .ReportPresets}}
-{{$inlineResult := or $hasReportParams (and .ReportCols .ReportSettingsJSON)}}
+{{$hasReportSettings := and .ReportCols .ReportSettingsJSON}}
+{{$showReportParams := $hasReportParams}}
+{{$inlineResult := or $hasReportParams $hasReportSettings}}
 <h2>{{.Report.DisplayName $.Lang}}</h2>
 <div class="ob-report-menu" style="display:flex;justify-content:flex-end;margin-bottom:8px">
   <a class="btn btn-sm" href="/ui/export-jobs">{{t $.Lang "Мои выгрузки"}}</a>
 </div>
-{{if $hasReportParams}}
+{{if or $showReportParams $hasReportSettings}}
+<form method="POST" id="ob-report-params" data-ob-report-params{{if $hasReportSettings}} data-ob-rs-before-submit{{end}}>
+  {{if $hasReportSettings}}<input type="hidden" name="__settings" id="rs-json" value="{{.ReportSettingsJSON}}" data-base="{{.ReportSettingsJSON}}">
+  {{else if .UserSettings}}<input type="hidden" name="__settings" value="{{if .ReportSettingsJSON}}{{.ReportSettingsJSON}}{{else}}{{.UserSettings.JSON}}{{end}}">{{end}}
+{{if $showReportParams}}
 <details class="card report-block" data-block="params" open style="margin-bottom:16px">
 <summary>{{t $.Lang "Параметры"}}</summary>
-<form method="POST">
-  {{if .UserSettings}}<input type="hidden" name="__settings" value="{{if .ReportSettingsJSON}}{{.ReportSettingsJSON}}{{else}}{{.UserSettings.JSON}}{{end}}">{{end}}
-  {{if .ReportPresets}}
+  {{if and .ReportPresets (not $hasReportSettings)}}
   <div class="form-group" style="margin-bottom:16px;max-width:360px">
     <label>{{t $.Lang "Вариант пользователя"}}</label>
     <select name="__preset" data-ob-report-preset-submit>
@@ -3129,15 +3132,12 @@ const tplReport = `
   </div>
   {{end}}
   <button class="btn btn-primary" type="submit">{{t $.Lang "Сформировать"}}</button>
-</form>
 </details>
 {{end}}
-{{if and .ReportCols .ReportSettingsJSON}}
+{{if $hasReportSettings}}
 <details class="card report-block" data-block="settings" style="margin-bottom:16px">
 <summary>{{t $.Lang "Настройка отчёта"}}{{if .UserSettings}} <span style="background:#fef3c7;color:#92400e;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:600">{{t $.Lang "изменено"}}</span>{{end}}</summary>
-<form method="POST" data-ob-rs-before-submit>
-  {{range .ReportParams}}<input type="hidden" name="{{.Name}}" value="{{str (index $.ParamValues .Name)}}">{{end}}
-  <input type="hidden" name="__variant" value="{{.ActiveVariant}}">
+  {{if not (and $showReportParams .Report.Variants)}}<input type="hidden" name="__variant" value="{{.ActiveVariant}}">{{end}}
   <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-bottom:12px">
     <div class="form-group" style="margin-bottom:0;min-width:220px">
       <label>{{t $.Lang "Вариант пользователя"}}</label>
@@ -3152,21 +3152,6 @@ const tplReport = `
     </div>
     <label style="display:flex;gap:6px;align-items:center;padding-bottom:8px"><input type="checkbox" name="__preset_default" value="1" {{if .ActivePreset}}{{if .ActivePreset.IsDefault}}checked{{end}}{{end}}> {{t $.Lang "по умолчанию"}}</label>
   </div>
-  <input type="hidden" name="__settings" id="rs-json"{{if .ReportSettingsJSON}} value="{{.ReportSettingsJSON}}" data-base="{{.ReportSettingsJSON}}"{{else if .UserSettings}} value="{{.UserSettings.JSON}}" data-base="{{.UserSettings.JSON}}"{{end}}>
-  <table style="width:auto;margin-bottom:12px">
-    <thead><tr>
-      <th style="text-align:left">{{t $.Lang "Поле"}}</th>
-      <th style="padding:0 10px">{{t $.Lang "Группировка"}}</th>
-      <th style="padding:0 10px">{{t $.Lang "Показатель"}}</th>
-    </tr></thead>
-    <tbody>
-    {{range .ReportCols}}<tr>
-      <td>{{.}}</td>
-      <td style="text-align:center"><input type="checkbox" class="rs-group" value="{{.}}" {{if reportGroupChecked $.Report $.UserSettings .}}checked{{end}}></td>
-      <td style="text-align:center"><input type="checkbox" class="rs-measure" value="{{.}}" {{if reportMeasureChecked $.Report $.UserSettings .}}checked{{end}}></td>
-    </tr>{{end}}
-    </tbody>
-  </table>
   <div class="rs-filters" style="margin:12px 0">
     <div style="font-weight:600;margin-bottom:6px">{{t $.Lang "Отбор"}}</div>
     <div id="rs-filter-rows">
@@ -3212,8 +3197,9 @@ const tplReport = `
     <button class="btn" type="submit" formaction="/ui/report/{{lower .Report.Name}}/settings/delete"{{if not .ActivePreset}} disabled{{end}}>{{t $.Lang "Удалить вариант"}}</button>
     <button class="btn" type="submit" formaction="/ui/report/{{lower .Report.Name}}/settings/reset"{{if not .UserSettings}} disabled{{end}}>{{t $.Lang "Стандартные настройки"}}</button>
   </div>
-</form>
 </details>
+{{end}}
+</form>
 {{end}}
 {{if .QueryError}}<div class="error">{{t $.Lang "Ошибка запроса:"}} {{.QueryError}}</div>{{end}}
 {{if .QueryWarning}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{.QueryWarning}}</div>{{end}}

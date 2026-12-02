@@ -492,46 +492,6 @@ func TestReportSettingsPanelBasePresetWithoutChangedIndicator(t *testing.T) {
 	}
 }
 
-func TestReportSettingsPanelChecksLowercaseQueryColumns(t *testing.T) {
-	rep := &reportpkg.Report{
-		Name:  "profit",
-		Title: "Прибыль",
-		Composition: &reportpkg.Composition{
-			Groupings: []string{"Организация"},
-			Measures:  []reportpkg.Measure{{Field: "ВаловаяПрибыль", Agg: "sum", Format: "#,##0.00"}},
-		},
-	}
-	var buf bytes.Buffer
-	data := map[string]any{
-		"Report":             rep,
-		"ParamValues":        map[string]any{},
-		"ReportParams":       []reportParamUI{},
-		"ReportCols":         []string{"организация", "валоваяприбыль"},
-		"UserSettings":       &reportpkg.UserReportSettings{Composition: &reportpkg.Composition{Groupings: []string{}}},
-		"ReportSettingsJSON": reportSettingsPanelJSON(rep, nil),
-		"Cfg":                Config{},
-		"Lang":               "ru",
-	}
-	if err := tmpl.ExecuteTemplate(&buf, "page-report", data); err != nil {
-		t.Fatalf("execute page-report: %v", err)
-	}
-	out := buf.String()
-	for _, want := range []string{
-		`class="rs-group" value="организация" checked`,
-		`class="rs-measure" value="валоваяприбыль" checked`,
-	} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("панель должна отметить lower-case колонку %q: %s", want, out)
-		}
-	}
-	if strings.Contains(out, `function rsNorm`) {
-		t.Fatalf("rsNorm должен жить в /static/ui.js, а не в HTML")
-	}
-	if !strings.Contains(string(uiJS), `function rsNorm`) {
-		t.Fatalf("/static/ui.js не содержит rsNorm для runtime-настроек отчета")
-	}
-}
-
 func TestReportParamsFormKeepsActiveSettings(t *testing.T) {
 	rep := &reportpkg.Report{
 		Name:   "profit",
@@ -618,7 +578,7 @@ func TestReportSettingsPanelAppearance(t *testing.T) {
 			t.Errorf("видимое поле оформления %s осталось в панели", control)
 		}
 	}
-	for _, want := range []string{`class="rs-group"`, `class="rs-measure"`, `id="rs-filter-rows"`} {
+	for _, want := range []string{`id="rs-filter-rows"`, `data-ob-rs-add-filter`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("панель настроек потеряла %s", want)
 		}

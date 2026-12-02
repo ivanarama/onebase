@@ -410,27 +410,6 @@ func firstNonEmpty(v, fallback string) string {
 	return fallback
 }
 
-func reportGroupChecked(rep *reportpkg.Report, settings *reportpkg.UserReportSettings, field string) bool {
-	state := reportSettingsPanelState(rep, settings)
-	if state == nil || state.Composition == nil {
-		return false
-	}
-	return containsFold(state.Composition.Groupings, field)
-}
-
-func reportMeasureChecked(rep *reportpkg.Report, settings *reportpkg.UserReportSettings, field string) bool {
-	state := reportSettingsPanelState(rep, settings)
-	if state == nil || state.Composition == nil {
-		return false
-	}
-	for _, m := range state.Composition.Measures {
-		if strings.EqualFold(m.Field, field) {
-			return true
-		}
-	}
-	return false
-}
-
 func containsFold(values []string, want string) bool {
 	for _, v := range values {
 		if strings.EqualFold(v, want) {
