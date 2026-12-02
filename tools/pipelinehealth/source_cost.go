@@ -215,11 +215,18 @@ func (client *ghPipelineGraphQLClient) queryWithSourceCost(query string, variabl
 		return meter.unproved(held, "unproved_preview")
 	}
 	if quote > held {
-		return meter.over(held, quote)
+		// dryRun.cost is an estimate, not proven spend of this preview.
+		return meter.unproved(held, "cost_exceeds_reservation")
 	}
+	// Keep the estimate in charged_upper_bound for local data reservation only.
+	// GitHub dryRun calculates query cost without executing it; that value is
+	// not measured spend of the preview and must not enter observed_actual_cost.
 	meter.usage.ChargedUpperBound += quote
-	meter.usage.ObservedActualCost += quote
 	meter.escrow = 0
+	meter.usage.UncertainCost = true
+	if meter.usage.Reason == "" {
+		meter.usage.Reason = "preview_estimate_not_actual"
+	}
 	if quote > meter.usage.Allowance-meter.usage.ChargedUpperBound {
 		return meter.stop("allowance_exhausted")
 	}

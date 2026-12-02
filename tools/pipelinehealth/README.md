@@ -27,17 +27,25 @@ or account-wide `used`/`remaining` differences.
 Before each unknown-price preview, the meter escrows the ENTIRE remaining
 allowance. It adds an aliased `rateLimit(dryRun: true) { cost }` to the exact
 closed canonical query and sends the same variables. Only an error-free,
-strictly decoded, positive integer server quote within escrow settles that
-preview charge. Its remaining unused escrow is released; that is not regional
-quota credit and does not reduce already committed charges. There is no
-assumption that a preview costs 0 or 1.
+strictly decoded, positive integer server quote within escrow may reserve the
+following data request. Its remaining unused escrow is released; that is not
+regional quota credit and does not reduce already committed charges. There is
+no assumption that a preview costs 0 or 1.
+
+GitHub documents `dryRun` as a cost calculation without executing the query.
+That estimate is therefore kept in `charged_upper_bound` for local reservation
+only and is never added to `observed_actual_cost`. Until a later protocol can
+prove the physical preview spend, settling a dry-run quote marks the receipt
+`uncertain_cost` with reason `preview_estimate_not_actual`, so `complete:true`
+(and Source PASS) cannot issue from an estimate (#2670, decision 1).
 
 Before the data request the meter separately reserves that exact quoted cost.
 It requests `rateLimit { cost }` and an aliased `viewer { login }` in the same
-canonical data query. A clean actual cost at most the quote settles the actual
-charge; authenticated viewer must equal the configured trusted account. The
-instrumentation fields are removed before the existing canonical reader sees
-data. Query/proof/identity/selection logic is unchanged.
+canonical data query. A clean actual cost at most the quote settles the proven
+data charge into both upper bound and observed actual; authenticated viewer
+must equal the configured trusted account. The instrumentation fields are
+removed before the existing canonical reader sees data. Query/proof/identity/
+selection logic is unchanged.
 
 Missing, duplicate, malformed, zero, noninteger or excessive costs; a nonempty
 or malformed `errors` field (including `null`); credential mismatch; command
