@@ -3152,22 +3152,16 @@ const tplReport = `
     </div>
     <label style="display:flex;gap:6px;align-items:center;padding-bottom:8px"><input type="checkbox" name="__preset_default" value="1" {{if .ActivePreset}}{{if .ActivePreset.IsDefault}}checked{{end}}{{end}}> {{t $.Lang "по умолчанию"}}</label>
   </div>
+  <script type="application/json" id="report-result-filter-fields">{{jsJSON .ReportFilterFields}}</script>
+  <script src="/static/report-result-filter.js" defer></script>
   <div class="rs-filters" style="margin:12px 0">
     <div style="font-weight:600;margin-bottom:6px">{{t $.Lang "Отбор"}}</div>
     <div id="rs-filter-rows">
       {{if .UserSettings}}{{range .UserSettings.Filters}}{{$f := .}}
       <div class="rs-filter-row" style="display:flex;gap:6px;margin-bottom:6px;align-items:center">
-        <select class="rs-f-field">{{range $.ReportCols}}<option value="{{.}}" {{if eq . $f.Field}}selected{{end}}>{{.}}</option>{{end}}</select>
-        <select class="rs-f-op">
-          <option value="eq" {{if eq $f.Op "eq"}}selected{{end}}>=</option>
-          <option value="ne" {{if eq $f.Op "ne"}}selected{{end}}>≠</option>
-          <option value="gt" {{if eq $f.Op "gt"}}selected{{end}}>&gt;</option>
-          <option value="ge" {{if eq $f.Op "ge"}}selected{{end}}>≥</option>
-          <option value="lt" {{if eq $f.Op "lt"}}selected{{end}}>&lt;</option>
-          <option value="le" {{if eq $f.Op "le"}}selected{{end}}>≤</option>
-          <option value="contains" {{if eq $f.Op "contains"}}selected{{end}}>{{t $.Lang "содержит"}}</option>
-        </select>
-        <input class="rs-f-value" type="text" value="{{$f.Value}}">
+        <select class="rs-f-field">{{range $.ReportFilterFields}}<option value="{{.Name}}" {{if eq (lower .Name) (lower $f.Field)}}selected{{end}}>{{.Name}}</option>{{end}}</select>
+        <select class="rs-f-op" aria-label="Вид сравнения" data-selected="{{$f.Op}}"></select>
+        <input class="rs-f-value" type="text" value="{{$f.Value}}" data-values="{{jsJSON $f.Values}}">
         <button type="button" class="btn btn-sm" data-ob-remove-row=".rs-filter-row">×</button>
       </div>
       {{end}}{{end}}
@@ -3176,16 +3170,8 @@ const tplReport = `
   </div>
   <template id="rs-filter-tpl">
     <div class="rs-filter-row" style="display:flex;gap:6px;margin-bottom:6px;align-items:center">
-      <select class="rs-f-field">{{range .ReportCols}}<option value="{{.}}">{{.}}</option>{{end}}</select>
-      <select class="rs-f-op">
-        <option value="eq">=</option>
-        <option value="ne">≠</option>
-        <option value="gt">&gt;</option>
-        <option value="ge">≥</option>
-        <option value="lt">&lt;</option>
-        <option value="le">≤</option>
-        <option value="contains">{{t $.Lang "содержит"}}</option>
-      </select>
+      <select class="rs-f-field">{{range .ReportFilterFields}}<option value="{{.Name}}">{{.Name}}</option>{{end}}</select>
+      <select class="rs-f-op" aria-label="Вид сравнения"></select>
       <input class="rs-f-value" type="text" value="">
       <button type="button" class="btn btn-sm" data-ob-remove-row=".rs-filter-row">×</button>
     </div>

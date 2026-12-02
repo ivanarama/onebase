@@ -1445,7 +1445,9 @@ window.rsCollect = function () {
     var f = row.querySelector('.rs-f-field');
     var op = row.querySelector('.rs-f-op');
     var v = row.querySelector('.rs-f-value');
-    if (f && op && f.value) filters.push({ field: f.value, op: op.value, value: v ? v.value : '' });
+    if (!f || !op || !f.value) return;
+    var typed = typeof window.obReportFilterValue === 'function' ? window.obReportFilterValue(v) : {value: v ? v.value : ''};
+    filters.push(Object.assign({field: f.value, op: op.value}, typed));
   });
   var variant = hidden && hidden.form && hidden.form.elements.namedItem('__variant');
   var s = { variant: variant ? variant.value : (prev.variant || ''), filters: filters };

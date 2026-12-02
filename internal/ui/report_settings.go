@@ -130,7 +130,7 @@ func reportSupportsRuntimeSettings(rep *reportpkg.Report) bool {
 	if rep == nil {
 		return false
 	}
-	if rep.Composition != nil {
+	if strings.TrimSpace(rep.Query) != "" || rep.Composition != nil {
 		return true
 	}
 	for i := range rep.Variants {
@@ -215,9 +215,6 @@ func reportSettingsPanelState(rep *reportpkg.Report, s *reportpkg.UserReportSett
 		return nil
 	}
 	comp := effectiveComposition(rep, s)
-	if comp == nil {
-		return nil
-	}
 	out := &reportpkg.UserReportSettings{}
 	if s != nil {
 		out.Variant = s.Variant
@@ -557,6 +554,10 @@ func (s *Server) reportSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st = reportSettingsWithRequestVariant(r, st)
+	if err := s.validateReportFilterSettings(r, rep, st); err != nil {
+		http.Error(w, s.errText(r, err), http.StatusBadRequest)
+		return
+	}
 	canon := ""
 	if normalized := reportSettingsPanelState(rep, st); normalized != nil {
 		if canon, err = normalized.JSON(); err != nil {
