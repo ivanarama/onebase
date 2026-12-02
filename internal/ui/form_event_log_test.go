@@ -13,7 +13,6 @@ func TestFormEventJournalRecordsApplicationOutcome(t *testing.T) {
 		"success":         {OK: true},
 		"error":           {Error: "some sensitive response"},
 		"rejected":        {OK: true, Close: &formCloseDecision{Allowed: false}},
-		"deferred":        {OK: true, Deferred: true},
 		"awaiting_answer": {OK: true, Question: &questionPayload{}},
 	} {
 		t.Run(name, func(t *testing.T) {

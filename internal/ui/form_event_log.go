@@ -67,8 +67,6 @@ func recordFormResponseOutcome(ctx context.Context, response formEventResponse) 
 		outcome = "rejected"
 	case response.Question != nil:
 		outcome = "awaiting_answer"
-	case response.Deferred:
-		outcome = "deferred"
 	}
 	oblog.SetFormRequestOutcome(ctx, outcome)
 }
