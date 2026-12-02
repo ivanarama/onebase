@@ -22,7 +22,7 @@ func crossSheetRows(cr *compose.CrossResult, spec *report.Composition) (headers 
 	multiMeasure := len(spec.Measures) > 1
 
 	headers = make([]string, 0, 1+len(cr.Cols))
-	headers = append(headers, strings.Join(spec.Groupings, " / "))
+	headers = append(headers, reportGroupingHeader(spec))
 	for _, c := range cr.Cols {
 		headers = append(headers, crossColTitle(c, measureAt(c), multiMeasure))
 	}
@@ -31,7 +31,7 @@ func crossSheetRows(cr *compose.CrossResult, spec *report.Composition) (headers 
 	var walk func(row *compose.CrossRow, level int)
 	walk = func(row *compose.CrossRow, level int) {
 		r := make([]any, colCount)
-		r[0] = strings.Repeat("  ", level) + fmtVal(row.Key)
+		r[0] = strings.Repeat("  ", level) + reportGroupingLabel(row.Key)
 		for i, c := range cr.Cols {
 			r[i+1] = measureCellForExcel(row.Cells[c.Key()], measureAt(c))
 		}

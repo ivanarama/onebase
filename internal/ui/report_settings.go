@@ -237,13 +237,14 @@ func panelComposition(c *reportpkg.Composition) *reportpkg.Composition {
 		return nil
 	}
 	out := &reportpkg.Composition{
-		Groupings:  append([]string(nil), c.Groupings...),
-		Columns:    append([]string(nil), c.Columns...),
-		Measures:   panelMeasures(c.Measures),
-		Totals:     c.Totals,
-		Detail:     c.Detail,
-		Sort:       append([]reportpkg.SortKey(nil), c.Sort...),
-		Appearance: safeAppearance(c.Appearance),
+		Groupings:      append([]string(nil), c.Groupings...),
+		GroupingLevels: c.GroupingLevels,
+		Columns:        append([]string(nil), c.Columns...),
+		Measures:       panelMeasures(c.Measures),
+		Totals:         c.Totals,
+		Detail:         c.Detail,
+		Sort:           append([]reportpkg.SortKey(nil), c.Sort...),
+		Appearance:     safeAppearance(c.Appearance),
 	}
 	return out
 }
@@ -301,8 +302,10 @@ func mergeUserComposition(base, u *reportpkg.Composition) *reportpkg.Composition
 			canonicalField[strings.ToLower(field)] = field
 		}
 	}
-	for _, g := range base.Groupings {
-		addCanonical(g)
+	for _, fields := range base.Levels() {
+		for _, field := range fields {
+			addCanonical(field)
+		}
 	}
 	for _, c := range base.Columns {
 		addCanonical(c)
@@ -327,8 +330,12 @@ func mergeUserComposition(base, u *reportpkg.Composition) *reportpkg.Composition
 	invalidEmptyGroupings := len(base.Groupings) > 0 && u.Groupings != nil && len(u.Groupings) == 0
 	invalidEmptyMeasures := len(base.Measures) > 0 && u.Measures != nil && len(u.Measures) == 0
 	invalidEmptyComposition := invalidEmptyGroupings || invalidEmptyMeasures
-	if u.Groupings != nil && !invalidEmptyComposition {
-		out.Groupings = canonicalStrings(u.Groupings, canonicalField)
+	if !invalidEmptyComposition {
+		if levels := userGroupingLevels(u.GroupingLevels, canonicalField); len(levels) > 0 {
+			out.GroupingLevels = levels
+		} else if u.Groupings != nil {
+			out.Groupings = canonicalStrings(u.Groupings, canonicalField)
+		}
 	}
 	if u.Columns != nil && !invalidEmptyComposition {
 		out.Columns = canonicalStrings(u.Columns, canonicalField)
@@ -374,6 +381,32 @@ func mergeUserComposition(base, u *reportpkg.Composition) *reportpkg.Composition
 	return &out
 }
 
+// userGroupingLevels accepts presentation field names from the report editor.
+func userGroupingLevels(in [][]string, canonical map[string]string) [][]string {
+	const maxFields = 32
+	if len(in) > maxFields {
+		return nil
+	}
+	var out [][]string
+	count := 0
+	for _, level := range in {
+		if len(level) == 0 || count+len(level) > maxFields {
+			return nil
+		}
+		count += len(level)
+		fields := make([]string, 0, len(level))
+		for _, name := range canonicalStrings(level, canonical) {
+			name = strings.TrimSpace(name)
+			if name == "" || containsFold(fields, name) {
+				return nil
+			}
+			fields = append(fields, name)
+		}
+		out = append(out, fields)
+	}
+	return out
+}
+
 func canonicalStrings(in []string, canonical map[string]string) []string {
 	if in == nil {
 		return nil
@@ -408,27 +441,6 @@ func firstNonEmpty(v, fallback string) string {
 		return v
 	}
 	return fallback
-}
-
-func reportGroupChecked(rep *reportpkg.Report, settings *reportpkg.UserReportSettings, field string) bool {
-	state := reportSettingsPanelState(rep, settings)
-	if state == nil || state.Composition == nil {
-		return false
-	}
-	return containsFold(state.Composition.Groupings, field)
-}
-
-func reportMeasureChecked(rep *reportpkg.Report, settings *reportpkg.UserReportSettings, field string) bool {
-	state := reportSettingsPanelState(rep, settings)
-	if state == nil || state.Composition == nil {
-		return false
-	}
-	for _, m := range state.Composition.Measures {
-		if strings.EqualFold(m.Field, field) {
-			return true
-		}
-	}
-	return false
 }
 
 func containsFold(values []string, want string) bool {

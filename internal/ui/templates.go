@@ -1226,9 +1226,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 			}
 			return existing + sep + "__settings=" + url.QueryEscape(rs)
 		},
-		"reportGroupChecked":   reportGroupChecked,
-		"reportMeasureChecked": reportMeasureChecked,
-		"mul":                  func(a, b int) int { return a * b },
+		"mul": func(a, b int) int { return a * b },
 		"int": func(v any) int {
 			switch t := v.(type) {
 			case int:
@@ -3137,20 +3135,31 @@ const tplReport = `
     <label style="display:flex;gap:6px;align-items:center;padding-bottom:8px"><input type="checkbox" name="__preset_default" value="1" {{if .ActivePreset}}{{if .ActivePreset.IsDefault}}checked{{end}}{{end}}> {{t $.Lang "по умолчанию"}}</label>
   </div>
   <input type="hidden" name="__settings" id="rs-json"{{if .ReportSettingsJSON}} value="{{.ReportSettingsJSON}}" data-base="{{.ReportSettingsJSON}}"{{else if .UserSettings}} value="{{.UserSettings.JSON}}" data-base="{{.UserSettings.JSON}}"{{end}}>
-  <table style="width:auto;margin-bottom:12px">
-    <thead><tr>
-      <th style="text-align:left">{{t $.Lang "Поле"}}</th>
-      <th style="padding:0 10px">{{t $.Lang "Группировка"}}</th>
-      <th style="padding:0 10px">{{t $.Lang "Показатель"}}</th>
-    </tr></thead>
-    <tbody>
-    {{range .ReportCols}}<tr>
-      <td>{{.}}</td>
-      <td style="text-align:center"><input type="checkbox" class="rs-group" value="{{.}}" {{if reportGroupChecked $.Report $.UserSettings .}}checked{{end}}></td>
-      <td style="text-align:center"><input type="checkbox" class="rs-measure" value="{{.}}" {{if reportMeasureChecked $.Report $.UserSettings .}}checked{{end}}></td>
-    </tr>{{end}}
-    </tbody>
-  </table>
+  <fieldset class="rs-structure" style="margin:12px 0;padding:12px">
+    <legend>{{t $.Lang "Структура группировок"}}</legend>
+    <p style="margin:0 0 8px">{{t $.Lang "Каждый следующий уровень вложен в предыдущий."}}</p>
+    <ol id="rs-levels" style="margin:0 0 8px;padding-inline-start:24px"></ol>
+    <button type="button" class="btn btn-sm" data-ob-rs-action="add-level">+ {{t $.Lang "Добавить уровень"}}</button>
+    <template id="rs-level-tpl">
+      <li class="rs-level" style="margin-bottom:8px">
+        <div class="rs-level-fields"></div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 0">
+          <button type="button" class="btn btn-sm" data-ob-rs-action="add-field">+ {{t $.Lang "Добавить поле"}}</button>
+          <button type="button" class="btn btn-sm" data-ob-rs-action="up">{{t $.Lang "Выше"}}</button>
+          <button type="button" class="btn btn-sm" data-ob-rs-action="down">{{t $.Lang "Ниже"}}</button>
+          <button type="button" class="btn btn-sm" data-ob-rs-action="remove-level">{{t $.Lang "Удалить уровень"}}</button>
+        </div>
+      </li>
+    </template>
+    <template id="rs-level-field-tpl">
+      <div class="rs-level-field" style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+        <select aria-label="{{t $.Lang "Поле группировки"}}">
+          {{range .ReportCols}}<option value="{{.}}">{{.}}</option>{{end}}
+        </select>
+        <button type="button" class="btn btn-sm" data-ob-rs-action="remove-field" aria-label="{{t $.Lang "Удалить поле"}}">×</button>
+      </div>
+    </template>
+  </fieldset>
   <div class="rs-filters" style="margin:12px 0">
     <div style="font-weight:600;margin-bottom:6px">{{t $.Lang "Отбор"}}</div>
     <div id="rs-filter-rows">

@@ -1410,12 +1410,88 @@ function obInitAttachments() {
 }
 obReady(obInitAttachments);
 
-function rsNorm(v) { return String(v || '').toLowerCase(); }
+var rsMaxGroupingFields = 32;
 
-function rsFieldMap(values) {
-  var out = {};
-  (values || []).forEach(function (v) { if (v) out[rsNorm(v)] = v; });
-  return out;
+function rsAppendGroupingField(level, value) {
+  var tpl = document.getElementById('rs-level-field-tpl');
+  if (!tpl) return;
+  var item = tpl.content.firstElementChild.cloneNode(true);
+  var select = item.querySelector('select');
+  if (!value) {
+    var used = Array.from(level.querySelectorAll('select')).map(function (field) {
+      return field.value.toLowerCase();
+    });
+    var firstFree = Array.from(select.options).find(function (opt) {
+      return used.indexOf(opt.value.toLowerCase()) === -1;
+    });
+    if (firstFree) firstFree.selected = true;
+  }
+  if (value) {
+    var option = Array.from(select.options).find(function (opt) {
+      return opt.value.toLowerCase() === value.toLowerCase();
+    });
+    if (!option) {
+      option = new Option(value, value);
+      select.add(option);
+    }
+    option.selected = true;
+  }
+  level.querySelector('.rs-level-fields').appendChild(item);
+  return select;
+}
+
+function rsAppendGroupingLevel(list, fields) {
+  var tpl = document.getElementById('rs-level-tpl');
+  if (!tpl) return;
+  var level = tpl.content.firstElementChild.cloneNode(true);
+  fields.forEach(function (value) { rsAppendGroupingField(level, value); });
+  list.appendChild(level);
+  return level;
+}
+
+function rsUpdateGroupingControls(list) {
+  var levels = Array.from(list.children);
+  var full = list.querySelectorAll('.rs-level-field').length >= rsMaxGroupingFields;
+  list.parentElement.querySelector('[data-ob-rs-action="add-level"]').disabled = full;
+  levels.forEach(function (level, index) {
+    level.querySelector('[data-ob-rs-action="up"]').disabled = index === 0;
+    level.querySelector('[data-ob-rs-action="down"]').disabled = index === levels.length - 1;
+    level.querySelector('[data-ob-rs-action="remove-level"]').disabled = levels.length === 1;
+    level.querySelector('[data-ob-rs-action="add-field"]').disabled = full;
+    var fields = level.querySelectorAll('[data-ob-rs-action="remove-field"]');
+    fields.forEach(function (button) { button.disabled = fields.length === 1; });
+  });
+}
+
+function rsHandleGroupingAction(button) {
+  if (button.disabled) return;
+  var list = document.getElementById('rs-levels');
+  if (!list) return;
+  var level = button.closest('.rs-level');
+  switch (button.dataset.obRsAction) {
+    case 'add-level':
+      rsAppendGroupingLevel(list, ['']).querySelector('select').focus();
+      break;
+    case 'add-field':
+      rsAppendGroupingField(level, '').focus();
+      break;
+    case 'up':
+      list.insertBefore(level, level.previousElementSibling);
+      break;
+    case 'down':
+      list.insertBefore(level.nextElementSibling, level);
+      break;
+    case 'remove-field':
+      button.closest('.rs-level-field').remove();
+      level.querySelector('select').focus();
+      break;
+    case 'remove-level':
+      level.remove();
+      list.parentElement.querySelector('[data-ob-rs-action="add-level"]').focus();
+      break;
+  }
+  list.dataset.edited = '1';
+  rsUpdateGroupingControls(list);
 }
 
 window.rsBeforeSubmit = function (ev) {
@@ -1445,14 +1521,14 @@ function obPresetReportSettings() {
   try {
     var s = JSON.parse(raw);
     var comp = (s && s.composition) || {};
-    var groups = comp.Groupings || comp.groupings || [];
-    var meas = comp.Measures || comp.measures || [];
-    var mf = meas.map(function (m) { return m.Field || m.field; });
-    var groupMap = rsFieldMap(groups);
-    var measureMap = rsFieldMap(mf);
-    document.querySelectorAll('.rs-group,.rs-measure').forEach(function (el) { el.checked = false; });
-    document.querySelectorAll('.rs-group').forEach(function (el) { if (groupMap[rsNorm(el.value)]) el.checked = true; });
-    document.querySelectorAll('.rs-measure').forEach(function (el) { if (measureMap[rsNorm(el.value)]) el.checked = true; });
+    var list = document.getElementById('rs-levels');
+    if (list) {
+      var levels = comp.GroupingLevels || (comp.Groupings || comp.groupings || []).map(function (field) { return [field]; });
+      list.replaceChildren();
+      list.dataset.edited = '';
+      levels.forEach(function (fields) { rsAppendGroupingLevel(list, fields); });
+      rsUpdateGroupingControls(list);
+    }
     var ap = comp.Appearance || comp.appearance || {};
     var lines = ap.lines || ap.Lines || '';
     if (lines === 'horizontal') lines = '';
@@ -1484,35 +1560,22 @@ window.rsCollect = function () {
     }
   }
   var prevComp = (prev && prev.composition) || {};
-  var prevGroups = prevComp.Groupings || prevComp.groupings || [];
-  var prevGroupByField = rsFieldMap(prevGroups);
-  var prevMeasures = prevComp.Measures || prevComp.measures || [];
-  var prevByField = {};
-  var prevMeasureField = {};
-  prevMeasures.forEach(function (m) {
-    var f = m && (m.Field || m.field);
-    if (f) {
-      prevByField[rsNorm(f)] = m;
-      prevMeasureField[rsNorm(f)] = f;
-    }
-  });
-  var groupings = [];
-  document.querySelectorAll('.rs-group:checked').forEach(function (c) {
-    groupings.push(prevGroupByField[rsNorm(c.value)] || c.value);
-  });
-  var measures = [];
-  document.querySelectorAll('.rs-measure:checked').forEach(function (c) {
-    var key = rsNorm(c.value);
-    var src = prevByField[key] || {};
-    var m = { Field: prevMeasureField[key] || c.value, Agg: src.Agg || src.agg || 'sum' };
-    var title = src.Title || src.title;
-    if (title) m.Title = title;
-    var align = src.Align || src.align;
-    if (align) m.Align = align;
-    var format = src.Format || src.format;
-    if (format) m.Format = format;
-    measures.push(m);
-  });
+  var list = document.getElementById('rs-levels');
+  var nextComp = Object.assign({}, prevComp);
+  if (list && list.dataset.edited === '1') {
+    nextComp.GroupingLevels = Array.from(list.children).map(function (level) {
+      var used = new Set();
+      return Array.from(level.querySelectorAll('select')).map(function (select) {
+        return select.options[select.selectedIndex];
+      }).filter(function (option) {
+        if (!option || !option.value || used.has(option.value.toLowerCase())) return false;
+        used.add(option.value.toLowerCase());
+        return true;
+      }).map(function (option) { return option.value; });
+    }).filter(function (fields) { return fields.length > 0; });
+    delete nextComp.Groupings;
+    delete nextComp.groupings;
+  }
   var filters = [];
   document.querySelectorAll('.rs-filter-row').forEach(function (row) {
     var f = row.querySelector('.rs-f-field');
@@ -1521,20 +1584,13 @@ window.rsCollect = function () {
     if (f && op && f.value) filters.push({ field: f.value, op: op.value, value: v ? v.value : '' });
   });
   var variantEl = document.querySelector('input[name="__variant"]');
-  var lines = (document.getElementById('rs-lines') || {}).value || '';
-  var zebra = !!(document.getElementById('rs-zebra') || {}).checked;
-  var columns = prevComp.Columns || prevComp.columns || [];
-  var sort = prevComp.Sort || prevComp.sort || [];
-  var totals = prevComp.Totals || prevComp.totals;
-  var detail = (typeof prevComp.Detail !== 'undefined') ? prevComp.Detail : prevComp.detail;
-  var appearance = { lines: lines, zebra: zebra };
-  var collapseTo = parseInt(((document.getElementById('rs-collapse-to') || {}).value || '').trim(), 10);
-  if (!isNaN(collapseTo) && collapseTo >= 0) appearance.collapse_to = collapseTo;
-  var nextComp = { Groupings: groupings, Measures: measures, Appearance: appearance };
-  if (columns && columns.length) nextComp.Columns = columns;
-  if (sort && sort.length) nextComp.Sort = sort;
-  if (totals) nextComp.Totals = totals;
-  if (typeof detail !== 'undefined') nextComp.Detail = !!detail;
+  var lines = document.getElementById('rs-lines');
+  if (lines) {
+    var appearance = { lines: lines.value, zebra: document.getElementById('rs-zebra').checked };
+    var collapseTo = parseInt(document.getElementById('rs-collapse-to').value.trim(), 10);
+    if (!isNaN(collapseTo) && collapseTo >= 0) appearance.collapse_to = collapseTo;
+    nextComp.Appearance = appearance;
+  }
   var s = { variant: variantEl ? variantEl.value : '', composition: nextComp, filters: filters };
   if (hidden) hidden.value = JSON.stringify(s);
 };
@@ -1567,6 +1623,8 @@ function obInitReportDelegates() {
   window.__obReportDelegates = true;
   document.addEventListener('change', function (e) {
     if (!e.target.closest) return;
+    var levels = e.target.closest('#rs-levels');
+    if (levels) levels.dataset.edited = '1';
     var preset = e.target.closest('[data-ob-report-preset-submit]');
     if (preset) {
       obReportSubmitSelect(preset, false);
@@ -1582,6 +1640,11 @@ function obInitReportDelegates() {
   });
   document.addEventListener('click', function (e) {
     if (!e.target.closest) return;
+    var grouping = e.target.closest('[data-ob-rs-action]');
+    if (grouping) {
+      rsHandleGroupingAction(grouping);
+      return;
+    }
     var addFilter = e.target.closest('[data-ob-rs-add-filter]');
     if (addFilter) {
       e.preventDefault();
