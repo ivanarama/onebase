@@ -2373,6 +2373,7 @@ const tplList = `
 {{$obRefresh := liveListRefreshOn .Entity}}
 <div class="ob-list-wrap">
 <div class="ob-list-content" data-ob-live="{{lower (str .Entity.Kind)}}/{{lower .Entity.Name}}"{{if $obRefresh}} data-ob-refresh-on="{{$obRefresh}}"{{end}}>
+<output data-ob-list-row-count style="display:block;font-weight:600;margin-bottom:8px">{{t $.Lang "Строк:"}} {{.Total}}</output>
 <div class="card">
 {{if .TreeView}}
 {{/* ===== TREE VIEW ===== */}}
@@ -2555,8 +2556,6 @@ const tplList = `
   <span style="color:#64748b;font-size:13px">{{t $.Lang "Стр."}} {{.Page}} {{t $.Lang "из"}} {{.TotalPages}} ({{.Total}} {{t $.Lang "записей"}})</span>
   {{if .HasNext}}<a class="btn btn-secondary btn-sm" href="{{listURL $.Query "page" (str .NextPage)}}">{{t $.Lang "Вперёд →"}}</a>{{end}}
 </div>
-{{else if gt .Total 0}}
-<div style="color:#94a3b8;font-size:12px;margin-top:8px">{{t $.Lang "Всего:"}} {{.Total}}</div>
 {{end}}
 </div>
 {{template "detail-panel" .}}
@@ -3215,6 +3214,7 @@ const tplReport = `
 {{end}}
 {{if .QueryError}}<div class="error">{{t $.Lang "Ошибка запроса:"}} {{.QueryError}}</div>{{end}}
 {{if .QueryWarning}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{.QueryWarning}}</div>{{end}}
+{{with .ReportRowCount}}<output data-ob-report-row-count style="display:block;font-weight:600;margin:8px 0">{{t $.Lang "Строк:"}} {{.}}</output>{{end}}
 {{if .ChartOption}}
 <details class="card report-block" data-block="chart" open style="margin-bottom:16px">
 <summary>{{t $.Lang "Диаграмма"}}</summary>
@@ -3820,7 +3820,7 @@ const tplInfoReg = `
 {{template "detail-panel" .}}
 </div>
 <div data-ob-inforeg-pagination style="display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap">
-  <span>{{t $.Lang "Всего:"}} {{.Total}}</span>
+  <output data-ob-list-row-count style="font-weight:600">{{t $.Lang "Строк:"}} {{.Total}}</output>
   {{if .HasPrev}}<a class="btn btn-secondary btn-sm" rel="prev" href="{{.PrevURL}}">{{t $.Lang "← Назад"}}</a>{{end}}
   <span style="color:#64748b;font-size:13px">{{t $.Lang "Стр."}} {{.Page}} {{t $.Lang "из"}} {{.TotalPages}}</span>
   {{if .HasNext}}<a class="btn btn-secondary btn-sm" rel="next" href="{{.NextURL}}">{{t $.Lang "Вперёд →"}}</a>{{end}}
@@ -3954,7 +3954,7 @@ const tplJournal = `
   <h2>{{.Journal.DisplayName $.Lang}}</h2>
   <div style="display:flex;align-items:center;gap:12px">
     {{template "list-refresh" (dict "URL" .RequestURI "Lang" $.Lang)}}
-    <span style="color:#94a3b8;font-size:13px">{{t $.Lang "Всего:"}} {{.Total}}</span>
+    <output data-ob-list-row-count style="font-weight:600">{{t $.Lang "Строк:"}} {{.Total}}</output>
     {{/* listQuerySuffix, а не filterQuery: тут строка запроса начинается, а не
          продолжается — с «&» отбор уезжал в путь и ссылка давала 404. */}}
     <a class="btn btn-sm" href="/ui/journal/{{lower .Journal.Name}}/excel{{listQuerySuffix .Params}}" style="background:#16a34a;color:#fff" title="{{t $.Lang "Скачать Excel"}}">{{t $.Lang "Excel ↓"}}</a>
