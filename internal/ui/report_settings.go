@@ -438,15 +438,6 @@ func firstNonEmpty(v, fallback string) string {
 	return fallback
 }
 
-func containsFold(values []string, want string) bool {
-	for _, v := range values {
-		if strings.EqualFold(v, want) {
-			return true
-		}
-	}
-	return false
-}
-
 // safeAppearance канонизирует оформление из пользовательского ввода (__settings —
 // JSON, минует compform.normLines): Lines сводится к известным значениям, иначе
 // "" (исторический вид). Рендер (appearanceClass) и так игнорирует неизвестный
