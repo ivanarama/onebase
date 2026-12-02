@@ -1453,21 +1453,6 @@ function obPresetReportSettings() {
     document.querySelectorAll('.rs-group,.rs-measure').forEach(function (el) { el.checked = false; });
     document.querySelectorAll('.rs-group').forEach(function (el) { if (groupMap[rsNorm(el.value)]) el.checked = true; });
     document.querySelectorAll('.rs-measure').forEach(function (el) { if (measureMap[rsNorm(el.value)]) el.checked = true; });
-    var ap = comp.Appearance || comp.appearance || {};
-    var lines = ap.lines || ap.Lines || '';
-    if (lines === 'horizontal') lines = '';
-    var le = document.getElementById('rs-lines');
-    if (le) le.value = lines;
-    var ze = document.getElementById('rs-zebra');
-    if (ze) ze.checked = !!(ap.zebra || ap.Zebra);
-    // Начальное сворачивание групп: пустое поле = ключа нет = всё развёрнуто.
-    // Ноль — значимое значение, поэтому проверяем именно на null/undefined.
-    var ce = document.getElementById('rs-collapse-to');
-    if (ce) {
-      var ct = ap.collapse_to;
-      if (ct === null || ct === undefined) ct = ap.CollapseTo;
-      ce.value = (ct === null || ct === undefined) ? '' : ct;
-    }
   } catch (e) {}
 }
 
@@ -1521,16 +1506,13 @@ window.rsCollect = function () {
     if (f && op && f.value) filters.push({ field: f.value, op: op.value, value: v ? v.value : '' });
   });
   var variantEl = document.querySelector('input[name="__variant"]');
-  var lines = (document.getElementById('rs-lines') || {}).value || '';
-  var zebra = !!(document.getElementById('rs-zebra') || {}).checked;
   var columns = prevComp.Columns || prevComp.columns || [];
   var sort = prevComp.Sort || prevComp.sort || [];
   var totals = prevComp.Totals || prevComp.totals;
   var detail = (typeof prevComp.Detail !== 'undefined') ? prevComp.Detail : prevComp.detail;
-  var appearance = { lines: lines, zebra: zebra };
-  var collapseTo = parseInt(((document.getElementById('rs-collapse-to') || {}).value || '').trim(), 10);
-  if (!isNaN(collapseTo) && collapseTo >= 0) appearance.collapse_to = collapseTo;
-  var nextComp = { Groupings: groupings, Measures: measures, Appearance: appearance };
+  var appearance = prevComp.Appearance || prevComp.appearance;
+  var nextComp = { Groupings: groupings, Measures: measures };
+  if (appearance) nextComp.Appearance = appearance;
   if (columns && columns.length) nextComp.Columns = columns;
   if (sort && sort.length) nextComp.Sort = sort;
   if (totals) nextComp.Totals = totals;

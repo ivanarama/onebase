@@ -3205,20 +3205,6 @@ const tplReport = `
       <button type="button" class="btn btn-sm" data-ob-remove-row=".rs-filter-row">×</button>
     </div>
   </template>
-  <div class="rs-appearance" style="margin:12px 0;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
-    <label>{{t $.Lang "Линии сетки"}}
-      <select id="rs-lines" style="margin-left:6px">
-        <option value="">{{t $.Lang "горизонтальные (как сейчас)"}}</option>
-        <option value="vertical">{{t $.Lang "вертикальные"}}</option>
-        <option value="both">{{t $.Lang "и те и те"}}</option>
-        <option value="none">{{t $.Lang "без линий"}}</option>
-      </select>
-    </label>
-    <label><input type="checkbox" id="rs-zebra"> {{t $.Lang "Чередование строк (зебра)"}}</label>
-    <label>{{t $.Lang "Свернуто до уровня"}}
-      <input type="number" id="rs-collapse-to" min="0" step="1" placeholder="—" title="{{t $.Lang "Пусто — отчёт открывается развёрнутым; 0 — видны только группы верхнего уровня"}}" style="margin-left:6px;width:64px">
-    </label>
-  </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
     <button class="btn btn-primary" type="submit">{{t $.Lang "Применить"}}</button>
     <button class="btn" type="submit" name="__preset_action" value="save" formaction="/ui/report/{{lower .Report.Name}}/settings/save">{{t $.Lang "Сохранить вариант"}}</button>

@@ -587,15 +587,16 @@ func TestReportParamsFormKeepsActiveSettings(t *testing.T) {
 	}
 }
 
-// TestReportSettingsPanelAppearance: панель «Настройки» содержит контролы
-// оформления (линии сетки + зебра), через которые пользователь задаёт вид себе.
+// Сохранённое оформление остаётся в настройках без редактируемых полей.
 func TestReportSettingsPanelAppearance(t *testing.T) {
+	collapseTo := 0
 	rep := &reportpkg.Report{
 		Name:  "sales",
 		Title: "Продажи",
 		Composition: &reportpkg.Composition{
-			Groupings: []string{"Товар"},
-			Measures:  []reportpkg.Measure{{Field: "Сумма", Agg: "sum"}},
+			Groupings:  []string{"Товар"},
+			Measures:   []reportpkg.Measure{{Field: "Сумма", Agg: "sum"}},
+			Appearance: reportpkg.Appearance{Lines: "both", Zebra: true, CollapseTo: &collapseTo},
 		},
 	}
 	var buf bytes.Buffer
@@ -612,9 +613,19 @@ func TestReportSettingsPanelAppearance(t *testing.T) {
 		t.Fatalf("execute page-report: %v", err)
 	}
 	out := buf.String()
-	for _, want := range []string{`id="rs-lines"`, `id="rs-zebra"`, `id="rs-collapse-to"`, `value="vertical"`, `value="both"`} {
+	for _, control := range []string{"rs-lines", "rs-zebra", "rs-collapse-to"} {
+		if strings.Contains(out, `id="`+control+`"`) {
+			t.Errorf("видимое поле оформления %s осталось в панели", control)
+		}
+	}
+	for _, want := range []string{`class="rs-group"`, `class="rs-measure"`, `id="rs-filter-rows"`} {
 		if !strings.Contains(out, want) {
-			t.Errorf("в панели нет контрола оформления %q", want)
+			t.Errorf("панель настроек потеряла %s", want)
+		}
+	}
+	for _, saved := range []string{`&#34;lines&#34;:&#34;both&#34;`, `&#34;zebra&#34;:true`, `&#34;collapse_to&#34;:0`} {
+		if !strings.Contains(out, saved) {
+			t.Errorf("настройки потеряли %s", saved)
 		}
 	}
 }
