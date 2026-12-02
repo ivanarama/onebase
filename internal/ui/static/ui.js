@@ -1852,9 +1852,14 @@ function listTitle() {
 
 function listFormURL(href) {
   if (!window.location.search || !document.getElementById('ob-list-config') || !href.startsWith('/ui/')) return href;
-  var current = window.location.pathname.replace(/\/$/, '').toLowerCase() + '/';
   var target = new URL(href, window.location.origin);
-  var path = target.pathname.toLowerCase();
+  var current, path;
+  try {
+    current = decodeURIComponent(window.location.pathname).replace(/\/$/, '').toLowerCase() + '/';
+    path = decodeURIComponent(target.pathname).toLowerCase();
+  } catch (e) {
+    return href;
+  }
   if (!path.startsWith(current) || !path.slice(current.length) || path.slice(current.length).includes('/') || target.searchParams.has('_popup')) return href;
   return obRowParamURL(href, '_list', window.location.pathname + window.location.search);
 }
