@@ -207,6 +207,8 @@ func (s *Server) referenceOptionsWithParams(ctx context.Context, refEntity *meta
 	params.Dir = extra.Dir
 	params.Limit = extra.Limit
 	params.Offset = extra.Offset
+	params.ParentStr = extra.ParentStr
+	params.OnlyFolders = extra.OnlyFolders
 	params.ChoicePredicates = extra.ChoicePredicates
 	// choice_folders: элемент формы разрешил выбирать группы — снимаем неявный
 	// запрет подбора, но оставляем остальные его правила (активность, права).
@@ -733,6 +735,9 @@ func (s *Server) requirePerm(w http.ResponseWriter, r *http.Request, kind, entit
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, data map[string]any) {
+	if name == "page-report" {
+		s.addReportResultFilterData(r, data)
+	}
 	defer serverTimingSpan(r.Context(), "render")()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if data == nil {
