@@ -18,7 +18,6 @@ type FormRequestLog struct {
 
 	event   string
 	element string
-	actor   string
 	host    string
 	status  int
 	outcome string
@@ -31,14 +30,14 @@ func WithFormRequestLog(ctx context.Context) (context.Context, *FormRequestLog) 
 	return context.WithValue(ctx, formRequestLogKey{}, fields), fields
 }
 
-func SetFormRequestEvent(ctx context.Context, event, element, actor string) {
+func SetFormRequestEvent(ctx context.Context, event, element string) {
 	fields, _ := ctx.Value(formRequestLogKey{}).(*FormRequestLog)
 	if fields == nil {
 		return
 	}
 	fields.mu.Lock()
 	defer fields.mu.Unlock()
-	fields.event, fields.element, fields.actor = event, element, actor
+	fields.event, fields.element = event, element
 }
 
 // TrackFormHTTP records the slowest outbound call and the number of calls.
@@ -78,9 +77,6 @@ func (fields *FormRequestLog) AppendAttrs(attrs []slog.Attr) []slog.Attr {
 	}
 	if fields.element != "" {
 		attrs = append(attrs, slog.String("form_element", fields.element))
-	}
-	if fields.actor != "" {
-		attrs = append(attrs, slog.String("form_actor", fields.actor))
 	}
 	if fields.calls > 0 {
 		attrs = append(attrs, slog.String("external_service", fields.host),

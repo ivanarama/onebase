@@ -9,7 +9,7 @@ import (
 
 func TestFormRequestLogCorrelatesOutboundTimeout(t *testing.T) {
 	ctx, fields := WithFormRequestLog(t.Context())
-	SetFormRequestEvent(ctx, "ПриАктивизацииСтроки", "ТаблицаАдреса", "fixture")
+	SetFormRequestEvent(ctx, "ПриАктивизацииСтроки", "ТаблицаАдреса")
 	finish := TrackFormHTTP(ctx, "Geo.Example")
 	finish(0, fmt.Errorf("unlogged provider detail: %w", context.DeadlineExceeded))
 
@@ -17,8 +17,8 @@ func TestFormRequestLogCorrelatesOutboundTimeout(t *testing.T) {
 	for _, entry := range fields.AppendAttrs(nil) {
 		found[entry.Key] = entry.Value
 	}
-	if found["form_event"].String() != "ПриАктивизацииСтроки" || found["form_element"].String() != "ТаблицаАдреса" ||
-		found["form_actor"].String() != "fixture" || found["external_service"].String() != "geo.example" ||
+	if len(found) != 7 || found["form_event"].String() != "ПриАктивизацииСтроки" || found["form_element"].String() != "ТаблицаАдреса" ||
+		found["external_service"].String() != "geo.example" ||
 		found["external_status"].Int64() != 0 || found["external_outcome"].String() != "timeout" ||
 		found["external_calls"].Int64() != 1 || found["external_duration_ms"].Kind() != slog.KindInt64 {
 		t.Fatalf("unexpected attrs: %v", found)

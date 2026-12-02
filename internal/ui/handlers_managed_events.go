@@ -769,11 +769,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		if eventTarget.element != nil {
 			loggedElement = eventTarget.element.Name
 		}
-		actor := ""
-		if user := auth.UserFromContext(r.Context()); user != nil {
-			actor = user.Login
-		}
-		oblog.SetFormRequestEvent(r.Context(), eventName, loggedElement, actor)
+		oblog.SetFormRequestEvent(r.Context(), eventName, loggedElement)
 	}
 	var program *ast.Program
 	if progAny != nil {
