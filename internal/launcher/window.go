@@ -3,7 +3,7 @@
 package launcher
 
 // ActivateExistingWindow is only available to native Windows builds.
-func ActivateExistingWindow() bool { return false }
+func ActivateExistingWindow() (activated, closing bool) { return false, false }
 
 // OpenWindow opens the launcher URL in the default system browser and blocks
 // until the process receives a signal or done is closed (via /quit).

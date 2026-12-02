@@ -101,3 +101,22 @@ func TestCloseFailureExitText(t *testing.T) {
 		t.Errorf("English notice: %q", got)
 	}
 }
+
+func TestShortcutAcknowledgesOnlyUsableWindows(t *testing.T) {
+	s := newWindowSession(0, 0, nil)
+	if !s.canActivate() || !s.beginCloseCheck() || s.canActivate() {
+		t.Fatal("only the idle window can acknowledge activation")
+	}
+	s.cancelCloseCheck()
+	if !s.canActivate() {
+		t.Fatal("window cannot acknowledge activation after cancellation")
+	}
+	s.lifetime = &nativeWindowLifetime{open: 1}
+	if s.canActivate() {
+		t.Fatal("main window acknowledged while a child window was still settling")
+	}
+	s.lifetime = &nativeWindowLifetime{closing: true}
+	if s.canActivate() {
+		t.Fatal("main window acknowledged while last-window shutdown was pending")
+	}
+}

@@ -267,11 +267,17 @@ func launcherWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 			return 0
 		}
 	case wmActivateLauncher:
+		if !s.canActivate() {
+			return windowActivationClosing
+		}
 		procShowWindow.Call(hwnd, swRestore)
 		if focused, _, _ := procSetFgWnd.Call(hwnd); focused == 0 {
 			procFlashWindow.Call(hwnd, 1)
 		}
-		return 0
+		if !s.canActivate() {
+			return windowActivationClosing
+		}
+		return windowActivationAccepted
 	case wmLastNativeWindow:
 		if s.lifetime != nil && s.lifetime.closePending() && !s.handleWindowClose() {
 			ret, _, _ := procCallWndProc.Call(orig, hwnd, wmClose, 0, 0)
@@ -408,6 +414,28 @@ func (s *windowSession) finishFailedClose(message string) {
 	procPostQuitMessage.Call(0)
 }
 
+func (s *windowSession) canActivate() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.phase == windowIdle && (s.lifetime == nil || s.lifetime.canActivateLauncher())
+}
+
+// setActivationClosing is called by the owning UI thread. A signaling process
+// can see shutdown even while that thread is waiting on a close-state check.
+func (s *windowSession) setActivationClosing(closing bool) {
+	if s.property == nil {
+		return
+	}
+	kind := mainLauncherWindow
+	if s.cc == nil {
+		kind = enterpriseLauncherWindow
+	}
+	if closing {
+		kind += closingLauncherWindow - mainLauncherWindow
+	}
+	procSetWindowProp.Call(s.hwnd, uintptr(unsafe.Pointer(s.property)), kind)
+}
+
 func (s *windowSession) beginCloseCheck() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -415,6 +443,7 @@ func (s *windowSession) beginCloseCheck() bool {
 		return false
 	}
 	s.phase = windowCheckingClose
+	s.setActivationClosing(true)
 	return true
 }
 
@@ -430,6 +459,7 @@ func (s *windowSession) cancelCloseCheck() {
 	s.mu.Lock()
 	if s.phase == windowCheckingClose {
 		s.phase = windowIdle
+		s.setActivationClosing(false)
 	}
 	s.mu.Unlock()
 }
@@ -621,6 +651,7 @@ func (s *windowSession) handleStopFinished() {
 	s.mu.Lock()
 	if !s.runEnded && s.phase == windowStopping {
 		s.phase = windowIdle
+		s.setActivationClosing(false)
 		s.stopErr = nil
 		s.stopSkipped = nil
 		s.stopTimedOut = false

@@ -41,10 +41,15 @@ func runStart(_ *cobra.Command, _ []string) error {
 		// During a fast double-click the first process can already hold the
 		// lease while its window is still being created. Also retry the lease
 		// in case the existing launcher is finishing its shutdown.
-		deadline := time.Now().Add(3 * time.Second)
+		started := time.Now()
+		deadline := started.Add(3 * time.Second)
 		for errors.Is(err, launcher.ErrLauncherAlreadyRunning) && time.Now().Before(deadline) {
-			if launcher.ActivateExistingWindow() {
+			activated, closing := launcher.ActivateExistingWindow()
+			if activated {
 				return nil
+			}
+			if closing {
+				deadline = started.Add(launcher.LauncherHandoffTimeout)
 			}
 			time.Sleep(50 * time.Millisecond)
 			instance, err = launcher.AcquireLauncherInstance(false)
