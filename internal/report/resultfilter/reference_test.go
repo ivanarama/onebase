@@ -82,3 +82,40 @@ func TestReportReferenceFilterKeepsIdentityPrivate(t *testing.T) {
 		}
 	})
 }
+
+func TestReportSchemaUsesExplicitSingleSource(t *testing.T) {
+	channel := &metadata.Entity{Name: "Channel", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Наименование", Type: "string"},
+	}}
+	entry := &metadata.Entity{Name: "Entries", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Channel", Type: "reference:Channel", RefEntity: "Channel"},
+		{Name: "Amount", Type: "number"},
+	}}
+	result, err := query.Compile("ВЫБРАТЬ Channel, Amount ИЗ Справочник.Entries", query.CompileOpts{
+		Entities: []*metadata.Entity{entry, channel},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := func(_, name string) *metadata.Entity {
+		if name == entry.Name {
+			return entry
+		}
+		return nil
+	}
+	allow := func(query.SourceRef, *metadata.Entity, string, bool) bool { return true }
+	fields := resultfilter.Schema(result, lookup, allow)
+	if len(fields) != 2 || fields[0].RefEntity != channel.Name || fields[1].Name != "amount" || fields[1].Type != "number" {
+		t.Fatalf("single explicit source with a label join: %+v", fields)
+	}
+	denyAmount := func(_ query.SourceRef, _ *metadata.Entity, field string, _ bool) bool { return field != "Amount" }
+	if fields := resultfilter.Schema(result, lookup, denyAmount); len(fields) != 1 || fields[0].Name != "channel" {
+		t.Fatalf("closed field must not be offered: %+v", fields)
+	}
+	result.SourceOccurrences = append(result.SourceOccurrences, query.SourceOccurrence{
+		SourceRef: query.SourceRef{Kind: "catalog", Name: entry.Name}, Qualifier: "second",
+	})
+	if fields := resultfilter.Schema(result, lookup, allow); len(fields) != 0 {
+		t.Fatalf("unqualified fields with two explicit sources: %+v", fields)
+	}
+}
