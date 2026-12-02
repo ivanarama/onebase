@@ -53,22 +53,26 @@ func TestSourceCostPublicCLIReceiptAndClosedFailures(t *testing.T) {
 		complete  bool
 		uncertain bool
 		charged   int64
+		observed  int64
 		redReport bool
 	}{
-		{"complete success", 7, []graphQLRetryStep{preview(2), data(1)}, 2, 0, true, false, 3, false},
-		{"red findings are still complete", 7, []graphQLRetryStep{preview(2), data(1)}, 2, 1, true, false, 3, true},
-		{"budget stops before data", 1, []graphQLRetryStep{preview(1)}, 1, 75, false, false, 1, false},
-		{"errors null preview", 7, []graphQLRetryStep{nullErrors(preview(1))}, 1, 2, false, true, 7, false},
-		{"errors null data", 7, []graphQLRetryStep{preview(1), nullErrors(data(1))}, 2, 2, false, true, 2, false},
-		{"gateway preview no retry", 7, []graphQLRetryStep{{Error: "gh: HTTP 504\n", Exit: 1}}, 1, 2, false, true, 7, false},
-		{"gateway data no retry", 7, []graphQLRetryStep{preview(1), {Error: "gh: HTTP 502\n", Exit: 1}}, 2, 2, false, true, 2, false},
-		{"actual exceeds quote", 7, []graphQLRetryStep{preview(1), data(2)}, 2, 2, false, true, 3, false},
-		{"wrong credential viewer", 7, []graphQLRetryStep{preview(1), wrongViewer}, 2, 2, false, true, 2, false},
-		{"cost complete but checker schema incomplete", 7, []graphQLRetryStep{preview(1), incomplete}, 2, 2, false, false, 2, false},
-		{"dense nodes no partial receipt", 7, []graphQLRetryStep{preview(1), dense}, 2, 2, false, true, 2, false},
-		{"routing client shares meter", 7, []graphQLRetryStep{preview(1), data(1), preview(1), {Output: json.RawMessage(sourceCostResponse(t, 1, true))}}, 4, 0, true, false, 4, false},
-		{"routing allowance exactly spent", 2, []graphQLRetryStep{preview(1), data(1)}, 2, 75, false, false, 2, false},
-		{"queue churn keeps charged work", 9, []graphQLRetryStep{preview(1), pageOne, preview(1), changedPage, preview(1), data(1)}, 6, 0, true, false, 6, false},
+		// dryRun quote is reservation-only; proven data actual alone enters observed_actual_cost,
+		// so opt-in Source cannot complete until a later protocol proves preview spend (#2670).
+		{"estimate not actual success path", 7, []graphQLRetryStep{preview(2), data(1)}, 2, 2, false, true, 3, 1, false},
+		{"estimate not actual with red findings", 7, []graphQLRetryStep{preview(2), data(1)}, 2, 2, false, true, 3, 1, true},
+		{"budget stops before data", 1, []graphQLRetryStep{preview(1)}, 1, 2, false, true, 1, 0, false},
+		{"errors null preview", 7, []graphQLRetryStep{nullErrors(preview(1))}, 1, 2, false, true, 7, 0, false},
+		{"errors null data", 7, []graphQLRetryStep{preview(1), nullErrors(data(1))}, 2, 2, false, true, 2, 0, false},
+		{"gateway preview no retry", 7, []graphQLRetryStep{{Error: "gh: HTTP 504\n", Exit: 1}}, 1, 2, false, true, 7, 0, false},
+		{"gateway data no retry", 7, []graphQLRetryStep{preview(1), {Error: "gh: HTTP 502\n", Exit: 1}}, 2, 2, false, true, 2, 0, false},
+		{"actual exceeds quote", 7, []graphQLRetryStep{preview(1), data(2)}, 2, 2, false, true, 3, 2, false},
+		{"wrong credential viewer", 7, []graphQLRetryStep{preview(1), wrongViewer}, 2, 2, false, true, 2, 0, false},
+		{"checker schema incomplete after estimate", 7, []graphQLRetryStep{preview(1), incomplete}, 2, 2, false, true, 2, 1, false},
+		{"dense nodes no partial receipt", 7, []graphQLRetryStep{preview(1), dense}, 2, 2, false, true, 2, 0, false},
+		{"routing client shares meter", 7, []graphQLRetryStep{preview(1), data(1), preview(1), {Output: json.RawMessage(sourceCostResponse(t, 1, true))}}, 4, 2, false, true, 4, 2, false},
+		{"routing allowance exactly spent", 2, []graphQLRetryStep{preview(1), data(1)}, 2, 2, false, true, 2, 1, false},
+		{"queue churn keeps charged work", 9, []graphQLRetryStep{preview(1), pageOne, preview(1), changedPage, preview(1), data(1)}, 6, 2, false, true, 6, 3, false},
+		{"large dryRun quote stays off observed actual", 30, []graphQLRetryStep{preview(11), data(1)}, 2, 2, false, true, 12, 1, false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -118,7 +122,7 @@ func TestSourceCostPublicCLIReceiptAndClosedFailures(t *testing.T) {
 			if usage.Protocol != sourceGraphQLCostProtocol || usage.Nonce != sourceTestNonce || usage.Allowance != int64(test.allowance) ||
 				usage.Repo != "ivanarama/onebase" || usage.TrustedAccount != "ivanarama" || usage.ContractSHA256 != sourceSHA(contractRaw) ||
 				usage.Complete != test.complete || usage.UncertainCost != test.uncertain || usage.ChargedUpperBound != test.charged ||
-				usage.PhysicalAttempts != int64(test.calls) {
+				usage.ObservedActualCost != test.observed || usage.PhysicalAttempts != int64(test.calls) {
 				t.Fatalf("unbound/wrong receipt: %+v", usage)
 			}
 			if !test.complete && len(result) != 1 {
