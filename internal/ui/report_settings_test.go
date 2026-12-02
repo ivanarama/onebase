@@ -503,14 +503,15 @@ func TestReportSettingsPanelOffersLowercaseQueryColumns(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	data := map[string]any{
-		"Report":             rep,
-		"ParamValues":        map[string]any{},
-		"ReportParams":       []reportParamUI{},
-		"ReportCols":         []string{"организация", "валоваяприбыль"},
-		"UserSettings":       &reportpkg.UserReportSettings{Composition: &reportpkg.Composition{Groupings: []string{}}},
-		"ReportSettingsJSON": reportSettingsPanelJSON(rep, nil),
-		"Cfg":                Config{},
-		"Lang":               "ru",
+		"Report":                rep,
+		"ParamValues":           map[string]any{},
+		"ReportParams":          []reportParamUI{},
+		"ReportCols":            []string{"организация", "валоваяприбыль"},
+		"ReportGroupingOptions": []reportSortField{{Name: "организация", Label: "Организация"}, {Name: "валоваяприбыль", Label: "Валовая прибыль"}},
+		"UserSettings":          &reportpkg.UserReportSettings{Composition: &reportpkg.Composition{Groupings: []string{}}},
+		"ReportSettingsJSON":    reportSettingsPanelJSON(rep, nil),
+		"Cfg":                   Config{},
+		"Lang":                  "ru",
 	}
 	if err := tmpl.ExecuteTemplate(&buf, "page-report", data); err != nil {
 		t.Fatalf("execute page-report: %v", err)
@@ -518,8 +519,8 @@ func TestReportSettingsPanelOffersLowercaseQueryColumns(t *testing.T) {
 	out := buf.String()
 	for _, want := range []string{
 		`id="rs-level-tpl"`,
-		`<option value="организация">организация</option>`,
-		`<option value="валоваяприбыль">валоваяприбыль</option>`,
+		`<option value="организация">Организация</option>`,
+		`<option value="валоваяприбыль">Валовая прибыль</option>`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("редактор должен предложить lower-case колонку %q: %s", want, out)

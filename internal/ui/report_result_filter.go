@@ -97,22 +97,33 @@ func (s *Server) addReportResultFilterData(r *http.Request, data map[string]any)
 		return
 	}
 	fields := s.reportFilterFields(r.Context(), res)
-	if len(fields) == 0 {
-		return
-	}
 	settings, _ := data["UserSettings"].(*reportpkg.UserReportSettings)
 	if settings == nil {
 		variant, _ := data["ActiveVariant"].(string)
 		settings = &reportpkg.UserReportSettings{Variant: variant}
 	}
 	data["ReportFilterFields"] = fields
-	data["ReportSortFields"] = s.reportSortFields(fields, rep, effectiveComposition(rep, settings), s.resolveLang(r))
+	comp := effectiveComposition(rep, settings)
+	options := s.reportSortFields(fields, rep, comp, s.resolveLang(r))
+	data["ReportSortFields"] = options
 	if data["ReportCols"] == nil {
 		columns := make([]string, len(fields))
 		for i, field := range fields {
 			columns[i] = field.Name
 		}
 		data["ReportCols"] = columns
+	}
+	if comp != nil {
+		labels := make(map[string]string, len(options))
+		for _, option := range options {
+			labels[strings.ToLower(option.Name)] = option.Label
+		}
+		mask := s.queryMaskPlan(r.Context(), res)
+		if mask.Denied == "" {
+			columns, _ := data["ReportCols"].([]string)
+			data["ReportGroupingOptions"] = reportGroupingOptions(columns, labels, mask)
+			data["ReportMeasureOptions"] = reportMeasureOptions(rep.ActiveComposition(settings.Variant), comp, fields, labels, mask)
+		}
 	}
 	if data["ReportSettingsJSON"] == nil {
 		data["ReportSettingsJSON"] = reportSettingsPanelJSON(rep, settings)

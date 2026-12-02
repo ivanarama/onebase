@@ -3170,6 +3170,7 @@ const tplReport = `
     </div>
     <label style="display:flex;gap:6px;align-items:center;padding-bottom:8px"><input type="checkbox" name="__preset_default" value="1" {{if .ActivePreset}}{{if .ActivePreset.IsDefault}}checked{{end}}{{end}}> {{t $.Lang "по умолчанию"}}</label>
   </div>
+  {{if .ReportGroupingOptions}}
   <fieldset class="rs-structure" style="margin:12px 0;padding:12px">
     <legend>{{t $.Lang "Структура группировок"}}</legend>
     <p style="margin:0 0 8px">{{t $.Lang "Каждый следующий уровень вложен в предыдущий."}}</p>
@@ -3188,13 +3189,14 @@ const tplReport = `
     </template>
     <template id="rs-level-field-tpl">
       <div class="rs-level-field" style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-        <select aria-label="{{t $.Lang "Поле группировки"}}">
-          {{range .ReportCols}}<option value="{{.}}">{{.}}</option>{{end}}
+        <select style="width:250px;min-width:0;flex:0 1 250px" aria-label="{{t $.Lang "Поле группировки"}}">
+          {{range .ReportGroupingOptions}}<option value="{{.Name}}">{{.Label}}</option>{{end}}
         </select>
         <button type="button" class="btn btn-sm" data-ob-rs-action="remove-field" aria-label="{{t $.Lang "Удалить поле"}}">×</button>
       </div>
     </template>
   </fieldset>
+  {{end}}
   {{if .ReportMeasureOptions}}
   <fieldset id="rs-measures" style="margin:12px 0;padding:12px">
     <legend>{{t $.Lang "Показатели"}}</legend>
