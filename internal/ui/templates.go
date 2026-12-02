@@ -2970,6 +2970,20 @@ const tplReport = `
   {{end}}
 </div>
 {{end}}
+{{define "report-inline-result-actions"}}
+<style>
+@media print {
+  .topbar,#ob-nav,.ob-report-commandbar,.ob-report-menu,.ob-report-result-actions,
+  main > [data-block="params"],main > [data-block="settings"] {display:none!important}
+  main {margin:0!important;padding:0!important;max-width:none!important}
+  main .ob-report-fit {overflow:visible!important;max-width:none!important}
+}
+</style>
+<div class="ob-report-result-actions" data-ob-report-actions style="display:flex;justify-content:flex-end;align-items:flex-start;gap:8px">
+  <button type="button" class="btn btn-sm" onclick="window.print()">{{t $.Lang "Печать"}}</button>
+  {{template "report-export-buttons" .}}
+</div>
+{{end}}
 {{define "page-export-job"}}
 {{template "head" .}}{{template "nav" .}}
 <main>
@@ -3037,11 +3051,13 @@ const tplReport = `
 {{define "page-report"}}
 {{template "head" .}}{{template "nav" .}}
 <main>
+{{$hasReportParams := or .ReportParams .Report.Variants .ReportPresets}}
+{{$inlineResult := or $hasReportParams (and .ReportCols .ReportSettingsJSON)}}
 <h2>{{.Report.DisplayName $.Lang}}</h2>
-<div style="display:flex;justify-content:flex-end;margin-bottom:8px">
+<div class="ob-report-menu" style="display:flex;justify-content:flex-end;margin-bottom:8px">
   <a class="btn btn-sm" href="/ui/export-jobs">{{t $.Lang "Мои выгрузки"}}</a>
 </div>
-{{if or .ReportParams .Report.Variants .ReportPresets}}
+{{if $hasReportParams}}
 <details class="card report-block" data-block="params" open style="margin-bottom:16px">
 <summary>{{t $.Lang "Параметры"}}</summary>
 <form method="POST">
@@ -3215,6 +3231,7 @@ const tplReport = `
 {{end}}
 {{if .QueryError}}<div class="error">{{t $.Lang "Ошибка запроса:"}} {{.QueryError}}</div>{{end}}
 {{if .QueryWarning}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{.QueryWarning}}</div>{{end}}
+{{if and $inlineResult (or .Cols .ComposedHTML .ChartOption)}}{{template "report-inline-result-actions" .}}{{end}}
 {{if .ChartOption}}
 <details class="card report-block" data-block="chart" open style="margin-bottom:16px">
 <summary>{{t $.Lang "Диаграмма"}}</summary>
@@ -3226,7 +3243,7 @@ const tplReport = `
 {{if .ComposedHTML}}
 {{if .Capped}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{t $.Lang "Показаны первые строки — данных больше потолка."}}</div>{{end}}
 {{if .ComposeWarnings}}<div class="card" style="background:#fef2f2;border-color:#fecaca;margin-bottom:8px;padding:8px 12px"><strong>{{t $.Lang "Предупреждения компоновки:"}}</strong><ul style="margin:4px 0 0;padding-left:20px">{{range .ComposeWarnings}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
-{{template "report-export-buttons" .}}
+{{if not $inlineResult}}{{template "report-export-buttons" .}}{{end}}
 <details class="card report-block" data-block="data" open>
 <summary>{{t $.Lang "Данные"}}</summary>
 <div class="rc-toolbar" style="margin-bottom:8px;display:flex;gap:8px"><button type="button" id="rc-expand" class="btn btn-sm">{{t $.Lang "Развернуть всё"}}</button><button type="button" id="rc-collapse" class="btn btn-sm">{{t $.Lang "Свернуть всё"}}</button></div>
@@ -3234,7 +3251,7 @@ const tplReport = `
 </details>
 {{end}}
 {{if .Cols}}
-{{template "report-export-buttons" .}}
+{{if not $inlineResult}}{{template "report-export-buttons" .}}{{end}}
 <div class="card">
 {{if .Rows}}
 <table><thead><tr>{{range .Cols}}<th>{{.}}</th>{{end}}</tr></thead>
