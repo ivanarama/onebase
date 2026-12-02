@@ -10,9 +10,13 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	oblog "github.com/ivantit66/onebase/internal/logging"
 )
 
 const maxDSLHTTPResponseBytes int64 = 16 << 20
+
+var errIncompleteHTTPResponse = errors.New("HTTP response incomplete")
 
 // DefaultDSLHTTPFileBytes — предел тела ответа, которое HTTPСоединение пишет
 // в выходной файл. Совпадает с пределом загрузки вложений по умолчанию:
@@ -56,7 +60,7 @@ func (c *dslHTTPConnection) CallMethod(name string, args []any) any {
 	panic(userError{Msg: "HTTPСоединение: неизвестный метод " + name})
 }
 
-func (c *dslHTTPConnection) do(req *dslHTTPRequest, method, outFile, caller string) *dslHTTPResponse {
+func (c *dslHTTPConnection) do(req *dslHTTPRequest, method, outFile, caller string) (result *dslHTTPResponse) {
 	checkNet(c.guard)
 	// Запрет файлов и путь проверяются ДО запроса: иначе ответ скачивался бы
 	// впустую, а песочница узнавала бы о записи только после сетевого вызова.
@@ -91,11 +95,22 @@ func (c *dslHTTPConnection) do(req *dslHTTPRequest, method, outFile, caller stri
 	for k, v := range req.headers {
 		httpReq.Header.Set(k, v)
 	}
+	traceStatus := 0
+	if finish := oblog.TrackFormHTTP(ctx, httpReq.URL.Hostname()); finish != nil {
+		defer func() {
+			if result == nil && err == nil {
+				finish(traceStatus, errIncompleteHTTPResponse)
+				return
+			}
+			finish(traceStatus, err)
+		}()
+	}
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		checkExecutionContext(ctx)
 		panic(userError{Msg: "HTTPСоединение: " + err.Error()})
 	}
+	traceStatus = resp.StatusCode
 	defer resp.Body.Close() //nolint:errcheck,gosec // G104: bodyclose распознаёт только прямой вызов; тело прочитано, закрытие вторично
 	if outPath != "" {
 		writeDSLHTTPResponseFile(ctx, resp.Body, outPath, c.fileLimit(), caller)

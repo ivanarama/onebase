@@ -18,6 +18,7 @@ import (
 	"github.com/ivantit66/onebase/internal/dsl/ast"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/entityservice"
+	oblog "github.com/ivantit66/onebase/internal/logging"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
@@ -762,6 +763,17 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	if err := validateManagedFormTableEventTarget(tableAuthorities, eventTarget); err != nil {
 		respondJSON(enc, formEventResponse{Error: err.Error()})
 		return
+	}
+	if closeInv == nil {
+		loggedElement := ""
+		if eventTarget.element != nil {
+			loggedElement = eventTarget.element.Name
+		}
+		actor := ""
+		if user := auth.UserFromContext(r.Context()); user != nil {
+			actor = user.Login
+		}
+		oblog.SetFormRequestEvent(r.Context(), eventName, loggedElement, actor)
 	}
 	var program *ast.Program
 	if progAny != nil {

@@ -7,6 +7,7 @@ package api
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -27,6 +28,11 @@ func requestLogger() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
+			var formLog *oblog.FormRequestLog
+			if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/form-event") {
+				ctx, fields := oblog.WithFormRequestLog(r.Context())
+				r, formLog = r.WithContext(ctx), fields
+			}
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			defer func() {
 				route := chi.RouteContext(r.Context()).RoutePattern()
@@ -45,6 +51,9 @@ func requestLogger() func(http.Handler) http.Handler {
 				}
 				if u := auth.UserFromContext(r.Context()); u != nil {
 					attrs = append(attrs, slog.String("user_login", u.Login))
+				}
+				if formLog != nil {
+					attrs = formLog.AppendAttrs(attrs)
 				}
 				logger.LogAttrs(r.Context(), slog.LevelInfo, "http request", attrs...)
 			}()
