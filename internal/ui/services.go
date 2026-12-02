@@ -474,11 +474,17 @@ func (s *Server) resolveServiceAuth(svc *httpservice.Service, w http.ResponseWri
 		}
 		token := sessionToken(r)
 		if token == "" {
+			if redirectServiceToLogin(w, r) {
+				return nil, false
+			}
 			writeServiceError(w, http.StatusUnauthorized, "требуется аутентификация")
 			return nil, false
 		}
 		u, err := s.authRepo.LookupSessionKind(r.Context(), token, auth.SessionKindEnterprise)
 		if err != nil {
+			if redirectServiceToLogin(w, r) {
+				return nil, false
+			}
 			writeServiceError(w, http.StatusUnauthorized, "недействительная сессия")
 			return nil, false
 		}
@@ -489,6 +495,25 @@ func (s *Server) resolveServiceAuth(svc *httpservice.Service, w http.ResponseWri
 		writeServiceError(w, http.StatusInternalServerError, "неизвестный режим аутентификации сервиса: "+svc.Auth)
 		return nil, false
 	}
+}
+
+// redirectServiceToLogin отправляет браузер без действующей сессии на /login с
+// возвратом на исходный адрес — так же, как это делает /ui. Иначе ссылка на
+// сервис с auth: session (например, на задачу из комментария коммита) у
+// незалогиненного пользователя открывалась голым JSON 401 вместо формы входа.
+// Перенаправляется только навигация браузера: GET/HEAD с Accept: text/html.
+// fetch, интеграции и curl получают прежний 401 JSON — для них редирект на HTML
+// страницу входа был бы ошибкой.
+func redirectServiceToLogin(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	if !strings.Contains(r.Header.Get("Accept"), "text/html") {
+		return false
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, "/login?return="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
+	return true
 }
 
 func (s *Server) denyBasic(w http.ResponseWriter) (context.Context, bool) {
