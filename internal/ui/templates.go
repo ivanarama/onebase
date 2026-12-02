@@ -2973,7 +2973,7 @@ const tplReport = `
 <style>
 @media print {
   .topbar,#ob-nav,.ob-report-commandbar,.ob-report-menu,.ob-report-result-actions,
-  main > [data-block="params"],main > [data-block="settings"] {display:none!important}
+  main > #ob-report-params {display:none!important}
   main {margin:0!important;padding:0!important;max-width:none!important}
   main .ob-report-fit {overflow:visible!important;max-width:none!important}
 }
@@ -3065,6 +3065,7 @@ const tplReport = `
 {{if $showReportParams}}
 <details class="card report-block" data-block="params" open style="margin-bottom:16px">
 <summary>{{t $.Lang "Параметры"}}</summary>
+<div class="ob-report-block-body">
   {{if and .ReportPresets (not $hasReportSettings)}}
   <div class="form-group" style="margin-bottom:16px;max-width:360px">
     <label>{{t $.Lang "Вариант пользователя"}}</label>
@@ -3132,11 +3133,13 @@ const tplReport = `
   </div>
   {{end}}
   <button class="btn btn-primary" type="submit">{{t $.Lang "Сформировать"}}</button>
+</div>
 </details>
 {{end}}
 {{if $hasReportSettings}}
 <details class="card report-block" data-block="settings" style="margin-bottom:16px">
 <summary>{{t $.Lang "Настройка отчёта"}}{{if .UserSettings}} <span style="background:#fef3c7;color:#92400e;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:600">{{t $.Lang "изменено"}}</span>{{end}}</summary>
+<div class="ob-report-block-body">
   {{if not (and $showReportParams .Report.Variants)}}<input type="hidden" name="__variant" value="{{.ActiveVariant}}">{{end}}
   <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-bottom:12px">
     <div class="form-group" style="margin-bottom:0;min-width:220px">
@@ -3183,6 +3186,7 @@ const tplReport = `
     <button class="btn" type="submit" formaction="/ui/report/{{lower .Report.Name}}/settings/delete"{{if not .ActivePreset}} disabled{{end}}>{{t $.Lang "Удалить вариант"}}</button>
     <button class="btn" type="submit" formaction="/ui/report/{{lower .Report.Name}}/settings/reset"{{if not .UserSettings}} disabled{{end}}>{{t $.Lang "Стандартные настройки"}}</button>
   </div>
+</div>
 </details>
 {{end}}
 </form>

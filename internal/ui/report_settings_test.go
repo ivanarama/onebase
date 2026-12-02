@@ -637,7 +637,7 @@ func TestReportSettingsPanelHidden(t *testing.T) {
 }
 
 // TestReportSettingsFilters: сохранённые отборы предзаполняют строки панели —
-// select поля, select оператора (с выбранным gt) и значение.
+// select поля, сохранённый оператор для JS и значение.
 func TestReportSettingsFilters(t *testing.T) {
 	rep := &reportpkg.Report{
 		Name:  "sales",
@@ -671,8 +671,8 @@ func TestReportSettingsFilters(t *testing.T) {
 	if !strings.Contains(out, `class="rs-f-op"`) {
 		t.Fatalf("нет select оператора отбора")
 	}
-	if !strings.Contains(out, `value="gt" selected`) {
-		t.Errorf("оператор gt не помечен selected")
+	if !strings.Contains(out, `data-selected="gt"`) {
+		t.Errorf("сохранённый оператор gt не передан типизированному редактору")
 	}
 	if !strings.Contains(out, `value="100"`) {
 		t.Errorf("значение отбора 100 не предзаполнено")
