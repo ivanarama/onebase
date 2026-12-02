@@ -150,6 +150,13 @@
     op.replaceChildren();
     allowed.forEach(function (item) { op.appendChild(option(item, labels[item] || item)); });
     op.value = allowed.indexOf(key) >= 0 ? key : (allowed[0] || '');
+    var previousOp = row.dataset.filterOp;
+    if (spec && spec.ref_entity && previousOp &&
+        ((previousOp === 'contains') !== (op.value === 'contains') ||
+         groupChoice(previousOp) !== groupChoice(op.value))) {
+      // Text, reference IDs and folder IDs belong to different controls.
+      current = {value: ''};
+    }
     var values = (current.values && current.values.length) ? current.values : (current.value ? [current.value] : []);
     var wrap = document.createElement('div');
     wrap.className = 'rs-f-editor';
