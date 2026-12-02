@@ -77,9 +77,3 @@ func (l *nativeWindowLifetime) closePending() bool {
 	defer l.mu.Unlock()
 	return l.closing && l.open == 0
 }
-
-func (l *nativeWindowLifetime) canActivateLauncher() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.open == 0 && !l.closing
-}

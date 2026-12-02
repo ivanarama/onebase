@@ -420,6 +420,12 @@ func (s *windowSession) canActivate() bool {
 	return s.phase == windowIdle && (s.lifetime == nil || s.lifetime.canActivateLauncher())
 }
 
+func (l *nativeWindowLifetime) canActivateLauncher() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.open == 0 && !l.closing
+}
+
 // setActivationClosing is called by the owning UI thread. A signaling process
 // can see shutdown even while that thread is waiting on a close-state check.
 func (s *windowSession) setActivationClosing(closing bool) {
