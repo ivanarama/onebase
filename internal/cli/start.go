@@ -35,7 +35,21 @@ var startCmd = &cobra.Command{
 
 func runStart(_ *cobra.Command, _ []string) error {
 	startLog := oblog.Component("cli.start")
-	instance, err := launcher.AcquireLauncherInstance(os.Getenv(launcher.RestartWaitEnv) == "1")
+	restarting := os.Getenv(launcher.RestartWaitEnv) == "1"
+	instance, err := launcher.AcquireLauncherInstance(restarting)
+	if !restarting && !guiDisabled() && launcher.NativeIsolatedSupported() && errors.Is(err, launcher.ErrLauncherAlreadyRunning) {
+		// During a fast double-click the first process can already hold the
+		// lease while its window is still being created. Also retry the lease
+		// in case the existing launcher is finishing its shutdown.
+		deadline := time.Now().Add(3 * time.Second)
+		for errors.Is(err, launcher.ErrLauncherAlreadyRunning) && time.Now().Before(deadline) {
+			if launcher.ActivateExistingWindow() {
+				return nil
+			}
+			time.Sleep(50 * time.Millisecond)
+			instance, err = launcher.AcquireLauncherInstance(false)
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("start: %w", err)
 	}
@@ -104,6 +118,12 @@ func runStart(_ *cobra.Command, _ []string) error {
 		return fmt.Errorf("start: server: %w", err)
 	}
 
+	if !guiDisabled() && launcher.NativeIsolatedSupported() {
+		if dir, dirErr := selfupdate.BinaryDir(); dirErr == nil && selfupdate.LoadPolicy(dir).ExitWithLastNativeWindow {
+			srv.ExitWithLastNativeWindow()
+		}
+	}
+
 	go func() {
 		if err := srv.ListenAndServe(); err != nil {
 			startLog.Error("launcher server failed", "err", err)
@@ -128,11 +148,9 @@ func runStart(_ *cobra.Command, _ []string) error {
 
 	// Window closed — shut down server and force exit after a short grace period
 	// for lingering goroutines/threads.
+	shutdownDeadline := time.AfterFunc(3*time.Second, func() { os.Exit(1) })
 	srv.Close()
-	go func() {
-		time.Sleep(3 * time.Second)
-		os.Exit(0)
-	}()
+	shutdownDeadline.Stop()
 	os.Exit(0)
 	return nil
 }

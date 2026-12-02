@@ -16,6 +16,8 @@ const (
 	instanceWaitTimeout  = 15 * time.Second
 )
 
+var ErrLauncherAlreadyRunning = errors.New("launcher уже запущен для этого пользователя")
+
 // LauncherInstance owns the per-user launcher singleton lease.
 type LauncherInstance struct {
 	lock *storeFileLock
@@ -43,7 +45,7 @@ func AcquireLauncherInstance(wait bool) (*LauncherInstance, error) {
 			return &LauncherInstance{lock: lock}, nil
 		}
 		if !wait || time.Now().After(deadline) {
-			return nil, errors.New("launcher уже запущен для этого пользователя")
+			return nil, ErrLauncherAlreadyRunning
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
