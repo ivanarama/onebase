@@ -21,6 +21,7 @@ type UserReportSettings struct {
 	Variant     string       `json:"variant"`
 	Composition *Composition `json:"composition,omitempty"`
 	Filters     []Filter     `json:"filters,omitempty"`
+	Sort        []SortKey    `json:"sort,omitempty"`
 }
 
 // JSON сериализует настройки для хранения в _settings.

@@ -24,6 +24,7 @@ type Field struct {
 	Hierarchical bool            `json:"hierarchical,omitempty"`
 	Values       []string        `json:"values,omitempty"`
 	Name         string          `json:"name"`
+	PhysicalName string          `json:"-"`
 	Type         string          `json:"type"`
 	RefEntity    string          `json:"ref_entity,omitempty"`
 	EnumName     string          `json:"enum_name,omitempty"`
@@ -122,7 +123,7 @@ func Schema(res query.Result, lookup Lookup, allowed Allowed) []Field {
 		if !allowed(source.SourceRef, meta, sourceField, isUUID) {
 			continue
 		}
-		f := Field{Name: name, KeyPath: keyPath, KeyColumn: res.ReportFilterKeys[name], Type: string(desc.Type), RefEntity: desc.RefEntity, EnumName: desc.EnumName, Source: source.SourceRef, SourceField: sourceField}
+		f := Field{Name: name, PhysicalName: physicalOutputName(res, col), KeyPath: keyPath, KeyColumn: res.ReportFilterKeys[name], Type: string(desc.Type), RefEntity: desc.RefEntity, EnumName: desc.EnumName, Source: source.SourceRef, SourceField: sourceField}
 		for _, occurrence := range res.SourceOccurrences {
 			if occurrence.SourceRef == source.SourceRef {
 				f.SourceCount++
@@ -202,6 +203,14 @@ func sourcePath(sources []query.SourceOccurrence, path []string) (query.SourceOc
 	return query.SourceOccurrence{}, nil, false
 }
 func outputName(res query.Result, col query.ProjectionColumn) string {
+	name := physicalOutputName(res, col)
+	if logical := res.LongIdents[name]; logical != "" {
+		return logical
+	}
+	return name
+}
+
+func physicalOutputName(res query.Result, col query.ProjectionColumn) string {
 	name := strings.ToLower(col.Output)
 	if col.Alias == "" {
 		// DSLColumnAliases belongs to queryProxy's object materialization, not
@@ -211,9 +220,6 @@ func outputName(res query.Result, col query.ProjectionColumn) string {
 				name = "id"
 			}
 		}
-	}
-	if logical := res.LongIdents[name]; logical != "" {
-		name = logical
 	}
 	return name
 }

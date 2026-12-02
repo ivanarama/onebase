@@ -67,14 +67,22 @@ func (s *Server) compileReportFilterQuery(ctx context.Context, rep *reportpkg.Re
 }
 
 func (s *Server) runReportFilterRows(ctx context.Context, res *query.Result, settings *reportpkg.UserReportSettings, maxRows int) ([]map[string]any, []string, bool, error) {
-	if settings == nil || len(settings.Filters) == 0 {
+	if settings == nil || (len(settings.Filters) == 0 && len(settings.Sort) == 0) {
 		return query.RunLimit(ctx, s.store, res, maxRows)
 	}
-	plan, err := resultfilter.New(s.reportFilterFields(ctx, *res), settings.Filters, s.reportFilterEnum, s.reportReferenceSelection(ctx))
+	fields := s.reportFilterFields(ctx, *res)
+	ordered, err := resultfilter.OrderSource(*res, fields, settings.Sort, s.store.IsSQLite())
 	if err != nil {
 		return nil, nil, false, err
 	}
-	result, err := resultfilter.Run(ctx, s.store, res, plan, resultfilter.Options{MaxRows: maxRows})
+	if len(settings.Filters) == 0 {
+		return query.RunLimit(ctx, s.store, &ordered, maxRows)
+	}
+	plan, err := resultfilter.New(fields, settings.Filters, s.reportFilterEnum, s.reportReferenceSelection(ctx))
+	if err != nil {
+		return nil, nil, false, err
+	}
+	result, err := resultfilter.Run(ctx, s.store, &ordered, plan, resultfilter.Options{MaxRows: maxRows})
 	return result.Rows, result.Columns, result.Truncated, err
 }
 
@@ -111,7 +119,7 @@ func (s *Server) addReportResultFilterData(r *http.Request, data map[string]any)
 }
 
 func (s *Server) validateReportFilterSettings(r *http.Request, rep *reportpkg.Report, settings *reportpkg.UserReportSettings) error {
-	if settings == nil || len(settings.Filters) == 0 {
+	if settings == nil || (len(settings.Filters) == 0 && len(settings.Sort) == 0) {
 		return nil
 	}
 	values, err := reportParamValuesFromRequest(r, rep, s.constantResolver(r.Context()))
@@ -125,6 +133,10 @@ func (s *Server) validateReportFilterSettings(r *http.Request, rep *reportpkg.Re
 	if s.deniedQuerySource(r.Context(), compiled.Sources) != "" {
 		return fmt.Errorf("нет доступа к источнику отчёта")
 	}
-	_, err = resultfilter.New(s.reportFilterFields(r.Context(), compiled), settings.Filters, s.reportFilterEnum, s.reportReferenceSelection(r.Context()))
+	fields := s.reportFilterFields(r.Context(), compiled)
+	if _, err := resultfilter.OrderSource(compiled, fields, settings.Sort, s.store.IsSQLite()); err != nil {
+		return err
+	}
+	_, err = resultfilter.New(fields, settings.Filters, s.reportFilterEnum, s.reportReferenceSelection(r.Context()))
 	return err
 }
