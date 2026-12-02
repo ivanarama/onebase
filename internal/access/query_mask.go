@@ -39,6 +39,14 @@ func (p QueryMaskPlan) Empty() bool {
 	return p.Denied == "" && len(p.byColumn) == 0 && len(p.byField) == 0
 }
 
+// MasksColumn reports whether the output column is protected by this plan.
+func (p QueryMaskPlan) MasksColumn(name string) bool {
+	key := strings.ToLower(name)
+	_, byColumn := p.byColumn[key]
+	_, byField := p.byField[key]
+	return byColumn || byField
+}
+
 // sourceMeta — метаданные источника для полевых политик. У табличной части
 // («Справочник.X.ТЧ») — её поля (номер строки и реквизиты ТЧ), а не поля
 // владельца: иначе ПДн строк ТЧ ушли бы из запроса без маски.

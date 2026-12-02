@@ -38,7 +38,7 @@ func renderCrossTable(cr *compose.CrossResult, spec *report.Composition) templat
 	b.WriteString(`<table class="` + appearanceClass(spec) + ` report-cross">`)
 
 	// Шапка: первый столбец — строковые измерения; далее по колонке на CrossCol.
-	b.WriteString(`<thead><tr><th>` + html.EscapeString(strings.Join(spec.Groupings, " / ")) + `</th>`)
+	b.WriteString(`<thead><tr><th>` + html.EscapeString(reportGroupingHeader(spec)) + `</th>`)
 	for _, c := range cr.Cols {
 		m := measureAt(c)
 		b.WriteString(`<th class="num" style="` + html.EscapeString(measureAlign(m)) + `">` +
@@ -70,7 +70,7 @@ func writeCrossRow(b *strings.Builder, row *compose.CrossRow, cols []compose.Cro
 	if len(row.Children) > 0 {
 		cls = "rc-group"
 	}
-	fmt.Fprintf(b, `<tr class="%s"><td style="%s">%s</td>`, cls, pad, html.EscapeString(fmtVal(row.Key)))
+	fmt.Fprintf(b, `<tr class="%s"><td style="%s">%s</td>`, cls, pad, html.EscapeString(reportGroupingLabel(row.Key)))
 	for _, c := range cols {
 		m := measureAt(c)
 		ck := c.Key()

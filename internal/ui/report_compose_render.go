@@ -24,7 +24,7 @@ func renderComposedTable(res *compose.Result, spec *report.Composition) template
 		fmt.Fprintf(&b, ` data-collapse-to="%d"`, depth)
 	}
 	b.WriteString(`>`)
-	b.WriteString(`<thead><tr><th>` + html.EscapeString(strings.Join(spec.Groupings, " / ")) + `</th>`)
+	b.WriteString(`<thead><tr><th>` + html.EscapeString(reportGroupingHeader(spec)) + `</th>`)
 	for _, m := range spec.Measures {
 		b.WriteString(`<th class="num" style="` + html.EscapeString(measureAlign(m)) + `">` + html.EscapeString(measureTitle(m)) + `</th>`)
 	}
@@ -96,7 +96,7 @@ func (h *htmlComposeSink) group(g *compose.Group, level int, path string) {
 	pad := fmt.Sprintf("padding-left:%dpx", 8+level*18)
 	rowStyle := joinStyles(cssOf(g.Styles[""]), h.hiddenStyle(level))
 	fmt.Fprintf(h.b, `<tr class="grp" data-group="%s" data-level="%d" style="%s"><td style="%s">%s %s</td>`,
-		html.EscapeString(path), level, html.EscapeString(rowStyle), pad, h.groupMarker(level), html.EscapeString(fmtVal(g.Key)))
+		html.EscapeString(path), level, html.EscapeString(rowStyle), pad, h.groupMarker(level), html.EscapeString(reportGroupingLabel(g.Key)))
 	h.measureCells(g.Subtotals, g.Styles)
 	h.b.WriteString(`</tr>`)
 }
@@ -125,7 +125,7 @@ func (h *htmlComposeSink) detail(d compose.DetailRow, level int, path string) {
 func (h *htmlComposeSink) subtotal(g *compose.Group, level int, path string) {
 	rowStyle := joinStyles(cssOf(g.Styles[""]), h.hiddenStyle(level))
 	fmt.Fprintf(h.b, `<tr class="subtotal" data-parent="%s" style="%s"><td style="padding-left:%dpx">··· Итого: %s ···</td>`,
-		html.EscapeString(path), html.EscapeString(rowStyle), 8+level*18, html.EscapeString(fmtVal(g.Key)))
+		html.EscapeString(path), html.EscapeString(rowStyle), 8+level*18, html.EscapeString(reportGroupingLabel(g.Key)))
 	h.measureCells(g.Subtotals, g.Styles)
 	h.b.WriteString(`</tr>`)
 }
@@ -212,6 +212,27 @@ func joinStyles(a, b string) string {
 	return a + ";" + b
 }
 
+func reportGroupingHeader(spec *report.Composition) string {
+	levels := spec.Levels()
+	labels := make([]string, len(levels))
+	for i, fields := range levels {
+		labels[i] = strings.Join(fields, " · ")
+	}
+	return strings.Join(labels, " / ")
+}
+
+func reportGroupingLabel(key any) string {
+	values, ok := key.([]any)
+	if !ok {
+		return fmtVal(key)
+	}
+	labels := make([]string, len(values))
+	for i, value := range values {
+		labels[i] = fmtVal(value)
+	}
+	return strings.Join(labels, " · ")
+}
+
 // buildComposedChart строит ECharts-option через общий widget.EChartsOption —
 // единый вид с виджетами дашборда и предпросмотром (grid, сглаживание линий,
 // radius круговой). Ось категорий задаёт Chart.Category: если оно пустое или
@@ -225,13 +246,14 @@ func buildComposedChart(res *compose.Result, c *report.ChartSpec, rows []compose
 	cd := &widget.ChartData{Kind: c.Type}
 	fields := seriesFields(c)
 
-	byGrouping := c.Category == "" || (len(spec.Groupings) > 0 && c.Category == spec.Groupings[0])
+	levels := spec.Levels()
+	byGrouping := c.Category == "" || (len(levels) > 0 && len(levels[0]) == 1 && c.Category == levels[0][0])
 	if byGrouping {
 		if len(res.Groups) == 0 {
 			return nil
 		}
 		for _, g := range res.Groups {
-			cd.XAxis = append(cd.XAxis, fmtVal(g.Key))
+			cd.XAxis = append(cd.XAxis, reportGroupingLabel(g.Key))
 		}
 		for _, sf := range fields {
 			s := widget.ChartSeries{Name: sf}

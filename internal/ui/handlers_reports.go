@@ -345,6 +345,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 	// Пользовательские отборы применяются к строкам до компоновки (план 70).
 
 	if comp != nil {
+		measureOptions := reportMeasureOptions(rep.ActiveComposition(variant), comp, cols, maskPlan)
 		ev := newInterpEvaluator(s.interp)
 		// Режим кросс-таблицы (pivot): измерения уходят в колонки. График в этом
 		// режиме не строится (категории — это столбцы таблицы).
@@ -366,20 +367,21 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 				return
 			}
 			s.render(w, r, "page-report", map[string]any{
-				"Report":             rep,
-				"ComposedHTML":       renderCrossTable(cr, comp),
-				"Capped":             cr.Capped,
-				"ComposeWarnings":    cr.Warnings,
-				"ParamValues":        paramValues,
-				"ReportParams":       reportParams,
-				"ActiveVariant":      variant,
-				"UserSettings":       settings,
-				"ReportSettingsJSON": settingsJSON,
-				"ReportPresets":      presets,
-				"ActivePresetID":     rs.ActivePresetID,
-				"ActivePreset":       activePreset,
-				"ReportCols":         cols,
-				"QueryWarning":       queryWarning,
+				"Report":               rep,
+				"ComposedHTML":         renderCrossTable(cr, comp),
+				"Capped":               cr.Capped,
+				"ComposeWarnings":      cr.Warnings,
+				"ParamValues":          paramValues,
+				"ReportParams":         reportParams,
+				"ActiveVariant":        variant,
+				"UserSettings":         settings,
+				"ReportSettingsJSON":   settingsJSON,
+				"ReportPresets":        presets,
+				"ActivePresetID":       rs.ActivePresetID,
+				"ActivePreset":         activePreset,
+				"ReportCols":           cols,
+				"ReportMeasureOptions": measureOptions,
+				"QueryWarning":         queryWarning,
 			})
 			return
 		}
@@ -404,21 +406,22 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 			chartOption = buildComposedChart(res, comp.Chart, rows, *comp, ev)
 		}
 		s.render(w, r, "page-report", map[string]any{
-			"Report":             rep,
-			"ComposedHTML":       renderComposedTable(res, comp),
-			"Capped":             res.Capped,
-			"ComposeWarnings":    res.Warnings,
-			"ChartOption":        chartOption,
-			"ParamValues":        paramValues,
-			"ReportParams":       reportParams,
-			"ActiveVariant":      variant,
-			"UserSettings":       settings,
-			"ReportSettingsJSON": settingsJSON,
-			"ReportPresets":      presets,
-			"ActivePresetID":     rs.ActivePresetID,
-			"ActivePreset":       activePreset,
-			"ReportCols":         cols,
-			"QueryWarning":       queryWarning,
+			"Report":               rep,
+			"ComposedHTML":         renderComposedTable(res, comp),
+			"Capped":               res.Capped,
+			"ComposeWarnings":      res.Warnings,
+			"ChartOption":          chartOption,
+			"ParamValues":          paramValues,
+			"ReportParams":         reportParams,
+			"ActiveVariant":        variant,
+			"UserSettings":         settings,
+			"ReportSettingsJSON":   settingsJSON,
+			"ReportPresets":        presets,
+			"ActivePresetID":       rs.ActivePresetID,
+			"ActivePreset":         activePreset,
+			"ReportCols":           cols,
+			"ReportMeasureOptions": measureOptions,
+			"QueryWarning":         queryWarning,
 		})
 		return
 	}

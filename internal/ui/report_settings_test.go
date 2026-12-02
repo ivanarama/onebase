@@ -492,6 +492,47 @@ func TestReportSettingsPanelBasePresetWithoutChangedIndicator(t *testing.T) {
 	}
 }
 
+func TestReportSettingsPanelOffersLowercaseQueryColumns(t *testing.T) {
+	rep := &reportpkg.Report{
+		Name:  "profit",
+		Title: "Прибыль",
+		Composition: &reportpkg.Composition{
+			Groupings: []string{"Организация"},
+			Measures:  []reportpkg.Measure{{Field: "ВаловаяПрибыль", Agg: "sum", Format: "#,##0.00"}},
+		},
+	}
+	var buf bytes.Buffer
+	data := map[string]any{
+		"Report":             rep,
+		"ParamValues":        map[string]any{},
+		"ReportParams":       []reportParamUI{},
+		"ReportCols":         []string{"организация", "валоваяприбыль"},
+		"UserSettings":       &reportpkg.UserReportSettings{Composition: &reportpkg.Composition{Groupings: []string{}}},
+		"ReportSettingsJSON": reportSettingsPanelJSON(rep, nil),
+		"Cfg":                Config{},
+		"Lang":               "ru",
+	}
+	if err := tmpl.ExecuteTemplate(&buf, "page-report", data); err != nil {
+		t.Fatalf("execute page-report: %v", err)
+	}
+	out := buf.String()
+	for _, want := range []string{
+		`id="rs-level-tpl"`,
+		`<option value="организация">организация</option>`,
+		`<option value="валоваяприбыль">валоваяприбыль</option>`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("редактор должен предложить lower-case колонку %q: %s", want, out)
+		}
+	}
+	if strings.Contains(out, `function rsAppendGroupingLevel`) {
+		t.Fatalf("редактор группировок должен жить в /static/ui.js, а не в HTML")
+	}
+	if !strings.Contains(string(uiJS), `function rsAppendGroupingLevel`) {
+		t.Fatalf("/static/ui.js не содержит редактор группировок для runtime-настроек отчета")
+	}
+}
+
 func TestReportParamsFormKeepsActiveSettings(t *testing.T) {
 	rep := &reportpkg.Report{
 		Name:   "profit",
@@ -1106,5 +1147,83 @@ func TestReportSettingsIndicator(t *testing.T) {
 	}
 	if !strings.Contains(out, "disabled") {
 		t.Errorf("кнопка сброса должна быть disabled без настроек")
+	}
+}
+
+func TestReportSettingsSaveGroupingLevels(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.ConnectSQLite(ctx, filepath.Join(t.TempDir(), "levels.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	rep := &reportpkg.Report{
+		Name: "Уровни",
+		Composition: &reportpkg.Composition{
+			Groupings: []string{"Филиал", "Направление"},
+			Measures:  []reportpkg.Measure{{Field: "Сумма", Agg: "sum", Expr: "Цена * Количество"}},
+		},
+	}
+	registry := runtime.NewRegistry()
+	registry.Load(runtime.LoadOptions{Reports: []*reportpkg.Report{rep}})
+	srv := &Server{store: db, reg: registry}
+
+	rr := httptest.NewRecorder()
+	form := url.Values{
+		"__settings":      {`{"composition":{"GroupingLevels":[["направление","филиал"],["мастер"]]}}`},
+		"__preset_action": {"save_as"},
+		"__preset_name":   {"Структура"},
+	}
+	srv.reportSettingsSave(rr, reqWithChi("POST", "/ui/report/Уровни/settings/save", form, map[string]string{"name": "Уровни"}))
+	if rr.Code != http.StatusSeeOther {
+		t.Fatalf("save grouping levels: %d %s", rr.Code, rr.Body.String())
+	}
+	presets, err := db.ListReportPresets(ctx, "Уровни", "")
+	if err != nil || len(presets) != 1 {
+		t.Fatalf("list grouping presets: %v %v", presets, err)
+	}
+	settings, err := reportpkg.ParseUserSettings(presets[0].SettingsJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	comp := effectiveComposition(rep, settings)
+	if levels := comp.Levels(); len(levels) != 2 || strings.Join(levels[0], ",") != "Направление,Филиал" || strings.Join(levels[1], ",") != "мастер" {
+		t.Fatalf("saved grouping structure: %v", levels)
+	}
+	if len(comp.Measures) != 1 || comp.Measures[0].Expr != "Цена * Количество" {
+		t.Fatalf("author's measure lost: %v", comp.Measures)
+	}
+	legacy, err := reportpkg.ParseUserSettings(`{"composition":{"Groupings":["Направление","Филиал"]}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	levels := effectiveComposition(rep, legacy).Levels()
+	if len(levels) != 2 || strings.Join(levels[0], ",") != "Направление" || strings.Join(levels[1], ",") != "Филиал" {
+		t.Fatalf("legacy grouping order: %v", levels)
+	}
+}
+
+func TestReportExplicitEmptyMeasuresSurvivesPreset(t *testing.T) {
+	rep := &reportpkg.Report{Composition: &reportpkg.Composition{
+		Groupings: []string{"Branch"},
+		Measures:  []reportpkg.Measure{{Field: "Amount", Agg: "sum"}},
+	}}
+	for _, edited := range []bool{false, true} {
+		st := &reportpkg.UserReportSettings{Composition: &reportpkg.Composition{
+			Measures: []reportpkg.Measure{}, MeasuresEdited: edited,
+		}}
+		canonical := reportSettingsPanelJSON(rep, st)
+		reopened, err := reportpkg.ParseUserSettings(canonical)
+		if err != nil {
+			t.Fatal(err)
+		}
+		comp := effectiveComposition(rep, reopened)
+		want := 1
+		if edited {
+			want = 0
+		}
+		if len(comp.Measures) != want || comp.MeasuresEdited != edited || len(comp.Groupings) != 1 {
+			t.Fatalf("edited=%v: settings=%s, comp=%+v", edited, canonical, comp)
+		}
 	}
 }

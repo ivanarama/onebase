@@ -502,3 +502,34 @@ func TestComposeCrossNaNInfNoPanic(t *testing.T) {
 		t.Fatalf("ComposeCross вернул ошибку: %v", err)
 	}
 }
+
+func TestComposeGroupingLevels(t *testing.T) {
+	rows := []Row{
+		{"branch": "A / B", "city": "C", "day": "start", "amount": 5},
+		{"branch": "A", "city": "B / C", "day": "start", "amount": 9},
+		{"branch": "A / B", "city": "C", "day": "finish", "amount": 3},
+	}
+	spec := report.Composition{
+		GroupingLevels: [][]string{{"Branch", "City"}, {"Day"}},
+		Measures:       []report.Measure{{Field: "Amount", Agg: "sum"}},
+		Sort:           []report.SortKey{{Field: "City", Dir: "desc"}},
+	}
+	regular, err := Compose(rows, spec, noEval{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(regular.Groups) != 2 || regular.Groups[0].Key.([]any)[1] != "C" || len(regular.Groups[0].Children) != 2 {
+		t.Fatalf("grouping by tuple and then day: %+v", regular.Groups)
+	}
+	decEq(t, regular.Groups[0].Subtotals["Amount"], "8")
+	decEq(t, regular.Grand["Amount"], "17")
+
+	spec.Columns = []string{"Day"}
+	cross, err := ComposeCross(rows, spec, noEval{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cross.Rows) != 2 || cross.Rows[0].Key.([]any)[1] != "C" || len(cross.Rows[0].Children) != 2 {
+		t.Fatalf("cross grouping by tuple and then day: %+v", cross.Rows)
+	}
+}

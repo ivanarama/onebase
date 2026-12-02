@@ -43,7 +43,7 @@ func measureCellForExcel(v any, m report.Measure) any {
 // Значения показателей передаются как float64, чтобы Excel видел числа, а не текст.
 func composedRows(res *compose.Result, spec *report.Composition) (headers []string, rows [][]any) {
 	headers = make([]string, 0, 1+len(spec.Measures))
-	headers = append(headers, strings.Join(spec.Groupings, " / "))
+	headers = append(headers, reportGroupingHeader(spec))
 	for _, m := range spec.Measures {
 		headers = append(headers, measureTitle(m))
 	}
@@ -71,7 +71,7 @@ func (e *excelComposeSink) row(label string, vals map[string]any) {
 }
 
 func (e *excelComposeSink) group(g *compose.Group, level int, _ string) {
-	e.row(strings.Repeat("  ", level)+fmtVal(g.Key), g.Subtotals)
+	e.row(strings.Repeat("  ", level)+reportGroupingLabel(g.Key), g.Subtotals)
 }
 
 func (e *excelComposeSink) detail(d compose.DetailRow, level int, _ string) {
@@ -81,7 +81,7 @@ func (e *excelComposeSink) detail(d compose.DetailRow, level int, _ string) {
 }
 
 func (e *excelComposeSink) subtotal(g *compose.Group, level int, _ string) {
-	e.row(fmt.Sprintf("%s··· Итого: %s ···", strings.Repeat("  ", level), fmtVal(g.Key)), g.Subtotals)
+	e.row(fmt.Sprintf("%s··· Итого: %s ···", strings.Repeat("  ", level), reportGroupingLabel(g.Key)), g.Subtotals)
 }
 
 func (e *excelComposeSink) grand(grand map[string]any) {
