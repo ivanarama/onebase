@@ -503,14 +503,15 @@ func TestReportSettingsPanelOffersLowercaseQueryColumns(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	data := map[string]any{
-		"Report":             rep,
-		"ParamValues":        map[string]any{},
-		"ReportParams":       []reportParamUI{},
-		"ReportCols":         []string{"организация", "валоваяприбыль"},
-		"UserSettings":       &reportpkg.UserReportSettings{Composition: &reportpkg.Composition{Groupings: []string{}}},
-		"ReportSettingsJSON": reportSettingsPanelJSON(rep, nil),
-		"Cfg":                Config{},
-		"Lang":               "ru",
+		"Report":                rep,
+		"ParamValues":           map[string]any{},
+		"ReportParams":          []reportParamUI{},
+		"ReportCols":            []string{"организация", "валоваяприбыль"},
+		"ReportGroupingOptions": []reportSortField{{Name: "организация", Label: "Организация"}, {Name: "валоваяприбыль", Label: "Валовая прибыль"}},
+		"UserSettings":          &reportpkg.UserReportSettings{Composition: &reportpkg.Composition{Groupings: []string{}}},
+		"ReportSettingsJSON":    reportSettingsPanelJSON(rep, nil),
+		"Cfg":                   Config{},
+		"Lang":                  "ru",
 	}
 	if err := tmpl.ExecuteTemplate(&buf, "page-report", data); err != nil {
 		t.Fatalf("execute page-report: %v", err)
@@ -518,8 +519,8 @@ func TestReportSettingsPanelOffersLowercaseQueryColumns(t *testing.T) {
 	out := buf.String()
 	for _, want := range []string{
 		`id="rs-level-tpl"`,
-		`<option value="организация">организация</option>`,
-		`<option value="валоваяприбыль">валоваяприбыль</option>`,
+		`<option value="организация">Организация</option>`,
+		`<option value="валоваяприбыль">Валовая прибыль</option>`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("редактор должен предложить lower-case колонку %q: %s", want, out)
@@ -588,15 +589,16 @@ func TestReportParamsFormKeepsActiveSettings(t *testing.T) {
 	}
 }
 
-// TestReportSettingsPanelAppearance: панель «Настройки» содержит контролы
-// оформления (линии сетки + зебра), через которые пользователь задаёт вид себе.
+// Сохранённое оформление остаётся в настройках без редактируемых полей.
 func TestReportSettingsPanelAppearance(t *testing.T) {
+	collapseTo := 0
 	rep := &reportpkg.Report{
 		Name:  "sales",
 		Title: "Продажи",
 		Composition: &reportpkg.Composition{
-			Groupings: []string{"Товар"},
-			Measures:  []reportpkg.Measure{{Field: "Сумма", Agg: "sum"}},
+			Groupings:  []string{"Товар"},
+			Measures:   []reportpkg.Measure{{Field: "Сумма", Agg: "sum"}},
+			Appearance: reportpkg.Appearance{Lines: "both", Zebra: true, CollapseTo: &collapseTo},
 		},
 	}
 	var buf bytes.Buffer
@@ -613,9 +615,19 @@ func TestReportSettingsPanelAppearance(t *testing.T) {
 		t.Fatalf("execute page-report: %v", err)
 	}
 	out := buf.String()
-	for _, want := range []string{`id="rs-lines"`, `id="rs-zebra"`, `id="rs-collapse-to"`, `value="vertical"`, `value="both"`} {
+	for _, control := range []string{"rs-lines", "rs-zebra", "rs-collapse-to"} {
+		if strings.Contains(out, `id="`+control+`"`) {
+			t.Errorf("видимое поле оформления %s осталось в панели", control)
+		}
+	}
+	for _, want := range []string{`id="rs-filter-rows"`, `data-ob-rs-add-filter`} {
 		if !strings.Contains(out, want) {
-			t.Errorf("в панели нет контрола оформления %q", want)
+			t.Errorf("панель настроек потеряла %s", want)
+		}
+	}
+	for _, saved := range []string{`&#34;lines&#34;:&#34;both&#34;`, `&#34;zebra&#34;:true`, `&#34;collapse_to&#34;:0`} {
+		if !strings.Contains(out, saved) {
+			t.Errorf("настройки потеряли %s", saved)
 		}
 	}
 }
@@ -667,7 +679,7 @@ func TestReportSettingsPanelHidden(t *testing.T) {
 }
 
 // TestReportSettingsFilters: сохранённые отборы предзаполняют строки панели —
-// select поля, select оператора (с выбранным gt) и значение.
+// select поля, сохранённый оператор для JS и значение.
 func TestReportSettingsFilters(t *testing.T) {
 	rep := &reportpkg.Report{
 		Name:  "sales",
@@ -701,8 +713,8 @@ func TestReportSettingsFilters(t *testing.T) {
 	if !strings.Contains(out, `class="rs-f-op"`) {
 		t.Fatalf("нет select оператора отбора")
 	}
-	if !strings.Contains(out, `value="gt" selected`) {
-		t.Errorf("оператор gt не помечен selected")
+	if !strings.Contains(out, `data-selected="gt"`) {
+		t.Errorf("сохранённый оператор gt не передан типизированному редактору")
 	}
 	if !strings.Contains(out, `value="100"`) {
 		t.Errorf("значение отбора 100 не предзаполнено")

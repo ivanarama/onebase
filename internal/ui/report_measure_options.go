@@ -5,6 +5,7 @@ import (
 
 	"github.com/ivantit66/onebase/internal/access"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
+	"github.com/ivantit66/onebase/internal/report/resultfilter"
 )
 
 type reportMeasureOption struct {
@@ -13,14 +14,16 @@ type reportMeasureOption struct {
 	Checked bool
 }
 
-func reportMeasureOptions(base, effective *reportpkg.Composition, columns []string, mask access.QueryMaskPlan) []reportMeasureOption {
+func reportMeasureOptions(base, effective *reportpkg.Composition, fields []resultfilter.Field, labels map[string]string, mask access.QueryMaskPlan) []reportMeasureOption {
 	if effective == nil || base == nil {
 		return nil
 	}
 	// Offered fields are the accessible projection and the author's resources.
-	available := make(map[string]bool, len(columns)+len(base.Measures))
-	for _, field := range columns {
-		available[strings.ToLower(field)] = !mask.MasksColumn(field)
+	available := make(map[string]bool, len(fields)+len(base.Measures))
+	for _, field := range fields {
+		if field.Type == "number" && !mask.MasksColumn(field.Name) {
+			available[strings.ToLower(field.Name)] = true
+		}
 	}
 	for _, measure := range base.Measures {
 		if !mask.MasksColumn(measure.Field) {
@@ -36,6 +39,9 @@ func reportMeasureOptions(base, effective *reportpkg.Composition, columns []stri
 		}
 		seen[key] = true
 		if label == "" {
+			label = labels[key]
+		}
+		if label == "" {
 			label = capitalize(field)
 		}
 		options = append(options, reportMeasureOption{Field: field, Label: label, Checked: checked})
@@ -46,8 +52,23 @@ func reportMeasureOptions(base, effective *reportpkg.Composition, columns []stri
 	for _, measure := range base.Measures {
 		add(measure.Field, measure.Title, false)
 	}
+	for _, field := range fields {
+		add(field.Name, "", false)
+	}
+	return options
+}
+
+func reportGroupingOptions(columns []string, labels map[string]string, mask access.QueryMaskPlan) []reportSortField {
+	options := make([]reportSortField, 0, len(columns))
 	for _, column := range columns {
-		add(column, "", false)
+		if mask.MasksColumn(column) {
+			continue
+		}
+		label := labels[strings.ToLower(column)]
+		if label == "" {
+			label = capitalize(column)
+		}
+		options = append(options, reportSortField{Name: column, Label: label})
 	}
 	return options
 }

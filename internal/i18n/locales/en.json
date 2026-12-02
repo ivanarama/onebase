@@ -1643,5 +1643,10 @@
   "Результаты поиска по всему справочнику": "Search results across the whole catalog",
   "Открыть в полном размере": "Open full size",
   "Нет изображения": "No image",
-  "сначала подготовьте другого администратора, который сможет войти при действующей политике двухфакторной аутентификации": "First set up another administrator who can sign in under the current two-factor authentication policy"
+  "сначала подготовьте другого администратора, который сможет войти при действующей политике двухфакторной аутентификации": "First set up another administrator who can sign in under the current two-factor authentication policy",
+  "Направление сортировки": "Sort direction",
+  "По возрастанию": "Ascending",
+  "По убыванию": "Descending",
+  "Поле сортировки": "Sort field",
+  "Удалить поле сортировки": "Remove sort field"
 }

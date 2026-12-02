@@ -1529,23 +1529,9 @@ function obPresetReportSettings() {
       levels.forEach(function (fields) { rsAppendGroupingLevel(list, fields); });
       rsUpdateGroupingControls(list);
     }
-    var ap = comp.Appearance || comp.appearance || {};
-    var lines = ap.lines || ap.Lines || '';
-    if (lines === 'horizontal') lines = '';
-    var le = document.getElementById('rs-lines');
-    if (le) le.value = lines;
-    var ze = document.getElementById('rs-zebra');
-    if (ze) ze.checked = !!(ap.zebra || ap.Zebra);
-    // Начальное сворачивание групп: пустое поле = ключа нет = всё развёрнуто.
-    // Ноль — значимое значение, поэтому проверяем именно на null/undefined.
-    var ce = document.getElementById('rs-collapse-to');
-    if (ce) {
-      var ct = ap.collapse_to;
-      if (ct === null || ct === undefined) ct = ap.CollapseTo;
-      ce.value = (ct === null || ct === undefined) ? '' : ct;
-    }
   } catch (e) {}
 }
+obReady(obPresetReportSettings);
 
 window.rsCollect = function () {
   var hidden = document.getElementById('rs-json');
@@ -1600,17 +1586,21 @@ window.rsCollect = function () {
     var f = row.querySelector('.rs-f-field');
     var op = row.querySelector('.rs-f-op');
     var v = row.querySelector('.rs-f-value');
-    if (f && op && f.value) filters.push({ field: f.value, op: op.value, value: v ? v.value : '' });
+    if (!f || !op || !f.value) return;
+    var typed = typeof window.obReportFilterValue === 'function' ? window.obReportFilterValue(v) : {value: v ? v.value : ''};
+    filters.push(Object.assign({field: f.value, op: op.value}, typed));
   });
-  var variantEl = document.querySelector('input[name="__variant"]');
-  var lines = document.getElementById('rs-lines');
-  if (lines) {
-    var appearance = { lines: lines.value, zebra: document.getElementById('rs-zebra').checked };
-    var collapseTo = parseInt(document.getElementById('rs-collapse-to').value.trim(), 10);
-    if (!isNaN(collapseTo) && collapseTo >= 0) appearance.collapse_to = collapseTo;
-    nextComp.Appearance = appearance;
+  var variant = hidden && hidden.form && hidden.form.elements.namedItem('__variant');
+  var s = { variant: variant ? variant.value : (prev.variant || ''), filters: filters };
+  if (prev.composition) s.composition = nextComp;
+  var sortRows = document.getElementById('rs-sort-rows');
+  if (sortRows) {
+    s.sort = Array.from(sortRows.querySelectorAll('.rs-sort-row')).map(function (row) {
+      return { Field: row.querySelector('.rs-s-field').value, Dir: row.querySelector('.rs-s-dir').value };
+    });
+  } else if (prev.sort) {
+    s.sort = prev.sort;
   }
-  var s = { variant: variantEl ? variantEl.value : '', composition: nextComp, filters: filters };
   if (hidden) hidden.value = JSON.stringify(s);
 };
 
@@ -1620,6 +1610,33 @@ window.rsAddFilter = function () {
   if (!tpl || !tpl.content || !rows) return;
   rows.appendChild(tpl.content.cloneNode(true));
 };
+
+function obChangeReportSort(button) {
+  var rows = document.getElementById('rs-sort-rows');
+  if (!rows) return;
+  var action = button.dataset.obRsSort;
+  var row = button.closest('.rs-sort-row');
+  if (action === 'add') {
+    var tpl = document.getElementById('rs-sort-tpl');
+    if (!tpl || !tpl.content) return;
+    var fields = Array.from(rows.querySelectorAll('.rs-s-field')).map(function (field) { return field.value; });
+    var next = tpl.content.cloneNode(true);
+    var select = next.querySelector('.rs-s-field');
+    var unused = Array.from(select.options).find(function (option) { return fields.indexOf(option.value) === -1; });
+    if (!unused) return;
+    select.value = unused.value;
+    rows.appendChild(next);
+    select.focus();
+  } else if (row && action === 'remove') {
+    row.remove();
+  } else if (row && action === 'up' && row.previousElementSibling) {
+    rows.insertBefore(row, row.previousElementSibling);
+    button.focus();
+  } else if (row && action === 'down' && row.nextElementSibling) {
+    rows.insertBefore(row.nextElementSibling, row);
+    button.focus();
+  }
+}
 
 function obReportRemoveSettingsInput(form) {
   if (!form) return;
@@ -1664,6 +1681,12 @@ function obInitReportDelegates() {
     var grouping = e.target.closest('[data-ob-rs-action]');
     if (grouping) {
       rsHandleGroupingAction(grouping);
+      return;
+    }
+    var sortButton = e.target.closest('[data-ob-rs-sort]');
+    if (sortButton) {
+      e.preventDefault();
+      obChangeReportSort(sortButton);
       return;
     }
     var addFilter = e.target.closest('[data-ob-rs-add-filter]');
@@ -1822,7 +1845,6 @@ function obInitJournalDelegates() {
 obReady(function () {
   obInitReportDelegates();
   obInitJournalDelegates();
-  obPresetReportSettings();
   obInitReportCompositionControls();
   obInitReportBlocks();
 });

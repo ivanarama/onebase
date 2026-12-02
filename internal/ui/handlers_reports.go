@@ -15,7 +15,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/excel"
-	"github.com/ivantit66/onebase/internal/query"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/report/compose"
 	"github.com/ivantit66/onebase/internal/runtime"
@@ -251,7 +250,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		}
 		queryValues[p.Name] = v
 	}
-	compiled, err := s.compileQueryWithRowAccess(opCtx, rep.Query, queryValues)
+	compiled, err := s.compileReportFilterQuery(opCtx, rep, queryValues, settings)
 	reportParams := s.buildReportParams(opCtx, s.resolveLang(r), rep.Params, paramValues)
 	if err != nil {
 		opStatus = "error"
@@ -296,7 +295,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		return
 	}
 	opAttrs = []slog.Attr{slog.String("sql_hash", sqlHash(compiled.SQL))}
-	rows, cols, truncated, err := query.RunLimit(opCtx, s.store, &compiled, s.cfg.Limits.ReportMaxRows)
+	rows, cols, truncated, err := s.runReportFilterRows(opCtx, &compiled, settings, s.cfg.Limits.ReportMaxRows)
 	opTruncated = truncated
 	opRows = len(rows)
 	queryWarning := ""
@@ -344,12 +343,8 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 	s.resolveReportReferences(opCtx, rows, compiled.RefColumns, detailLinkCol)
 
 	// Пользовательские отборы применяются к строкам до компоновки (план 70).
-	if comp != nil && settings != nil && len(settings.Filters) > 0 {
-		rows = compose.ApplyFilters(rows, settings.Filters)
-	}
 
 	if comp != nil {
-		measureOptions := reportMeasureOptions(rep.ActiveComposition(variant), comp, cols, maskPlan)
 		ev := newInterpEvaluator(s.interp)
 		// Режим кросс-таблицы (pivot): измерения уходят в колонки. График в этом
 		// режиме не строится (категории — это столбцы таблицы).
@@ -371,21 +366,20 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 				return
 			}
 			s.render(w, r, "page-report", map[string]any{
-				"Report":               rep,
-				"ComposedHTML":         renderCrossTable(cr, comp),
-				"Capped":               cr.Capped,
-				"ComposeWarnings":      cr.Warnings,
-				"ParamValues":          paramValues,
-				"ReportParams":         reportParams,
-				"ActiveVariant":        variant,
-				"UserSettings":         settings,
-				"ReportSettingsJSON":   settingsJSON,
-				"ReportPresets":        presets,
-				"ActivePresetID":       rs.ActivePresetID,
-				"ActivePreset":         activePreset,
-				"ReportCols":           cols,
-				"ReportMeasureOptions": measureOptions,
-				"QueryWarning":         queryWarning,
+				"Report":             rep,
+				"ComposedHTML":       renderCrossTable(cr, comp),
+				"Capped":             cr.Capped,
+				"ComposeWarnings":    cr.Warnings,
+				"ParamValues":        paramValues,
+				"ReportParams":       reportParams,
+				"ActiveVariant":      variant,
+				"UserSettings":       settings,
+				"ReportSettingsJSON": settingsJSON,
+				"ReportPresets":      presets,
+				"ActivePresetID":     rs.ActivePresetID,
+				"ActivePreset":       activePreset,
+				"ReportCols":         cols,
+				"QueryWarning":       queryWarning,
 			})
 			return
 		}
@@ -410,22 +404,21 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 			chartOption = buildComposedChart(res, comp.Chart, rows, *comp, ev)
 		}
 		s.render(w, r, "page-report", map[string]any{
-			"Report":               rep,
-			"ComposedHTML":         renderComposedTable(res, comp),
-			"Capped":               res.Capped,
-			"ComposeWarnings":      res.Warnings,
-			"ChartOption":          chartOption,
-			"ParamValues":          paramValues,
-			"ReportParams":         reportParams,
-			"ActiveVariant":        variant,
-			"UserSettings":         settings,
-			"ReportSettingsJSON":   settingsJSON,
-			"ReportPresets":        presets,
-			"ActivePresetID":       rs.ActivePresetID,
-			"ActivePreset":         activePreset,
-			"ReportCols":           cols,
-			"ReportMeasureOptions": measureOptions,
-			"QueryWarning":         queryWarning,
+			"Report":             rep,
+			"ComposedHTML":       renderComposedTable(res, comp),
+			"Capped":             res.Capped,
+			"ComposeWarnings":    res.Warnings,
+			"ChartOption":        chartOption,
+			"ParamValues":        paramValues,
+			"ReportParams":       reportParams,
+			"ActiveVariant":      variant,
+			"UserSettings":       settings,
+			"ReportSettingsJSON": settingsJSON,
+			"ReportPresets":      presets,
+			"ActivePresetID":     rs.ActivePresetID,
+			"ActivePreset":       activePreset,
+			"ReportCols":         cols,
+			"QueryWarning":       queryWarning,
 		})
 		return
 	}
@@ -654,7 +647,7 @@ func (s *Server) reportExportRowsWithContext(ctx context.Context, r *http.Reques
 		}
 		paramValues[p.Name] = v
 	}
-	compiled, err := s.compileQueryWithRowAccess(ctx, rep.Query, paramValues)
+	compiled, err := s.compileReportFilterQuery(ctx, rep, paramValues, settings)
 	if err != nil {
 		return nil, nil, newReportExportError(http.StatusBadRequest, "query compile error", err)
 	}
@@ -668,7 +661,7 @@ func (s *Server) reportExportRowsWithContext(ctx context.Context, r *http.Reques
 	if stats != nil {
 		stats.attrs = []slog.Attr{slog.String("sql_hash", sqlHash(compiled.SQL))}
 	}
-	data, cols, truncated, err := query.RunLimit(ctx, s.store, &compiled, s.cfg.Limits.ExportMaxRows)
+	data, cols, truncated, err := s.runReportFilterRows(ctx, &compiled, settings, s.cfg.Limits.ExportMaxRows)
 	if stats != nil {
 		stats.rows = len(data)
 		stats.truncated = truncated
@@ -691,9 +684,6 @@ func (s *Server) reportExportRowsWithContext(ctx context.Context, r *http.Reques
 	s.resolveReportReferences(ctx, data, compiled.RefColumns, detailLinkCol)
 
 	// Пользовательские отборы (план 70) — до компоновки, как в runReport.
-	if comp != nil && settings != nil && len(settings.Filters) > 0 {
-		data = compose.ApplyFilters(data, settings.Filters)
-	}
 
 	// Если отчёт использует компоновщик — строим дерево групп/итогов.
 	if comp != nil {
