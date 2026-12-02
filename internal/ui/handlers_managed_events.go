@@ -18,7 +18,6 @@ import (
 	"github.com/ivantit66/onebase/internal/dsl/ast"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/entityservice"
-	oblog "github.com/ivantit66/onebase/internal/logging"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
@@ -344,7 +343,7 @@ func (s *Server) installFormCloseAccessRecheck(
 func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Request, closeInv *formCloseInvocation) {
 	r = withMessageReceipts(r)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	enc := json.NewEncoder(w)
+	enc := formEventEncoder{json.NewEncoder(w), r.Context()}
 	// prepare — разбор запроса, сборка объекта и чтение базы до обработчика.
 	endPrepare := serverTimingSpan(r.Context(), "prepare")
 
@@ -469,6 +468,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 			formKind = "object"
 		}
 		form = pickManagedForm(entity, formKind)
+		logFormTarget(r, string(entity.Kind)+"."+entity.Name, form, closeInv != nil)
 		return nil
 	}
 	if closeInv != nil {
@@ -564,6 +564,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		if opStatus == "error" && opCtx.Err() != nil {
 			opStatus = operationStatus(opCtx, opCtx.Err())
 		}
+		recordFormDeadline(r.Context(), opCtx)
 		finish(opStatus, 0, false)
 	}()
 	dslCtx, cancelDSL := context.WithCancel(opCtx)
@@ -706,6 +707,9 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 			// TP/ValueTable target into an accepted event for a read-only user.
 			if eventName != "" {
 				_, eventTarget, _, eligibilityErr := resolveBrowserFormEvent(form, elementName, eventName, false)
+				if eligibilityErr == nil {
+					logFormEvent(r, eventName, eventTarget)
+				}
 				isTableTarget := eventTarget.parentTablePart != nil ||
 					eventTarget.element != nil && eventTarget.element.Kind == metadata.FormElementTablePart
 				if isTableTarget {
@@ -765,15 +769,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if closeInv == nil {
-		loggedElement := ""
-		if eventTarget.element != nil {
-			loggedElement = eventTarget.element.Name
-		}
-		var actorID uuid.UUID
-		if user := auth.UserFromContext(r.Context()); user != nil {
-			actorID, _ = uuid.Parse(user.ID)
-		}
-		oblog.SetFormRequestEvent(r.Context(), eventName, loggedElement, actorID)
+		logFormEvent(r, eventName, eventTarget)
 	}
 	var program *ast.Program
 	if progAny != nil {
@@ -2517,7 +2513,7 @@ func (s *Server) handleProcessorFormEvent(w http.ResponseWriter, r *http.Request
 func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Request, closeInv *formCloseInvocation) {
 	r = withMessageReceipts(r)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	enc := json.NewEncoder(w)
+	enc := formEventEncoder{json.NewEncoder(w), r.Context()}
 
 	procName := chi.URLParam(r, "name")
 	if procName == "" {
@@ -2549,6 +2545,7 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 	}
 
 	form := proc.ManagedForm()
+	logFormTarget(r, "processor."+proc.Name, form, closeInv != nil)
 	if form == nil && closeInv == nil {
 		respondJSON(enc, formEventResponse{Error: "managed form not found for " + procName})
 		return
@@ -2673,7 +2670,10 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 		return
 	}
 	opStatus := "ok"
-	defer func() { finish(opStatus, 0, false) }()
+	defer func() {
+		recordFormDeadline(r.Context(), opCtx)
+		finish(opStatus, 0, false)
+	}()
 
 	if closeInv == nil {
 		if err := parseBoundedForm(r, 32<<20); err != nil {
@@ -2739,6 +2739,9 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 		opStatus = "error"
 		respondJSON(enc, formEventResponse{Error: err.Error()})
 		return
+	}
+	if closeInv == nil {
+		logFormEvent(r, eventName, eventTarget)
 	}
 	paramValues, uploadTemps, err := s.processorParamValuesFromRequest(
 		r,

@@ -29,7 +29,8 @@ func requestLogger() func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			var formLog *oblog.FormRequestLog
-			if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/form-event") {
+			if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/ui/") &&
+				(strings.HasSuffix(r.URL.Path, "/form-event") || strings.HasSuffix(r.URL.Path, "/form-close-intent")) {
 				ctx, fields := oblog.WithFormRequestLog(r.Context())
 				r, formLog = r.WithContext(ctx), fields
 			}
@@ -41,19 +42,20 @@ func requestLogger() func(http.Handler) http.Handler {
 				}
 				attrs := []slog.Attr{
 					slog.String("method", r.Method),
-					slog.String("uri", redactURI(r.RequestURI)),
 					slog.String("route", route),
 					slog.Int("status", ww.Status()),
 					slog.Int("bytes", ww.BytesWritten()),
 					slog.Int64("duration_ms", time.Since(start).Milliseconds()),
-					slog.String("remote_addr", r.RemoteAddr),
-					slog.String("request_id", middleware.GetReqID(r.Context())),
-				}
-				if u := auth.UserFromContext(r.Context()); u != nil {
-					attrs = append(attrs, slog.String("user_login", u.Login))
 				}
 				if formLog != nil {
-					attrs = formLog.AppendAttrs(attrs)
+					attrs = formLog.AppendAttrs(attrs, ww.Status())
+				} else {
+					attrs = append(attrs, slog.String("uri", redactURI(r.RequestURI)),
+						slog.String("remote_addr", r.RemoteAddr),
+						slog.String("request_id", middleware.GetReqID(r.Context())))
+					if u := auth.UserFromContext(r.Context()); u != nil {
+						attrs = append(attrs, slog.String("user_login", u.Login))
+					}
 				}
 				logger.LogAttrs(r.Context(), slog.LevelInfo, "http request", attrs...)
 			}()
