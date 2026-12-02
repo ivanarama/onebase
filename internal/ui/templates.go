@@ -1837,6 +1837,17 @@ body:has(.ob-shell-main) .subsys-bar,body:has(.ob-page-application) .subsys-bar{
 .topbar-search input{width:210px;max-width:34vw;padding:5px 10px;border:1px solid #475569;border-radius:5px;font-size:13px;background:#334155;color:#f1f5f9}
 .topbar-search input::placeholder{color:#94a3b8}
 .topbar-search input:focus{outline:none;border-color:#7dd3fc;background:#1e293b}
+/* Поисковый контур рисуется внутри поля, сохраняя размеры и раскладку.
+   Приоритет нужен для окон, где outline:none задан встроенным стилем. */
+:root{--ob-search-outline:#475569;--ob-search-accent:#2563eb}
+body[data-theme="dark"],.topbar-search{--ob-search-outline:#94a3b8;--ob-search-accent:#7dd3fc}
+input:is([type="search"],[data-ob-list-search],[data-ob-af-search],[name^="Поиск"],[placeholder^="Поиск"],[placeholder^="поиск"],[placeholder^="search" i]){
+  outline:2px solid var(--ob-search-outline)!important;
+  outline-offset:-2px;
+}
+input:is([type="search"],[data-ob-list-search],[data-ob-af-search],[name^="Поиск"],[placeholder^="Поиск"],[placeholder^="поиск"],[placeholder^="search" i]):focus{
+  outline-color:var(--ob-search-accent)!important;
+}
 .search-results{display:flex;flex-direction:column;gap:8px}
 .search-hit{display:block;padding:11px 14px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;text-decoration:none;transition:box-shadow .15s,border-color .15s}
 .search-hit:hover{box-shadow:0 4px 14px rgba(0,0,0,.08);border-color:#cbd5e1}
