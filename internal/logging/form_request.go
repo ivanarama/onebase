@@ -7,17 +7,20 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 type formRequestLogKey struct{}
 
 // FormRequestLog adds metadata from the authenticated handler to the enclosing
-// HTTP log. The handler supplies only names resolved from the form definition.
+// HTTP log. Only the authenticated account UUID and verified form names are retained.
 type FormRequestLog struct {
 	mu sync.Mutex
 
 	event   string
 	element string
+	actorID uuid.UUID
 	host    string
 	status  int
 	outcome string
@@ -30,14 +33,14 @@ func WithFormRequestLog(ctx context.Context) (context.Context, *FormRequestLog) 
 	return context.WithValue(ctx, formRequestLogKey{}, fields), fields
 }
 
-func SetFormRequestEvent(ctx context.Context, event, element string) {
+func SetFormRequestEvent(ctx context.Context, event, element string, actorID uuid.UUID) {
 	fields, _ := ctx.Value(formRequestLogKey{}).(*FormRequestLog)
 	if fields == nil {
 		return
 	}
 	fields.mu.Lock()
 	defer fields.mu.Unlock()
-	fields.event, fields.element = event, element
+	fields.event, fields.element, fields.actorID = event, element, actorID
 }
 
 // TrackFormHTTP records the slowest outbound call and the number of calls.
@@ -77,6 +80,9 @@ func (fields *FormRequestLog) AppendAttrs(attrs []slog.Attr) []slog.Attr {
 	}
 	if fields.element != "" {
 		attrs = append(attrs, slog.String("form_element", fields.element))
+	}
+	if fields.actorID != uuid.Nil {
+		attrs = append(attrs, slog.String("form_actor_id", fields.actorID.String()))
 	}
 	if fields.calls > 0 {
 		attrs = append(attrs, slog.String("external_service", fields.host),
