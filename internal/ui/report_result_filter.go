@@ -106,6 +106,7 @@ func (s *Server) addReportResultFilterData(r *http.Request, data map[string]any)
 		settings = &reportpkg.UserReportSettings{Variant: variant}
 	}
 	data["ReportFilterFields"] = fields
+	data["ReportSortFields"] = s.reportSortFields(fields, rep, effectiveComposition(rep, settings), s.resolveLang(r))
 	if data["ReportCols"] == nil {
 		columns := make([]string, len(fields))
 		for i, field := range fields {

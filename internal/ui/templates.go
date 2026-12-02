@@ -1227,7 +1227,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 			return existing + sep + "__settings=" + url.QueryEscape(rs)
 		},
 
-		"mul":                  func(a, b int) int { return a * b },
+		"mul": func(a, b int) int { return a * b },
 		"int": func(v any) int {
 			switch t := v.(type) {
 			case int:
@@ -2956,18 +2956,18 @@ const tplReport = `
 {{/* Кнопки фоновой выгрузки отчёта: Excel + PDF. Старые прямые маршруты /excel и
      /pdf остаются для совместимости; UI ведёт через страницу статуса задачи. */}}
 {{define "report-sort-row"}}
-<div class="rs-sort-row" style="display:flex;gap:6px;margin-bottom:6px;align-items:center;flex-wrap:wrap">
+<div class="rs-sort-row" style="display:flex;gap:6px;margin-bottom:6px;align-items:center;max-width:510px">
   {{$key := .Key}}
-  <select class="rs-s-field" aria-label="{{t .Lang "Поле сортировки"}}">
-    {{range .Fields}}<option value="{{.Name}}" {{if $key}}{{if eq (lower .Name) (lower $key.Field)}}selected{{end}}{{end}}>{{.Name}}</option>{{end}}
+  <select class="rs-s-field" style="width:250px;min-width:0;flex:0 1 250px" aria-label="{{t .Lang "Поле сортировки"}}">
+    {{range .Fields}}<option value="{{.Name}}" {{if $key}}{{if eq (lower .Name) (lower $key.Field)}}selected{{end}}{{end}}>{{.Label}}</option>{{end}}
   </select>
-  <select class="rs-s-dir" aria-label="{{t .Lang "Направление сортировки"}}">
+  <select class="rs-s-dir" style="width:160px;min-width:0;flex:0 1 160px" aria-label="{{t .Lang "Направление сортировки"}}">
     <option value="asc">{{t .Lang "По возрастанию"}}</option>
     <option value="desc" {{if $key}}{{if eq $key.Dir "desc"}}selected{{end}}{{end}}>{{t .Lang "По убыванию"}}</option>
   </select>
-  <button type="button" class="btn btn-sm" data-ob-rs-sort="up" aria-label="{{t .Lang "Переместить вверх"}}">↑</button>
-  <button type="button" class="btn btn-sm" data-ob-rs-sort="down" aria-label="{{t .Lang "Переместить вниз"}}">↓</button>
-  <button type="button" class="btn btn-sm" data-ob-rs-sort="remove" aria-label="{{t .Lang "Удалить поле сортировки"}}">×</button>
+  <button type="button" class="btn btn-sm" style="flex:none" data-ob-rs-sort="up" aria-label="{{t .Lang "Переместить вверх"}}">↑</button>
+  <button type="button" class="btn btn-sm" style="flex:none" data-ob-rs-sort="down" aria-label="{{t .Lang "Переместить вниз"}}">↓</button>
+  <button type="button" class="btn btn-sm" style="flex:none" data-ob-rs-sort="remove" aria-label="{{t .Lang "Удалить поле сортировки"}}">×</button>
 </div>
 {{end}}
 {{define "report-export-buttons"}}
@@ -3194,16 +3194,16 @@ const tplReport = `
       <button type="button" class="btn btn-sm" data-ob-remove-row=".rs-filter-row">×</button>
     </div>
   </template>
-  {{if .ReportFilterFields}}
+  {{if .ReportSortFields}}
   <div style="margin:12px 0">
     <div style="font-weight:600;margin-bottom:6px">{{t $.Lang "Сортировка"}}</div>
     <div id="rs-sort-rows">
       {{if .UserSettings}}{{range .UserSettings.Sort}}
-      {{template "report-sort-row" (dict "Fields" $.ReportFilterFields "Key" . "Lang" $.Lang)}}
+      {{template "report-sort-row" (dict "Fields" $.ReportSortFields "Key" . "Lang" $.Lang)}}
       {{end}}{{end}}
     </div>
     <button type="button" class="btn btn-sm" data-ob-rs-sort="add">+ {{t $.Lang "Поле сортировки"}}</button>
-    <template id="rs-sort-tpl">{{template "report-sort-row" (dict "Fields" .ReportFilterFields "Key" nil "Lang" $.Lang)}}</template>
+    <template id="rs-sort-tpl">{{template "report-sort-row" (dict "Fields" .ReportSortFields "Key" nil "Lang" $.Lang)}}</template>
   </div>
   {{end}}
   <div style="display:flex;gap:8px;flex-wrap:wrap">
