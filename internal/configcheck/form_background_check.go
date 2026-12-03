@@ -53,6 +53,21 @@ func CheckFormBackground(proj *project.Project) []Issue {
 					})
 				}
 			}
+			if strings.TrimSpace(el.BorderColor) != "" {
+				if el.Kind != metadata.FormElementGroupBox {
+					warns = append(warns, Issue{
+						File: label, Object: object, Kind: "Управляемая форма", Code: "form.background-kind",
+						Message:      fmt.Sprintf("элемент %q (%s): ключ border_color поддерживает только ГруппаФормы", formElementName(el), el.Kind),
+						SuggestedFix: "Удалите ключ или перенесите его на ГруппаФормы.",
+					})
+				} else if csssafe.Color(el.BorderColor) == "" {
+					warns = append(warns, Issue{
+						File: label, Object: object, Kind: "Управляемая форма", Code: "form.background-color",
+						Message:      fmt.Sprintf("%s %q: border_color %q — не распознанный цвет, рамка останется обычной", el.Kind, formElementName(el), el.BorderColor),
+						SuggestedFix: "Допустимы hex (#rrggbb, #rgb), rgb(...) и именованные CSS-цвета.",
+					})
+				}
+			}
 			if strings.TrimSpace(el.Background) == "" {
 				return
 			}

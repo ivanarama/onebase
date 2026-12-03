@@ -232,8 +232,9 @@ type FormElement struct {
 	// а прокручивается. Нужна ряду кнопок: перенос рвёт панель действий пополам,
 	// и половина кнопок читается как отдельный блок. По умолчанию перенос, как
 	// было.
-	ScrollX    bool   `yaml:"scroll_x,omitempty"`
-	Background string `yaml:"background,omitempty"` // фон: ГруппаФормы (#1547), СтраницыФормы (весь набор с полосой закладок), Кнопка; цвет проверяет csssafe.Color
+	ScrollX     bool   `yaml:"scroll_x,omitempty"`
+	Background  string `yaml:"background,omitempty"`   // фон: ГруппаФормы (#1547), СтраницыФормы (весь набор с полосой закладок), Кнопка; цвет проверяет csssafe.Color
+	BorderColor string `yaml:"border_color,omitempty"` // цвет рамки ГруппаФормы, проверяет csssafe.Color.
 	// TitleColor / TitleBold — у kind: Страница: цвет и жирность заголовка её
 	// закладки; цвет — и у нижней черты активной закладки. TabTitlesBold — у
 	// СтраницыФормы: все заголовки набора жирные и крупнее (15px). Цвет
