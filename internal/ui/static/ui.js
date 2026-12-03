@@ -5704,9 +5704,12 @@ function openRefPicker(selOrId) {
   }
   function rpPaint() {
     var items = rpItems();
-    // Активная строка — своим фоном; остальные возвращают фон оформления
-    // строки (choice_row_style), а не пустоту.
-    for (var i = 0; i < items.length; i++) items[i].style.background = (i === rpActive) ? '#eef2ff' : (items[i].getAttribute('data-ob-bg') || '');
+    // У активной строки свой фон, у остальных сохраняется оформление справочника.
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var background = item.getAttribute('data-ob-bg') || (item.getAttribute('data-rp-group') ? '#f1f5f9' : '');
+      item.style.background = i === rpActive ? '#eef2ff' : background;
+    }
     if (rpActive >= 0 && items[rpActive] && items[rpActive].scrollIntoView) {
       items[rpActive].scrollIntoView({ block: 'nearest' });
     }
@@ -5737,6 +5740,7 @@ function openRefPicker(selOrId) {
         continue;
       }
       var item = document.createElement('div');
+      var groupStyle = pickerHierarchical && pickerView === 'tree' && opts[i].folder;
       item.className = '_rp-item';
       item.setAttribute('data-id', opts[i].id);
       item.setAttribute('data-label', opts[i].label);
@@ -5744,6 +5748,12 @@ function openRefPicker(selOrId) {
       if (opts[i].preview) item.setAttribute('data-preview', opts[i].preview);
       item.style.cssText = 'padding:9px 14px;cursor:pointer;border-bottom:1px solid #f1f5f9;font-size:14px;color:#1e293b' + (opts[i].style ? ';' + opts[i].style : '');
       if (opts[i].bg) item.setAttribute('data-ob-bg', opts[i].bg);
+      if (groupStyle) {
+        item.setAttribute('data-rp-group', '1');
+        item.style.fontWeight = '600';
+      }
+      // choice_row_style disabled: строка видна (архивная реклама), но не выбирается.
+      if (opts[i].disabled) { item.setAttribute('data-ob-ref-disabled', '1'); item.style.cursor = 'not-allowed'; item.style.opacity = '0.7'; }
       item.textContent = opts[i].label;
       if (opts[i].depth != null) {
         item.style.paddingInlineStart = (10 + 16 * opts[i].depth) + 'px';
