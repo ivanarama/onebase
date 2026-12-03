@@ -5702,12 +5702,13 @@ function openRefPicker(selOrId) {
     box.style.whiteSpace = 'pre-wrap';
     box.style.color = text ? '#334155' : '#cbd5e1';
   }
+  var rpGroupColors = ['#e8eef8', '#e9f2ec', '#f4eee4'];
   function rpPaint() {
     var items = rpItems();
     // У активной строки свой фон, у остальных сохраняется оформление справочника.
     for (var i = 0; i < items.length; i++) {
       var item = items[i];
-      var background = item.getAttribute('data-ob-bg') || (item.getAttribute('data-rp-group') ? '#f1f5f9' : '');
+      var background = item.getAttribute('data-ob-bg') || item.getAttribute('data-rp-group-bg') || '';
       item.style.background = i === rpActive ? '#eef2ff' : background;
     }
     if (rpActive >= 0 && items[rpActive] && items[rpActive].scrollIntoView) {
@@ -5749,7 +5750,8 @@ function openRefPicker(selOrId) {
       item.style.cssText = 'padding:9px 14px;cursor:pointer;border-bottom:1px solid #f1f5f9;font-size:14px;color:#1e293b' + (opts[i].style ? ';' + opts[i].style : '');
       if (opts[i].bg) item.setAttribute('data-ob-bg', opts[i].bg);
       if (groupStyle) {
-        item.setAttribute('data-rp-group', '1');
+        var groupDepth = opts[i].depth != null ? opts[i].depth : (opts[i].path || []).length;
+        item.setAttribute('data-rp-group-bg', rpGroupColors[groupDepth % rpGroupColors.length]);
         item.style.fontWeight = '600';
       }
       // choice_row_style disabled: строка видна (архивная реклама), но не выбирается.
