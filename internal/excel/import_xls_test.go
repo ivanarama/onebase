@@ -2,7 +2,6 @@ package excel
 
 import (
 	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -27,11 +26,16 @@ func TestImportRowsRejectsTruncatedBinaryWorkbook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "spreadsheet.xls")
-	if err := os.WriteFile(path, data[:508], 0600); err != nil {
+	temp, err := os.CreateTemp(t.TempDir(), "truncated-*.xls")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if rows, err := ImportRows(path); err == nil || rows != nil {
+	_, writeErr := temp.Write(data[:508])
+	closeErr := temp.Close()
+	if writeErr != nil || closeErr != nil {
+		t.Fatalf("write fixture: %v, %v", writeErr, closeErr)
+	}
+	if rows, err := ImportRows(temp.Name()); err == nil || rows != nil {
 		t.Fatalf("truncated XLS returned %v, %v", rows, err)
 	}
 }

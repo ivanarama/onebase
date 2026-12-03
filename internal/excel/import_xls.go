@@ -63,7 +63,7 @@ func importBinaryWorkbook(data []byte) ([][]string, error) {
 func binaryCellText(cell biff.Cell) string {
 	switch value := cell.Value.(type) {
 	case time.Time:
-		if value == value.Truncate(24*time.Hour) {
+		if value.Equal(value.Truncate(24 * time.Hour)) {
 			return value.Format(time.DateOnly)
 		}
 		return value.Format(time.RFC3339)
