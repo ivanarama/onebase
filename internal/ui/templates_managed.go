@@ -174,6 +174,16 @@ const tplManagedForm = `
           <button type="button" data-ob-file-trigger="file-pick-{{$el.Name}}" style="padding:8px 12px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px;white-space:nowrap" title="Выбрать файл">…</button>
           {{end}}
         </div>
+      {{else if and $el.Markdown (not $el.Conceal)}}
+        {{/* markdown: true — отформатированный просмотр и исходник по кнопке
+             «Изменить» (managed.js, obMarkdownShowSource). Пустое значение
+             сразу показывает textarea: смотреть нечего. */}}
+        {{$md := str (index $ctx.Values $fn)}}
+        <div class="ob-markdown" data-ob-markdown>
+          {{if $md}}<div class="ob-markdown-view" data-ob-markdown-view>{{markdownHTML $md}}</div>{{end}}
+          {{if and $md (not $ro)}}<button type="button" class="btn btn-sm btn-secondary ob-markdown-edit" data-ob-markdown-edit>{{t $ctx.Lang "Изменить"}}</button>{{end}}
+          <textarea name="{{$fn}}" autocomplete="off" rows="10" style="width:100%" data-ob-markdown-source{{if $md}} hidden{{end}}{{if and $req (not $ro)}} required{{end}}{{if $el.AccessKey}} accesskey="{{$el.AccessKey}}"{{end}}{{if $ro}} readonly{{end}}{{if and $roUnlockable $hChg}} data-ob-fire-change="{{$el.Name}}"{{end}}>{{index $ctx.Values $fn}}</textarea>
+        </div>
       {{else if $el.Multiline}}
         <textarea name="{{$fn}}" autocomplete="off" rows="5" style="width:100%"{{if $el.Conceal}} disabled data-ob-concealed{{end}}{{if and $req (not $ro)}} required{{end}}{{if $el.AccessKey}} accesskey="{{$el.AccessKey}}"{{end}}{{if $ro}} readonly{{end}}{{if and $roUnlockable $hChg}} data-ob-fire-change="{{$el.Name}}"{{end}}>{{index $ctx.Values $fn}}</textarea>
       {{else}}
@@ -992,6 +1002,24 @@ window.MonacoEnvironment = window.MonacoEnvironment || { getWorkerUrl: function 
 .managed-tab-btn:hover{color:#1a4a80;background:#f5f8ff}
 /* text_bold у поля формы: жирное значение (ввод, список, надпись), подпись обычная. */
 .ob-text-bold input,.ob-text-bold textarea,.ob-text-bold select,.form-decoration.ob-text-bold{font-weight:700}
+/* markdown: true — просмотр отформатированного Markdown строкового поля. */
+.ob-markdown-view{border:1px solid #e2e8f0;border-radius:7px;padding:10px 14px;background:#fff;color:#1e293b;font-size:14px;line-height:1.55;max-height:70vh;overflow:auto;overflow-wrap:anywhere}
+.ob-markdown-view>:first-child{margin-top:0}.ob-markdown-view>:last-child{margin-bottom:0}
+.ob-markdown-view p,.ob-markdown-view ul,.ob-markdown-view ol,.ob-markdown-view pre,.ob-markdown-view table,.ob-markdown-view blockquote{margin:0 0 10px}
+.ob-markdown-view h1,.ob-markdown-view h2,.ob-markdown-view h3,.ob-markdown-view h4,.ob-markdown-view h5,.ob-markdown-view h6{margin:16px 0 8px;line-height:1.3;color:#0f172a}
+.ob-markdown-view h1{font-size:20px}.ob-markdown-view h2{font-size:17px}.ob-markdown-view h3{font-size:15px;padding-bottom:4px;border-bottom:1px solid #eef2f7}.ob-markdown-view h4,.ob-markdown-view h5,.ob-markdown-view h6{font-size:14px}
+.ob-markdown-view ul,.ob-markdown-view ol{padding-left:22px}
+.ob-markdown-view code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;background:#f1f5f9;border-radius:4px;padding:1px 4px}
+.ob-markdown-view pre{background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;overflow:auto}
+.ob-markdown-view pre code{background:none;padding:0}
+.ob-markdown-view blockquote{border-left:3px solid #cbd5e1;padding-left:10px;color:#475569}
+.ob-markdown-view table{border-collapse:collapse}
+.ob-markdown-view th,.ob-markdown-view td{border:1px solid #e2e8f0;padding:4px 8px;text-align:left}
+.ob-markdown-view th{background:#f8fafc}
+.ob-markdown-view img{max-width:100%}
+.ob-markdown-view a{color:#1a4a80}
+.ob-markdown-edit{margin-top:6px}
+.ob-markdown [hidden]{display:none!important}
 .managed-tab-btn.active{color:var(--ob-tab-color,#1a4a80);border-bottom-color:var(--ob-tab-color,#1a4a80);font-weight:600}
 /* Мобильная адаптация управляемых форм (этап 45): заголовки вкладок скроллятся
    по горизонтали, поля в одну колонку. ТЧ по умолчанию рендерятся SlickGrid'ом
