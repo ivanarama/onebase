@@ -515,12 +515,26 @@ func (s *Server) resolveServiceAuth(svc *httpservice.Service, w http.ResponseWri
 // незалогиненного пользователя открывалась голым JSON 401 вместо формы входа.
 // Перенаправляется только навигация браузера: GET/HEAD с Accept: text/html.
 // fetch, интеграции и curl получают прежний 401 JSON — для них редирект на HTML
-// страницу входа был бы ошибкой.
+// страницу входа был бы ошибкой: клиент потерял бы сигнал об истечении сессии,
+// а форма входа попала бы в область сервиса.
+//
+// Accept: text/html умеет прислать и fetch, поэтому навигацию подтверждают
+// заголовки Fetch Metadata, когда браузер их передаёт: Sec-Fetch-Mode должен
+// быть navigate, а Sec-Fetch-Dest — документом или фреймом. Без этих
+// заголовков (старый браузер, прокси их срезал) решает Accept.
 func redirectServiceToLogin(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
 	if !strings.Contains(r.Header.Get("Accept"), "text/html") {
+		return false
+	}
+	if mode := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Mode"))); mode != "" && mode != "navigate" {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Dest"))) {
+	case "", "document", "iframe", "frame":
+	default:
 		return false
 	}
 	w.Header().Set("Cache-Control", "no-store")

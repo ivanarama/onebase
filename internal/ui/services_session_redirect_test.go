@@ -37,10 +37,18 @@ func TestServiceSessionAuth_BrowserRedirectsToLogin(t *testing.T) {
 	const target = "/hs/tasks/2678?from=commit"
 	wantLocation := "/login?return=" + url.QueryEscape(target)
 
-	send := func(method, accept, cookie string) *httptest.ResponseRecorder {
+	send := func(method, accept, cookie string, fetchMetadata ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, target, nil)
 		if accept != "" {
 			r.Header.Set("Accept", accept)
+		}
+		if len(fetchMetadata) == 2 {
+			if fetchMetadata[0] != "" {
+				r.Header.Set("Sec-Fetch-Mode", fetchMetadata[0])
+			}
+			if fetchMetadata[1] != "" {
+				r.Header.Set("Sec-Fetch-Dest", fetchMetadata[1])
+			}
 		}
 		if cookie != "" {
 			r.AddCookie(&http.Cookie{Name: "onebase_session", Value: cookie})
@@ -58,18 +66,26 @@ func TestServiceSessionAuth_BrowserRedirectsToLogin(t *testing.T) {
 		wantCode     int
 		wantLocation string
 		wantBody     string
+		fetchMode    string
+		fetchDest    string
 	}{
-		{"browser without session", http.MethodGet, browserAccept, "", http.StatusFound, wantLocation, ""},
-		{"browser HEAD without session", http.MethodHead, browserAccept, "", http.StatusFound, wantLocation, ""},
-		{"browser with stale session", http.MethodGet, browserAccept, "stale-token", http.StatusFound, wantLocation, ""},
-		{"fetch without session", http.MethodGet, "*/*", "", http.StatusUnauthorized, "", "требуется аутентификация"},
-		{"api client without Accept", http.MethodGet, "", "", http.StatusUnauthorized, "", "требуется аутентификация"},
-		{"api client with stale session", http.MethodGet, "application/json", "stale-token", http.StatusUnauthorized, "", "недействительная сессия"},
-		{"browser POST without session", http.MethodPost, browserAccept, "", http.StatusUnauthorized, "", "требуется аутентификация"},
+		{"browser without session", http.MethodGet, browserAccept, "", http.StatusFound, wantLocation, "", "", ""},
+		{"browser navigation with fetch metadata", http.MethodGet, browserAccept, "", http.StatusFound, wantLocation, "", "navigate", "document"},
+		{"navigation inside iframe", http.MethodGet, browserAccept, "", http.StatusFound, wantLocation, "", "navigate", "iframe"},
+		{"fetch with Accept text/html", http.MethodGet, browserAccept, "", http.StatusUnauthorized, "", "требуется аутентификация", "cors", "empty"},
+		{"fetch with Accept text/html and stale session", http.MethodGet, browserAccept, "stale-token", http.StatusUnauthorized, "", "недействительная сессия", "cors", "empty"},
+		{"same-origin fetch", http.MethodGet, "text/html", "", http.StatusUnauthorized, "", "требуется аутентификация", "same-origin", ""},
+		{"navigate mode but image destination", http.MethodGet, browserAccept, "", http.StatusUnauthorized, "", "требуется аутентификация", "navigate", "image"},
+		{"browser HEAD without session", http.MethodHead, browserAccept, "", http.StatusFound, wantLocation, "", "", ""},
+		{"browser with stale session", http.MethodGet, browserAccept, "stale-token", http.StatusFound, wantLocation, "", "", ""},
+		{"fetch without session", http.MethodGet, "*/*", "", http.StatusUnauthorized, "", "требуется аутентификация", "", ""},
+		{"api client without Accept", http.MethodGet, "", "", http.StatusUnauthorized, "", "требуется аутентификация", "", ""},
+		{"api client with stale session", http.MethodGet, "application/json", "stale-token", http.StatusUnauthorized, "", "недействительная сессия", "", ""},
+		{"browser POST without session", http.MethodPost, browserAccept, "", http.StatusUnauthorized, "", "требуется аутентификация", "", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			w := send(c.method, c.accept, c.cookie)
+			w := send(c.method, c.accept, c.cookie, c.fetchMode, c.fetchDest)
 			if w.Code != c.wantCode {
 				t.Fatalf("status=%d, want %d; body=%s", w.Code, c.wantCode, w.Body.String())
 			}
