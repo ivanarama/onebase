@@ -1,6 +1,6 @@
 module github.com/ivantit66/onebase
 
-go 1.26.0
+go 1.26.5
 
 toolchain go1.26.11
 
@@ -12,6 +12,7 @@ require (
 	github.com/go-pdf/fpdf v0.9.0
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.9.2
+	github.com/jloor/go-excel-reader v0.3.0
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/shopspring/decimal v1.4.0
