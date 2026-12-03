@@ -4476,8 +4476,17 @@ function openItemPicker(payload, elementName, eventContext, request) {
   thCb.style.width = '34px';
   var cbAll = document.createElement('input');
   cbAll.type = 'checkbox';
-  // «Выбрать всё» в режиме одного выбора отмечать нечего.
-  if (!single) thCb.appendChild(cbAll);
+  if (!single && !noSelect) {
+    var selectAllLabel = document.createElement('label');
+    selectAllLabel.style.cssText = 'display:inline-flex;align-items:center;gap:6px;white-space:nowrap;margin:0;font:inherit;color:inherit;cursor:pointer';
+    selectAllLabel.title = 'Выбрать все';
+    var selectAllCaption = document.createElement('span');
+    selectAllCaption.textContent = selectAllLabel.title;
+    selectAllLabel.appendChild(cbAll);
+    selectAllLabel.appendChild(selectAllCaption);
+    thCb.style.width = '1%';
+    thCb.appendChild(selectAllLabel);
+  }
   if (!noSelect) htr.appendChild(thCb);
   cols.forEach(function (c) {
     var th = document.createElement('th');
