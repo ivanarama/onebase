@@ -36,7 +36,7 @@ window.obUIMessage = function (name, fallback) {
   var style = document.createElement('style');
   style.textContent =
     '[data-ob-popover-compat][popover="auto"]:not([data-ob-popover-open]){display:none!important}' +
-    '[data-ob-popover-compat][data-ob-popover-open]{position:fixed;inset:auto;margin:0;z-index:90;overflow:auto}';
+    '[data-ob-popover-compat][data-ob-popover-open]{display:block;position:fixed;inset:auto;margin:0;z-index:90;overflow:auto}';
   document.head.appendChild(style);
 
   var panel = null;
