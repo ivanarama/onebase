@@ -5824,9 +5824,25 @@ function openRefPicker(selOrId) {
       window._rpTarget.dispatchEvent(new Event('change', { bubbles: true }));
     } catch (e) {}
   }
-  var requestSeq = 0;
-  var requestController = null;
+  var pickerRequests = Object.create(null);
   var searchTimer = null;
+  function cancelPickerRequests() {
+    var pending = pickerRequests;
+    pickerRequests = Object.create(null);
+    Object.keys(pending).forEach(function (parent) {
+      if (pending[parent].controller) pending[parent].controller.abort();
+    });
+  }
+  function resetPickerResults() {
+    cancelPickerRequests();
+    pickerBranches = Object.create(null);
+    pickerExpanded = Object.create(null);
+    if (!pickerView) return;
+    list.innerHTML = '';
+    rpActive = -1;
+    rpPaintPreview();
+    if (status) status.textContent = 'Загрузка...';
+  }
   function loadServer(q, parent, offset) {
     parent = parent || '';
     offset = offset || 0;
@@ -5834,14 +5850,16 @@ function openRefPicker(selOrId) {
       renderLocal(q);
       return;
     }
-    var seq = ++requestSeq;
-    if (requestController) requestController.abort();
-    requestController = window.AbortController ? new window.AbortController() : null;
+    var previous = pickerRequests[parent];
+    if (previous && previous.controller) previous.controller.abort();
+    var request = { controller: window.AbortController ? new window.AbortController() : null };
+    pickerRequests[parent] = request;
     if (status) status.textContent = 'Загрузка...';
     var choiceSnapshot = obRefChoiceSnapshot(sel);
     var choiceQuery = choiceSnapshot ? choiceSnapshot.query : obRefChoiceQuery(sel);
     var choiceFingerprint = choiceSnapshot ? choiceSnapshot.fingerprint : '';
     var choiceSelected = sel.value == null ? '' : String(sel.value);
+    var filterParam = obRefFilterParam(sel);
     // План 168: у элемента с choice_context страница запрашивается POST-ом
     // /_ref-options/{entity}/page — значения незаписанной формы не попадают в
     // URL и access log, а allowlist контекста сервер восстанавливает сам.
@@ -5851,13 +5869,13 @@ function openRefPicker(selOrId) {
     var usePreviewPage = !!refContextRaw;
     var url = '/ui/_ref-options/' + encodeURIComponent(refEntity) + '?limit=50&q=' + encodeURIComponent(q || '') + choiceQuery;
     // Отбор подбора: владелец подчинённого справочника.
-    if (!choiceSnapshot) url += obRefFilterParam(sel);
+    if (!choiceSnapshot) url += filterParam;
     if (pickerView) {
       url += '&picker_view=' + pickerView + '&picker_parent=' + encodeURIComponent(parent);
       if (offset) url += '&offset=' + offset;
     }
     var fetchOptions = { credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
-    if (requestController) fetchOptions.signal = requestController.signal;
+    if (request.controller) fetchOptions.signal = request.controller.signal;
     if (usePreviewPage) {
       url = '/ui/_ref-options/' + encodeURIComponent(refEntity) + '/page';
       fetchOptions.method = 'POST';
@@ -5884,31 +5902,62 @@ function openRefPicker(selOrId) {
       }
       fetchOptions.body = JSON.stringify(previewRequest);
     }
+    // Соседние ветви загружаются независимо. Ответ нужен, пока не вытеснен
+    // запросом этой же ветви и пока живы диалог, поле и контекст выбора.
+    // Проверка общая для успешного ответа и для 422 — иначе поздний отказ
+    // старого запроса (тело дочитывается уже после нового ответа) стирал бы
+    // свежий результат поиска.
+    var responseIsCurrent = function () {
+      if (pickerRequests[parent] !== request || !obChoiceSelectIsLive(sel) ||
+          !obChoiceSelectIsLive(modal) || obRefFilterParam(sel) !== filterParam) return false;
+      if (!choiceSnapshot) return true;
+      var currentSnapshot = obRefChoiceSnapshot(sel);
+      return !!currentSnapshot && currentSnapshot.fingerprint === choiceFingerprint &&
+        (sel.value == null ? '' : String(sel.value)) === choiceSelected;
+    };
+    function clearUnavailablePage() {
+      if (parent) {
+        delete pickerExpanded[parent];
+        delete pickerBranches[parent];
+        renderPickerTree(parent);
+      } else {
+        pickerBranches = Object.create(null);
+        pickerExpanded = Object.create(null);
+        renderItems([], '');
+      }
+    }
     fetch(url, fetchOptions)
       .then(function (resp) {
         if (resp.status === 422) {
-          // Пояснение недоступно: блокируем выбор (fail-closed, инвариант 10).
-          rpPreviewField = '';
-          rpReveal();
-          renderItems([], '');
-          if (status) status.textContent = 'Пояснение недоступно: повторите запрос';
-          throw new Error('preview-unavailable');
+          return resp.json().catch(function () { return {}; }).then(function (d) {
+            if (!responseIsCurrent()) throw new Error('choice-response-stale');
+            if (!parent) rpPreviewField = '';
+            rpReveal();
+            clearUnavailablePage();
+            // Сломана функция поиска (choice_search_proc): показываем её отказ,
+            // а не результат подстроки — тихий откат скрыл бы ошибку.
+            if (d && d.preview !== false && d.error) {
+              if (status) status.textContent = String(d.error);
+              throw new Error('choice-search-unavailable');
+            }
+            // Пояснение недоступно: блокируем выбор (fail-closed, инвариант 10).
+            if (status) status.textContent = 'Пояснение недоступно: повторите запрос';
+            throw new Error('preview-unavailable');
+          });
         }
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         return resp.json();
       })
       .then(function (data) {
-        var currentSnapshot = obRefChoiceSnapshot(sel);
-        if (seq !== requestSeq || !obChoiceSelectIsLive(sel) || !obChoiceSelectIsLive(modal)) return;
-        if (choiceSnapshot && (!currentSnapshot || currentSnapshot.fingerprint !== choiceFingerprint ||
-            (sel.value == null ? '' : String(sel.value)) !== choiceSelected)) return;
+        if (!responseIsCurrent()) return;
+        var tree = data && data.picker_tree;
+        if (parent && !tree) throw new Error('choice-branch-unavailable');
         var keep = rpActiveId();
         var rows = (data && data.items) || [];
         rpPreviewField = (data && data.preview) || '';
         rpApplyPreviewLayout();
         pickerHierarchical = !!(data && data.picker_hierarchy);
         paintPickerView();
-        var tree = data && data.picker_tree;
         var opts = rows.map(function (row) {
           var id = row && row.id != null ? String(row.id) : '';
           var preview = '';
@@ -5935,8 +5984,10 @@ function openRefPicker(selOrId) {
         }
       })
       .catch(function (err) {
-        if (seq !== requestSeq) return;
+        if (!responseIsCurrent()) return;
         if (err && err.name === 'AbortError') return;
+        if (err && (err.message === 'choice-search-unavailable' || err.message === 'choice-response-stale')) return;
+        if (parent && !pickerBranches[parent]) clearUnavailablePage();
         // A form-scoped picker is server-authoritative. Falling back to an
         // untrusted or stale full list would bypass choice_filter; retain the
         // already rendered filtered options and surface the failure instead.
@@ -5945,26 +5996,30 @@ function openRefPicker(selOrId) {
           return;
         }
         renderLocal(q);
+      })
+      .finally(function () {
+        if (pickerRequests[parent] === request) delete pickerRequests[parent];
       });
   }
   window._rpTarget = sel;
   var search = document.getElementById('_rp-search');
   function closePicker() {
-    requestSeq++;
-    if (requestController) requestController.abort();
+    clearTimeout(searchTimer);
+    cancelPickerRequests();
     if (window._rpTarget === sel) window._rpTarget = null;
     modal.remove();
   }
   modal._obClose = closePicker;
-  modal._obChoiceReload = function () { loadServer(search ? search.value : ''); };
+  modal._obChoiceReload = function () {
+    clearTimeout(searchTimer);
+    resetPickerResults();
+    loadServer(search.value);
+  };
   function selectPickerView(view) {
     if (pickerView === view) return;
-    if (searchTimer) clearTimeout(searchTimer);
     pickerView = view;
-    pickerBranches = Object.create(null);
-    pickerExpanded = Object.create(null);
     paintPickerView();
-    loadServer(search.value);
+    modal._obChoiceReload();
     search.focus();
   }
   if (treeButton) {
@@ -5974,7 +6029,8 @@ function openRefPicker(selOrId) {
   search.focus();
   search.addEventListener('input', function () {
     var q = this.value;
-    if (searchTimer) clearTimeout(searchTimer);
+    clearTimeout(searchTimer);
+    resetPickerResults();
     searchTimer = setTimeout(function () { loadServer(q); }, 180);
   });
   search.addEventListener('keydown', function (e) {
