@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/ivantit66/onebase/internal/storage"
 )
 
 func TestReferencePickerTreeUsesReadScope(t *testing.T) {
@@ -117,5 +119,26 @@ func TestReferencePickerTreeUsesReadScope(t *testing.T) {
 	out = get(tree.Name, "Менеджер", url.Values{"picker_view": {"list"}}, http.StatusOK)
 	if !out.Available || out.Tree != nil || out.Total != 2 {
 		t.Fatalf("flat view: %+v", out)
+	}
+}
+
+func TestReferencePickerTreeKeepsFolderSelectionRule(t *testing.T) {
+	for _, allow := range []bool{false, true} {
+		tree := refPickerTree{active: true}
+		params := storage.ListParams{ChoicePredicates: []storage.ChoicePredicate{
+			{Field: "is_folder", Op: metadata.FormChoiceOpEqual, Value: allow},
+		}}
+		if err := tree.prepare(&params, ""); err != nil {
+			t.Fatal(err)
+		}
+		if tree.chooseGroup != allow || !params.IncludeFolders || (len(params.ChoicePredicates) != 0) != allow {
+			t.Fatalf("allow=%t, tree=%+v, predicates=%+v", allow, tree, params.ChoicePredicates)
+		}
+		meta, err := (&Server{}).refPickerTreeResponse(context.Background(), nil, tree, "", []map[string]any{
+			{"id": "group", "is_folder": true},
+		})
+		if err != nil || meta["group"].Pick != allow {
+			t.Fatalf("allow=%t, folder=%+v, err=%v", allow, meta["group"], err)
+		}
 	}
 }

@@ -5767,7 +5767,7 @@ function openRefPicker(selOrId) {
         path.textContent = opts[i].path.join(' › ');
         item.appendChild(path);
       }
-      if (opts[i].pick === false && opts[i].depth == null) item.setAttribute('data-ob-ref-disabled', '1');
+      if (opts[i].pick === false && (!opts[i].folder || opts[i].depth == null)) item.setAttribute('data-ob-ref-disabled', '1');
       (function (idx) {
         item.addEventListener('mouseenter', function () { rpActive = idx; rpPaint(); });
       })(rowIndex++);

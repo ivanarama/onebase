@@ -12,11 +12,12 @@ import (
 )
 
 type refPickerTree struct {
-	requested   bool
-	available   bool
-	active      bool
-	parent      string
-	chooseGroup bool
+	requested    bool
+	available    bool
+	active       bool
+	parent       string
+	chooseGroup  bool
+	explicitLeaf bool
 }
 
 type refPickerTreeItem struct {
@@ -40,8 +41,21 @@ func (tree *refPickerTree) prepare(params *storage.ListParams, search string) er
 	if !tree.active {
 		return nil
 	}
-	tree.chooseGroup = params.IncludeFolders || hasChoiceFolderScope(params.ChoicePredicates)
-	if strings.TrimSpace(search) != "" {
+	tree.chooseGroup = params.IncludeFolders
+	branch := strings.TrimSpace(search) == ""
+	for i, predicate := range params.ChoicePredicates {
+		if folder, ok := predicate.Value.(bool); strings.EqualFold(predicate.Field, "is_folder") && ok {
+			tree.chooseGroup = folder
+			if branch && !folder {
+				// For an items-only field, expose the matching folders just
+				// to navigate. Selection validation still uses the original rule.
+				tree.explicitLeaf = true
+				params.ChoicePredicates = slices.Delete(slices.Clone(params.ChoicePredicates), i, i+1)
+			}
+			break
+		}
+	}
+	if !branch {
 		return nil
 	}
 	parent := "root"
@@ -73,6 +87,9 @@ func (s *Server) refPickerTreeResponse(ctx context.Context, ent *metadata.Entity
 	for _, row := range rows {
 		folder := asBool(row["is_folder"])
 		item := refPickerTreeItem{Folder: folder, Pick: !folder || tree.chooseGroup}
+		if tree.explicitLeaf && row["is_folder"] == nil {
+			item.Pick = false
+		}
 		id := refPickerParentID(row)
 		for depth := 0; id != uuid.Nil && depth < refPickerMaxDepth; depth++ {
 			ancestor, ok := ancestors[id]
