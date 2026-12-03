@@ -472,6 +472,18 @@ func (s *Server) resolveServiceAuth(svc *httpservice.Service, w http.ResponseWri
 			writeServiceError(w, http.StatusUnauthorized, "требуется аутентификация")
 			return nil, false
 		}
+		// Персональный API-токен (Authorization: Bearer) — тот же пользователь
+		// без браузера, как в /api/v2: скрипт или ИИ-агент открывает ту же
+		// ссылку, что и человек, с его правами. Предъявленный токен проверяется
+		// строго: неверный не откатывается на cookie и не ведёт на форму входа.
+		if raw, present := auth.BearerToken(r); present {
+			u, err := s.authRepo.LookupAPIToken(r.Context(), raw)
+			if err != nil {
+				writeServiceError(w, http.StatusUnauthorized, "недействительный API-токен")
+				return nil, false
+			}
+			return s.serviceUserCtx(r.Context(), u), true
+		}
 		token := sessionToken(r)
 		if token == "" {
 			if redirectServiceToLogin(w, r) {

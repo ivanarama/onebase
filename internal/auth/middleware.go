@@ -103,6 +103,13 @@ func (r *Repo) APITokenOrSessionMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// BearerToken извлекает API-токен из заголовка Authorization: Bearer.
+// present=true при любом заголовке со схемой Bearer, даже пустом или битом:
+// клиент явно предъявил токен, и откатываться на cookie-сессию нельзя.
+func BearerToken(req *http.Request) (token string, present bool) {
+	return bearerToken(req)
+}
+
 func bearerToken(req *http.Request) (string, bool) {
 	h := strings.TrimSpace(req.Header.Get("Authorization"))
 	if h == "" {
