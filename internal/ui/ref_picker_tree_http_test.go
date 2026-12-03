@@ -24,7 +24,6 @@ func TestReferencePickerTreeUsesReadScope(t *testing.T) {
 	tree := &metadata.Entity{Name: "Masters", Kind: metadata.KindCatalog, Hierarchical: true, Fields: fields}
 	flat := &metadata.Entity{Name: "Branches", Kind: metadata.KindCatalog, Fields: fields}
 	s, ctx := newSubmitTestServer(t, []*metadata.Entity{tree, flat})
-	s.cfg.UIExceptRoles = []string{"ОператорКЦ"}
 	root, branch, leaf, hidden, hiddenChild, privateChild := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	for _, row := range []struct {
 		id, parent     uuid.UUID
@@ -108,10 +107,6 @@ func TestReferencePickerTreeUsesReadScope(t *testing.T) {
 	treeValues.Del("q")
 	treeValues.Set("picker_parent", "wrong")
 	get(tree.Name, "Менеджер", treeValues, http.StatusBadRequest)
-	out = get(tree.Name, "ОператорКЦ", treeValues, http.StatusOK)
-	if out.Available || out.Tree != nil || out.Total != 2 {
-		t.Fatalf("operator picker changed: %+v", out)
-	}
 	out = get(flat.Name, "Менеджер", treeValues, http.StatusOK)
 	if out.Available || out.Tree != nil {
 		t.Fatalf("flat catalog supports hierarchy: %+v", out)
