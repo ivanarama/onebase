@@ -5807,7 +5807,7 @@ function openRefPicker(selOrId) {
     rpReveal();
   }
   function selectItem(item) {
-    if (!window._rpTarget) return;
+    if (!window._rpTarget || item.getAttribute('data-ob-ref-disabled') === '1') return false;
     var id = item.getAttribute('data-id') || '';
     var label = item.getAttribute('data-label') || item.textContent || id;
     var opt = null;
@@ -5835,6 +5835,7 @@ function openRefPicker(selOrId) {
     try {
       window._rpTarget.dispatchEvent(new Event('change', { bubbles: true }));
     } catch (e) {}
+    return true;
   }
   var pickerRequests = Object.create(null);
   var searchTimer = null;
