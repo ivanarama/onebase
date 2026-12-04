@@ -10,9 +10,13 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	oblog "github.com/ivantit66/onebase/internal/logging"
 )
 
 const maxDSLHTTPResponseBytes int64 = 16 << 20
+
+var errIncompleteHTTPResponse = errors.New("HTTP response incomplete")
 
 // DefaultDSLHTTPFileBytes — предел тела ответа, которое HTTPСоединение пишет
 // в выходной файл. Совпадает с пределом загрузки вложений по умолчанию:
@@ -56,7 +60,7 @@ func (c *dslHTTPConnection) CallMethod(name string, args []any) any {
 	panic(userError{Msg: "HTTPСоединение: неизвестный метод " + name})
 }
 
-func (c *dslHTTPConnection) do(req *dslHTTPRequest, method, outFile, caller string) *dslHTTPResponse {
+func (c *dslHTTPConnection) do(req *dslHTTPRequest, method, outFile, caller string) (result *dslHTTPResponse) {
 	checkNet(c.guard)
 	// Запрет файлов и путь проверяются ДО запроса: иначе ответ скачивался бы
 	// впустую, а песочница узнавала бы о записи только после сетевого вызова.
@@ -91,26 +95,53 @@ func (c *dslHTTPConnection) do(req *dslHTTPRequest, method, outFile, caller stri
 	for k, v := range req.headers {
 		httpReq.Header.Set(k, v)
 	}
+	traceStatus := 0
+	if finish := oblog.TrackFormHTTP(ctx, httpReq.URL.Hostname()); finish != nil {
+		defer func() {
+			if result == nil && err == nil {
+				finish(traceStatus, errIncompleteHTTPResponse)
+				return
+			}
+			finish(traceStatus, err)
+		}()
+	}
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		checkExecutionContext(ctx)
 		panic(userError{Msg: "HTTPСоединение: " + err.Error()})
 	}
+	traceStatus = resp.StatusCode
 	defer resp.Body.Close() //nolint:errcheck,gosec // G104: bodyclose распознаёт только прямой вызов; тело прочитано, закрытие вторично
+	var responseBody io.Reader = formHTTPBody{resp.Body, &err}
 	if outPath != "" {
-		writeDSLHTTPResponseFile(ctx, resp.Body, outPath, c.fileLimit(), caller)
+		writeDSLHTTPResponseFile(ctx, responseBody, outPath, c.fileLimit(), caller)
 		return &dslHTTPResponse{
 			statusCode: resp.StatusCode,
 			headers:    resp.Header,
 			bodyFile:   outPath,
 		}
 	}
-	bodyBytes := readDSLHTTPResponseContext(ctx, resp.Body, "HTTPСоединение")
+	bodyBytes := readDSLHTTPResponseContext(ctx, responseBody, "HTTPСоединение")
 	return &dslHTTPResponse{
 		statusCode: resp.StatusCode,
 		headers:    resp.Header,
 		body:       string(bodyBytes),
 	}
+}
+
+// A response read can panic with a DSL error. Retain the underlying I/O
+// error for the timing record before it is converted to user-facing text.
+type formHTTPBody struct {
+	io.Reader
+	err *error
+}
+
+func (body formHTTPBody) Read(buf []byte) (int, error) {
+	n, err := body.Reader.Read(buf)
+	if err != nil && err != io.EOF {
+		*body.err = err
+	}
+	return n, err
 }
 
 func (c *dslHTTPConnection) fileLimit() int64 {
@@ -264,7 +295,7 @@ func NewHTTPFunctionsWith(guard NetGuard, opts HTTPOptions) map[string]any {
 		"__factory_HTTPRequest":    newHTTPReqFactory(),
 	}
 
-	httpGet := BuiltinFunc(func(args []any, file string, line int) (any, error) {
+	httpGet := BuiltinFunc(func(args []any, file string, line int) (result any, err error) {
 		checkNet(guard)
 		url := strArg(args, 0)
 		ctx := contextFromSource(ctxSource)
@@ -274,13 +305,24 @@ func NewHTTPFunctionsWith(guard NetGuard, opts HTTPOptions) map[string]any {
 		if err != nil {
 			panic(userError{Msg: "HTTPПолучить: " + err.Error()})
 		}
+		status := 0
+		if finish := oblog.TrackFormHTTP(ctx, req.URL.Hostname()); finish != nil {
+			defer func() {
+				if result == nil && err == nil {
+					finish(status, errIncompleteHTTPResponse)
+					return
+				}
+				finish(status, err)
+			}()
+		}
 		resp, err := client.Do(req) //nolint:gosec // G704: request is the explicit DSL network capability, gated by NetGuard/sandbox policy
 		if err != nil {
 			checkExecutionContext(ctx)
 			panic(userError{Msg: "HTTPПолучить: " + err.Error()})
 		}
+		status = resp.StatusCode
 		defer resp.Body.Close() //nolint:errcheck,gosec // G104: bodyclose распознаёт только прямой вызов; тело прочитано, закрытие вторично
-		b := readDSLHTTPResponseContext(ctx, resp.Body, "HTTPПолучить")
+		b := readDSLHTTPResponseContext(ctx, formHTTPBody{resp.Body, &err}, "HTTPПолучить")
 		return &dslHTTPResponse{statusCode: resp.StatusCode, headers: resp.Header, body: string(b)}, nil
 	})
 
@@ -303,7 +345,15 @@ func NewHTTPFunctionsWith(guard NetGuard, opts HTTPOptions) map[string]any {
 		checkNet(guard)
 		ctx := contextFromSource(ctxSource)
 		checkExecutionContext(ctx)
+		finish := oblog.TrackFormHTTP(ctx, parsedURL.Hostname())
 		resp, err := performSafeHTTPGet(ctx, policy, parsedURL)
+		if finish != nil {
+			status := 0
+			if resp != nil {
+				status = resp.statusCode
+			}
+			finish(status, err)
+		}
 		if err != nil {
 			checkExecutionContext(ctx)
 			panic(userError{Msg: "HTTPПолучитьБезопасно: " + err.Error()})
@@ -311,7 +361,7 @@ func NewHTTPFunctionsWith(guard NetGuard, opts HTTPOptions) map[string]any {
 		return resp, nil
 	})
 
-	httpPost := BuiltinFunc(func(args []any, file string, line int) (any, error) {
+	httpPost := BuiltinFunc(func(args []any, file string, line int) (result any, err error) {
 		checkNet(guard)
 		url := strArg(args, 0)
 		body := strArg(args, 1)
@@ -324,13 +374,24 @@ func NewHTTPFunctionsWith(guard NetGuard, opts HTTPOptions) map[string]any {
 			panic(userError{Msg: "HTTPОтправить: " + err.Error()})
 		}
 		req.Header.Set("Content-Type", contentType)
+		status := 0
+		if finish := oblog.TrackFormHTTP(ctx, req.URL.Hostname()); finish != nil {
+			defer func() {
+				if result == nil && err == nil {
+					finish(status, errIncompleteHTTPResponse)
+					return
+				}
+				finish(status, err)
+			}()
+		}
 		resp, err := client.Do(req) //nolint:gosec // G704: request is the explicit DSL network capability, gated by NetGuard/sandbox policy
 		if err != nil {
 			checkExecutionContext(ctx)
 			panic(userError{Msg: "HTTPОтправить: " + err.Error()})
 		}
+		status = resp.StatusCode
 		defer resp.Body.Close() //nolint:errcheck,gosec // G104: bodyclose распознаёт только прямой вызов; тело прочитано, закрытие вторично
-		b := readDSLHTTPResponseContext(ctx, resp.Body, "HTTPОтправить")
+		b := readDSLHTTPResponseContext(ctx, formHTTPBody{resp.Body, &err}, "HTTPОтправить")
 		return &dslHTTPResponse{statusCode: resp.StatusCode, headers: resp.Header, body: string(b)}, nil
 	})
 
