@@ -7,6 +7,8 @@ package ui
 // в одном месте, потребитель лишь решает, как нарисовать каждую строку.
 
 import (
+	"strconv"
+
 	"github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/report/compose"
 )
@@ -31,7 +33,11 @@ type composeSink interface {
 func walkComposed(res *compose.Result, spec *report.Composition, s composeSink) {
 	var walk func(g *compose.Group, level int, parentPath string)
 	walk = func(g *compose.Group, level int, parentPath string) {
-		path := parentPath + "/" + pathSeg(fmtVal(g.Key))
+		key := fmtVal(g.Key)
+		if value, ok := g.Key.(bool); ok {
+			key = strconv.FormatBool(value)
+		}
+		path := parentPath + "/" + pathSeg(key)
 		s.group(g, level, path)
 		for _, ch := range g.Children {
 			walk(ch, level+1, path)

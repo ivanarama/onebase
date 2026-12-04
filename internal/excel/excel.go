@@ -5,6 +5,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/ivantit66/onebase/internal/format1c"
 	"github.com/xuri/excelize/v2"
 
 	oblog "github.com/ivantit66/onebase/internal/logging"
@@ -116,7 +117,7 @@ func ExportList(cols []string, rows [][]any) ([]byte, error) {
 				sh.setCell(cell, "")
 				sh.setStyle(cell, cellStyle)
 			default:
-				sh.setCell(cell, fmt.Sprintf("%v", v))
+				sh.setCell(cell, fmt.Sprint(format1c.DisplayValue(v)))
 				sh.setStyle(cell, cellStyle)
 			}
 		}
@@ -129,7 +130,7 @@ func ExportList(cols []string, rows [][]any) ([]byte, error) {
 		maxLen := len(col)
 		for _, row := range rows {
 			if ci < len(row) {
-				s := fmt.Sprintf("%v", row[ci])
+				s := fmt.Sprint(format1c.DisplayValue(row[ci]))
 				if len(s) > maxLen {
 					maxLen = len(s)
 				}
@@ -231,7 +232,7 @@ func WriteList(w io.Writer, cols []string, rows [][]any) error {
 		maxLen := len(cols[ci])
 		for _, row := range rows {
 			if ci < len(row) {
-				if s := fmt.Sprintf("%v", row[ci]); len(s) > maxLen {
+				if s := fmt.Sprint(format1c.DisplayValue(row[ci])); len(s) > maxLen {
 					maxLen = len(s)
 				}
 			}
@@ -277,7 +278,7 @@ func WriteList(w io.Writer, cols []string, rows [][]any) error {
 			case nil:
 				cells[ci] = excelize.Cell{StyleID: cellStyle, Value: ""}
 			default:
-				cells[ci] = excelize.Cell{StyleID: cellStyle, Value: fmt.Sprintf("%v", v)}
+				cells[ci] = excelize.Cell{StyleID: cellStyle, Value: fmt.Sprint(format1c.DisplayValue(v))}
 			}
 		}
 		cellRef, _ := excelize.CoordinatesToCellName(1, ri+2)
