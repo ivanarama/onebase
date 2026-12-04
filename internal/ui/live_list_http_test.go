@@ -97,7 +97,7 @@ func TestLiveListHTTPIncludesCurrentSummaryAndClampsRemovedPage(t *testing.T) {
 			if liveListNode(live, "data-ob-entity-id", ids[0].String()) == nil {
 				t.Fatal("removed last page must show the remaining row")
 			}
-			want = "Всего: 1"
+			want = "Строк: 1"
 			if strings.Contains(mode, "feed") {
 				want = "Загружено: 1 из 1"
 			}
