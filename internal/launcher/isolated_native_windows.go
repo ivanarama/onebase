@@ -19,14 +19,18 @@ func nativeIsolatedSupported() bool { return true }
 // cookie-jar. Пустой profileDir = ОБЩИЙ профиль (%APPDATA%\<exe>, как у самого
 // лаунчера): переменную не задаём, окно делит сеанс с Предприятием — это путь
 // кнопки «Предприятие».
-func nativeIsolatedCommand(profileDir, url string) (*exec.Cmd, bool) {
+func nativeIsolatedCommand(profileDir, url, baseID string) (*exec.Cmd, bool) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, false
 	}
-	// Pass the target privately: a Windows-login URL carries a one-time code
-	// and command lines may be recorded for the lifetime of the child process.
-	cmd := exec.Command(exe, "window", "--url", "-", "--title", "onebase — Предприятие")
+	// The Windows-login URL can include a single-use code. Keep it out of
+	// the child command line and pass the base ID separately.
+	args := []string{"window", "--url", "-", "--title", "onebase — Предприятие"}
+	if baseID != "" {
+		args = append(args, "--base", baseID)
+	}
+	cmd := exec.Command(exe, args...) //nolint:gosec // G204: executable from os.Executable, arguments for this CLI
 	cmd.Stdin = strings.NewReader(url)
 	cmd.Env = environmentWithout(os.Environ(), "ONEBASE_WEBVIEW_PROFILE")
 	if profileDir != "" {

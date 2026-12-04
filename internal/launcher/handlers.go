@@ -154,11 +154,12 @@ const (
 // *Base и дополняет рантайм-полями (запущена ли база, URL, данные из app.yaml).
 type baseVM struct {
 	*Base
-	Running    bool
-	BaseURL    string
-	AppName    string
-	AppVersion string
-	LogoBase64 string
+	Running         bool
+	BaseURL         string
+	AppName         string
+	AppVersion      string
+	LogoBase64      string
+	CompanionStates []companionState
 }
 
 // baseStatuses возвращает статусы всех баз, обновляя протухшие записи кэша
@@ -294,6 +295,9 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 	if selected == nil && len(vms) > 0 {
 		selected = vms[0]
 	}
+	if selected != nil {
+		selected.CompanionStates = h.store.companionStates(selected.ID)
+	}
 
 	flash, _ := h.takeFlash(r.URL.Query().Get("flash"))
 	render(w, r, "page-index", map[string]any{
@@ -350,6 +354,17 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 		Port:         parsePort(r.FormValue("port")),
 		Host:         normalizeHost(r.FormValue("host")),
 	}
+	companions, compErr := ParseCompanions(r.FormValue("companions"))
+	if compErr != nil {
+		b.ServerURL = strings.TrimSpace(r.FormValue("server_url"))
+		h.renderBaseForm(w, r, map[string]any{
+			"Title": tr(lang, "onebase — Добавить базу"), "IsNew": true, "Base": b,
+			"ClientKind":     r.FormValue("base_kind") == baseKindClient,
+			"CompanionsText": r.FormValue("companions"), "Error": compErr.Error(),
+		})
+		return
+	}
+	b.Companions = companions
 
 	if b.Name == "" {
 		h.renderBaseForm(w, r, map[string]any{
@@ -363,6 +378,9 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	// ниже создала бы базу данных и конфигурацию на стороне клиента.
 	if r.FormValue("base_kind") == baseKindClient {
 		client, err := NewClientBase(b.Name, r.FormValue("server_url"))
+		if client != nil {
+			client.Companions = b.Companions
+		}
 		if err != nil {
 			b.ServerURL = strings.TrimSpace(r.FormValue("server_url"))
 			h.renderBaseForm(w, r, map[string]any{
@@ -514,6 +532,16 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 	b.DBPath = r.FormValue("db_path")
 	b.Port = parsePort(r.FormValue("port"))
 	b.Host = normalizeHost(r.FormValue("host"))
+	companions, compErr := ParseCompanions(r.FormValue("companions"))
+	if compErr != nil {
+		h.renderBaseForm(w, r, map[string]any{
+			"Title": tr(lang, "onebase — Изменить базу"), "IsNew": false, "Base": b,
+			"ClientKind":     r.FormValue("base_kind") == baseKindClient,
+			"CompanionsText": r.FormValue("companions"), "Error": compErr.Error(),
+		})
+		return
+	}
+	b.Companions = companions
 
 	if b.Name == "" {
 		h.renderBaseForm(w, r, map[string]any{
@@ -635,6 +663,11 @@ func runtimeConfigChanged(a, b *Base) bool {
 // «базу на этом компьютере» и прятала поле адреса, то есть исправить введённое
 // было нельзя.
 func (h *handler) renderBaseForm(w http.ResponseWriter, r *http.Request, data map[string]any) {
+	if _, ok := data["CompanionsText"]; !ok {
+		if b, _ := data["Base"].(*Base); b != nil {
+			data["CompanionsText"] = FormatCompanions(b.Companions)
+		}
+	}
 	if _, ok := data["ClientKind"]; !ok {
 		if b, _ := data["Base"].(*Base); b != nil {
 			data["ClientKind"] = b.Client()
@@ -806,7 +839,7 @@ func (h *handler) start(w http.ResponseWriter, r *http.Request) {
 	// base URL. The Enterprise button can also ask us to open a private URL.
 	if r.URL.Query().Get("open") == "enterprise" {
 		if target := h.localWindowsURL(r.Context(), b); target != "" {
-			if err := h.isoBrowser.Open("", target, defaultBrowserMode); err != nil {
+			if err := h.isoBrowser.Open("", target, defaultBrowserMode, ""); err != nil {
 				writeJSON(w, 500, map[string]any{"error": errText(r, err)})
 				return
 			}
@@ -837,7 +870,7 @@ func (h *handler) startNative(w http.ResponseWriter, r *http.Request) {
 	if target == "" {
 		target = h.runner.BaseURL(b)
 	}
-	if err := h.isoBrowser.Open("", target, isolatedModeNative); err != nil {
+	if err := h.isoBrowser.Open("", target, isolatedModeNative, b.ID); err != nil {
 		writeJSON(w, 500, map[string]any{"error": errText(r, err)})
 		return
 	}
@@ -874,7 +907,7 @@ func (h *handler) startIsolated(w http.ResponseWriter, r *http.Request) {
 			// сохранения паролей (seedChromiumPrefs). Сбой подготовки окно не
 			// останавливает — открыть его важнее подсказки браузера.
 			_ = seedChromiumPrefs(dir)
-			err = h.isoBrowser.Open(dir, h.runner.BaseURL(b)+"/ui", mode)
+			err = h.isoBrowser.Open(dir, h.runner.BaseURL(b)+"/ui", mode, b.ID)
 		}
 	}
 	if err != nil {
