@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,16 @@ func TestHelperCompanionEnvChild(t *testing.T) {
 	if os.Getenv("OB_COMPANION_ENV_CHILD") != "1" {
 		t.Skip("вспомогательный процесс")
 	}
-	if err := os.WriteFile("env.txt", []byte(os.Getenv("CALLISTA_OPERATOR_API_URL")+"|"+os.Getenv("PATH")), 0o600); err != nil {
+	out, err := os.OpenFile("env.txt", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := out.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := io.WriteString(out, os.Getenv("CALLISTA_OPERATOR_API_URL")+"|"+os.Getenv("PATH")); err != nil {
 		t.Fatal(err)
 	}
 }
