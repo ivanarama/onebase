@@ -153,7 +153,10 @@ test('runtime open picker keeps current A options through A→B→A delivery wit
     await page.waitForFunction(() => window.__choiceBodies === 6);
     await expect(target(page)).toHaveValue(selected);
     expect(await page.locator('#_rp-list ._rp-item').allTextContents()).toEqual(before);
-    await expect(page.locator('#_rp-list')).not.toContainText(/legacy|other B|hidden|folder/);
+    const pickerList = page.locator('#_rp-list');
+    await expect(pickerList.locator(`[data-id="${ids.folder}"]`)).toHaveAttribute('data-rp-browse-only', '1');
+    await expect(target(page).locator(`option[value="${ids.folder}"]`)).toHaveCount(0);
+    await expect(pickerList).not.toContainText(/legacy|other B|hidden/);
   } finally { held.forEach((entry) => entry.release()); }
 });
 
