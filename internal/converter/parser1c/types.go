@@ -45,11 +45,12 @@ type FormSource struct {
 
 // RegisterMeta — регистр накопления из Metadata.xml
 type RegisterMeta struct {
-	Name       string
-	Synonym    string
-	Dimensions []Attribute
-	Resources  []Attribute
-	Attributes []Attribute
+	RegisterType string // Balance | Turnovers
+	Name         string
+	Synonym      string
+	Dimensions   []Attribute
+	Resources    []Attribute
+	Attributes   []Attribute
 }
 
 // TabularSection — табличная часть документа
@@ -94,12 +95,12 @@ type ConstantMeta struct {
 
 // InfoRegMeta — регистр сведений
 type InfoRegMeta struct {
-	Name       string
-	Synonym    string
-	Periodic   bool
-	Dimensions []Attribute
-	Resources  []Attribute
-	Attributes []Attribute
+	Name        string
+	Synonym     string
+	Periodicity string // InformationRegisterPeriodicity исходной выгрузки
+	Dimensions  []Attribute
+	Resources   []Attribute
+	Attributes  []Attribute
 }
 
 // AccountRegMeta — регистр бухгалтерии
