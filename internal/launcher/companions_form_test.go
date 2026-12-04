@@ -17,7 +17,12 @@ import (
 func TestBaseFormCompanionsHTTP(t *testing.T) {
 	savedBundle := launcherBundle
 	t.Cleanup(func() { launcherBundle = savedBundle })
-	store := &Store{path: filepath.Join(t.TempDir(), "ibases.yaml")}
+	root := t.TempDir()
+	callista := filepath.Join(root, "Callista", "callista-operator.exe")
+	changedPath := filepath.Join(root, "Телефония", "callista.exe")
+	initial := "callista | " + callista + " | --minimized"
+	invalid := "Callista Operator | " + callista
+	store := &Store{path: filepath.Join(root, "ibases.yaml")}
 	srv, err := NewServer(store, NewRunner())
 	if err != nil {
 		t.Fatal(err)
@@ -56,26 +61,26 @@ func TestBaseFormCompanionsHTTP(t *testing.T) {
 
 	send(http.MethodPost, "/bases", url.Values{
 		"name": {"КЦ — рабочая"}, "base_kind": {baseKindClient}, "server_url": {"https://10.2.5.62:8443"},
-		"companions": {`callista | C:\Callista\callista-operator.exe | --minimized`},
+		"companions": {initial},
 	})
 	bases, err := store.List()
 	if err != nil || len(bases) != 1 {
 		t.Fatalf("записи: %v %v", bases, err)
 	}
 	b := bases[0]
-	if len(b.Companions) != 1 || b.Companions[0].Key != "callista" || b.Companions[0].Path != `C:\Callista\callista-operator.exe` ||
+	if len(b.Companions) != 1 || b.Companions[0].Key != "callista" || b.Companions[0].Path != callista ||
 		strings.Join(b.Companions[0].Args, " ") != "--minimized" {
 		t.Fatalf("сопутствующие программы не сохранены: %+v", b.Companions)
 	}
-	if page := send(http.MethodGet, "/bases/"+b.ID+"/edit", nil); !strings.Contains(page, `callista | C:\Callista\callista-operator.exe | --minimized`) {
+	if page := send(http.MethodGet, "/bases/"+b.ID+"/edit", nil); !strings.Contains(page, initial) {
 		t.Fatal("форма изменения не показывает сохранённые программы")
 	}
 
 	page := send(http.MethodPost, "/bases/"+b.ID, url.Values{
 		"name": {"КЦ — рабочая"}, "base_kind": {baseKindClient}, "server_url": {"https://10.2.5.62:8443"},
-		"companions": {"Callista Operator | C:\\c.exe"},
+		"companions": {invalid},
 	})
-	if !strings.Contains(page, "Callista Operator | C:\\c.exe") || !strings.Contains(page, "латиница") {
+	if !strings.Contains(page, invalid) || !strings.Contains(page, "латиница") {
 		t.Fatal("ошибочная строка: форма не вернула текст и сообщение")
 	}
 	again, err := store.Get(b.ID)
@@ -87,9 +92,9 @@ func TestBaseFormCompanionsHTTP(t *testing.T) {
 	// станции — тогда работает манифест комплекта.
 	send(http.MethodPost, "/bases/"+b.ID, url.Values{
 		"name": {"КЦ — рабочая"}, "base_kind": {baseKindClient}, "server_url": {"https://10.2.5.62:8443"},
-		"companions": {`callista | D:\Телефония\callista.exe`},
+		"companions": {"callista | " + changedPath},
 	})
-	if again, err = store.Get(b.ID); err != nil || len(again.Companions) != 1 || again.Companions[0].Path != `D:\Телефония\callista.exe` {
+	if again, err = store.Get(b.ID); err != nil || len(again.Companions) != 1 || again.Companions[0].Path != changedPath {
 		t.Fatalf("изменение программ не сохранено: %+v %v", again, err)
 	}
 	send(http.MethodPost, "/bases/"+b.ID, url.Values{

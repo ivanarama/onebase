@@ -105,13 +105,18 @@ func TestCompanionLauncherStart(t *testing.T) {
 // Список из формы записи базы: «ключ | путь | аргументы | каталог»,
 // аргументы в кавычках, обратное преобразование для поля формы.
 func TestParseCompanions(t *testing.T) {
-	text := "# телефония\n callista | C:\\Callista\\callista-operator.exe | --mode \"оператор КЦ\" | C:\\Callista\n\nnotes|C:\\Notes\\n.exe\n"
+	root := t.TempDir()
+	callistaDir := filepath.Join(root, "Callista")
+	callista := filepath.Join(callistaDir, "callista-operator.exe")
+	notes := filepath.Join(root, "Notes", "n.exe")
+	text := "# телефония\n callista | " + callista + " | --mode \"оператор КЦ\" | " + callistaDir +
+		"\n\nnotes|" + notes + "\n"
 	list, err := ParseCompanions(text)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 2 || list[0].Key != "callista" || list[0].Path != `C:\Callista\callista-operator.exe` ||
-		strings.Join(list[0].Args, "|") != "--mode|оператор КЦ" || list[0].Dir != `C:\Callista` || list[1].Key != "notes" {
+	if len(list) != 2 || list[0].Key != "callista" || list[0].Path != callista ||
+		strings.Join(list[0].Args, "|") != "--mode|оператор КЦ" || list[0].Dir != callistaDir || list[1].Key != "notes" {
 		t.Fatalf("разбор: %+v", list)
 	}
 	again, err := ParseCompanions(FormatCompanions(list))
@@ -119,11 +124,11 @@ func TestParseCompanions(t *testing.T) {
 		t.Fatalf("круг через форму: %+v, %v", again, err)
 	}
 	for _, bad := range []string{
-		"callista",                                   // нет пути
-		"Callista Operator | C:\\c.exe",              // ключ с пробелом
-		"callista | callista-operator.exe",           // путь не полный
-		"callista | C:\\a.exe\ncallista | C:\\b.exe", // повтор ключа
-		"callista | C:\\a.exe | \"незакрыта",         // кавычка
+		"callista",                                         // нет пути
+		"Callista Operator | " + callista,                  // ключ с пробелом
+		"callista | callista-operator.exe",                 // путь не полный
+		"callista | " + callista + "\ncallista | " + notes, // повтор ключа
+		"callista | " + callista + " | \"незакрыта",        // кавычка
 	} {
 		if _, err := ParseCompanions(bad); err == nil {
 			t.Errorf("ожидалась ошибка для %q", bad)

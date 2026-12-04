@@ -82,13 +82,15 @@ func loadCompanionManifest(dir string) ([]Companion, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s: ключ «%s» — латиница в нижнем регистре, цифры, «_», «.», «-», до 32 символов", companionManifestName, name)
 		}
-		if err := validateCompanionExec(spec.Exec); err != nil {
+		// Manifests may use Windows separators even when read on Unix.
+		executable := strings.ReplaceAll(spec.Exec, `\`, "/")
+		if err := validateCompanionExec(executable); err != nil {
 			return nil, fmt.Errorf("%s: «%s»: %w", companionManifestName, name, err)
 		}
 		if err := validateCompanionEnv(spec.Env); err != nil {
 			return nil, fmt.Errorf("%s: «%s»: %w", companionManifestName, name, err)
 		}
-		path, err := resolveCompanionExec(dir, spec.Exec)
+		path, err := resolveCompanionExec(dir, executable)
 		if err != nil {
 			return nil, fmt.Errorf("%s: «%s»: %w", companionManifestName, name, err)
 		}
