@@ -1051,7 +1051,8 @@ func (db *DB) trimInfoReg(ctx context.Context, ir *metadata.InfoRegister, cutoff
 
 // ── Дата запрета проведения (план 151) ────────────────────────────────────────
 
-const postingLockKey = "rollup.posting_lock_date"
+// PostingLockSetting stores the posting cutoff that travels with a rolled-up database.
+const PostingLockSetting = "rollup.posting_lock_date"
 
 // GetPostingLockDate возвращает дату запрета проведения (документы с датой <=
 // этой даты нельзя проводить/перепроводить) и признак её наличия. Отсутствие
@@ -1060,7 +1061,7 @@ func (db *DB) GetPostingLockDate(ctx context.Context) (time.Time, bool) {
 	d := db.dialect
 	var v string
 	if err := db.QueryRow(ctx,
-		`SELECT value FROM _settings WHERE key = `+d.Placeholder(1), postingLockKey).Scan(&v); err != nil {
+		`SELECT value FROM _settings WHERE key = `+d.Placeholder(1), PostingLockSetting).Scan(&v); err != nil {
 		return time.Time{}, false
 	}
 	v = strings.TrimSpace(v)
@@ -1082,14 +1083,14 @@ func (db *DB) SavePostingLockDate(ctx context.Context, t time.Time) error {
 	}
 	d := db.dialect
 	if t.IsZero() {
-		_, err := db.Exec(ctx, `DELETE FROM _settings WHERE key = `+d.Placeholder(1), postingLockKey)
+		_, err := db.Exec(ctx, `DELETE FROM _settings WHERE key = `+d.Placeholder(1), PostingLockSetting)
 		return err
 	}
 	q := fmt.Sprintf(
 		`INSERT INTO _settings (key, value) VALUES (%s, %s)
 		 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
 		d.Placeholder(1), d.Placeholder(2))
-	_, err := db.Exec(ctx, q, postingLockKey, dayStart(t).Format("2006-01-02"))
+	_, err := db.Exec(ctx, q, PostingLockSetting, dayStart(t).Format("2006-01-02"))
 	return err
 }
 
