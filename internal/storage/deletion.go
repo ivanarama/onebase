@@ -72,6 +72,36 @@ func (db *DB) MarkForDeletion(ctx context.Context, entityName string, id uuid.UU
 		mark, idArg(d, id))
 }
 
+// MarkForDeletionWithAudit logs a state transition in the same transaction.
+func (db *DB) MarkForDeletionWithAudit(ctx context.Context, entity *metadata.Entity, id uuid.UUID, mark bool) error {
+	if settings := db.GetAuditSettings(ctx); !settings.Enabled || !settings.Update {
+		return db.MarkForDeletion(ctx, entity.Name, id, mark)
+	}
+	return db.WithTxScope(ctx, func(txCtx context.Context) error {
+		if err := db.LockMovementRecorder(txCtx, entity, id); err != nil {
+			return err
+		}
+		d := db.dialect
+		var previous bool
+		err := db.QueryRow(txCtx, "SELECT deletion_mark FROM "+metadata.TableName(entity.Name)+" WHERE id = "+d.Placeholder(1),
+			idArg(d, id)).Scan(&previous)
+		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, pgx.ErrNoRows) {
+			return db.MarkForDeletion(txCtx, entity.Name, id, mark)
+		}
+		if err != nil {
+			return err
+		}
+		if err := db.MarkForDeletion(txCtx, entity.Name, id, mark); err != nil {
+			return err
+		}
+		if previous != mark {
+			db.logUpdate(txCtx, string(entity.Kind), entity.Name, id,
+				[]FieldChange{{Field: "deletion_mark", Old: previous, New: mark}})
+		}
+		return nil
+	})
+}
+
 // RefInfo describes a referencing record.
 type RefInfo struct {
 	EntityName string

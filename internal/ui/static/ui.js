@@ -786,7 +786,11 @@ if (window.__obEmbedded) {
     }
     var href = a.getAttribute('href') || '';
     var title = obLinkTabTitle(a);
-    if (!window.obOpenInShell(href, title)) return;
+    var cardURL = listFormURL(href);
+    if (!window.obOpenInShell(cardURL, title)) {
+      if (cardURL === href) return;
+      window.location.href = cardURL;
+    }
     e.preventDefault();
   });
   // Фаза 3: сообщаем оболочке о несохранённых правках, чтобы она предупредила при
@@ -1846,8 +1850,23 @@ function listTitle() {
   return h ? h.textContent.replace(/\s+/g, ' ').trim() : 'Форма';
 }
 
+function listFormURL(href) {
+  if (!window.location.search || !document.getElementById('ob-list-config') || !href.startsWith('/ui/')) return href;
+  var target = new URL(href, window.location.origin);
+  var current, path;
+  try {
+    current = decodeURIComponent(window.location.pathname).replace(/\/$/, '').toLowerCase() + '/';
+    path = decodeURIComponent(target.pathname).toLowerCase();
+  } catch (e) {
+    return href;
+  }
+  if (!path.startsWith(current) || !path.slice(current.length) || path.slice(current.length).includes('/') || target.searchParams.has('_popup')) return href;
+  return obRowParamURL(href, '_list', window.location.pathname + window.location.search);
+}
+
 function listOpen(url, title) {
   if (!url) return;
+  url = listFormURL(url);
   try {
     if (window.obOpenInShell && window.obOpenInShell(url, title || listTitle())) return;
   } catch (e) {}
@@ -2774,6 +2793,15 @@ function showListMenu(items, x, y) {
     m.appendChild(mi);
   });
   document.body.appendChild(m);
+  if (m.offsetHeight > window.innerHeight) {
+    m.style.boxSizing = 'border-box';
+    m.style.maxHeight = window.innerHeight + 'px';
+    m.style.overflowY = 'auto';
+  }
+  var height = m.offsetHeight;
+  if (y + height > window.innerHeight) {
+    m.style.top = Math.max(0, y - height) + 'px';
+  }
   setTimeout(function () {
     document.addEventListener('click', function h() {
       m.remove();
