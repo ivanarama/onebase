@@ -115,7 +115,7 @@ func (s *Server) applyTPChoiceFilters(ctx context.Context, owner *metadata.Entit
 			if hf, ok := ownerHolderField(owner, target.Owner); ok {
 				ownerID, ownerAsked = formValueForPath(data["Values"], "Объект."+hf.Name), true
 			}
-			options, err := s.initialChoiceOptions(ctx, owner, form, target, el, sources, selected, ownerID, ownerAsked)
+			options, err := s.initialChoiceOptions(ctx, owner, form, target, el, sources, selected, ownerID, ownerAsked, kind)
 			if err != nil {
 				options = nil
 			}
