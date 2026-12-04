@@ -69,7 +69,8 @@ var (
 
 	// Русские формулировки: то, что человек пишет, думая, что закрывает заявку.
 	// GitHub их не понимает — ради них сверка и заведена.
-	russianRe = regexp.MustCompile(`(?i)(закрывает|закрывают|закрыто|закрыта|закрывае[тм]|исправляет|исправлено|решает|решено|чинит|фиксит)[\s:]*#(\d+)`)
+	// Граница слова отличает «не закрывает» от «вполне закрывает».
+	russianRe = regexp.MustCompile(`(?i)(?:^|[^\pL\pN_])(?:(не)[\s\pZ]+)?((?:закрывае[тм]|закрывают|закрыто|закрыта|исправляет|исправлено|решает|решено|чинит|фиксит)[\s:]*#(\d+))`)
 
 	// Любое упоминание номера. `#123` в ссылке вида /pull/123 не ловится —
 	// перед номером обязана стоять решётка.
@@ -332,13 +333,16 @@ func analyze(issues []issue, prs []pull) (declared, mentioned []finding) {
 		pr := prs[i]
 		// Закрытие ищем по тексту без кода: ключевое слово внутри примера —
 		// не заявление (#1540). Упоминания ниже считаем по сырому тексту.
-		prose := stripCode(pr.Title + "\n" + pr.Body)
+		// Закрывающая фраза и её возможное отрицание принадлежат одному полю PR.
+		prose := stripCode(pr.Title) + ".\n" + stripCode(pr.Body)
 
 		for _, m := range englishRe.FindAllStringSubmatch(prose, -1) {
 			add(&declared, seen, open, pr, m[0], m[3], true)
 		}
 		for _, m := range russianRe.FindAllStringSubmatch(prose, -1) {
-			add(&declared, seen, open, pr, m[0], m[2], false)
+			if m[1] == "" {
+				add(&declared, seen, open, pr, m[2], m[3], false)
+			}
 		}
 	}
 
