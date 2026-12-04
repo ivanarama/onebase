@@ -5,6 +5,7 @@ package launcher
 import (
 	"os"
 	"os/exec"
+	"strings"
 )
 
 // nativeIsolatedSupported: нативные WebView2-окна доступны в GUI-сборке под
@@ -23,12 +24,14 @@ func nativeIsolatedCommand(profileDir, url, baseID string) (*exec.Cmd, bool) {
 	if err != nil {
 		return nil, false
 	}
-	args := []string{"window", "--url", url, "--title", "onebase — Предприятие"}
+	// The Windows-login URL can include a single-use code. Keep it out of
+	// the child command line and pass the base ID separately.
+	args := []string{"window", "--url", "-", "--title", "onebase — Предприятие"}
 	if baseID != "" {
-		// По записи базы окно найдёт свои сопутствующие программы.
 		args = append(args, "--base", baseID)
 	}
-	cmd := exec.Command(exe, args...) //nolint:gosec // G204: свой же exe, аргументы — адрес и id записи из ibases.yaml
+	cmd := exec.Command(exe, args...) //nolint:gosec // G204: executable from os.Executable, arguments for this CLI
+	cmd.Stdin = strings.NewReader(url)
 	cmd.Env = environmentWithout(os.Environ(), "ONEBASE_WEBVIEW_PROFILE")
 	if profileDir != "" {
 		cmd.Env = append(cmd.Env, "ONEBASE_WEBVIEW_PROFILE="+profileDir)

@@ -69,7 +69,6 @@ func newFormCSVDownloadBuiltin(sink **formCSVDownload) interpreter.BuiltinFunc {
 		buf.WriteString("\uFEFF")
 		writer := csv.NewWriter(&buf)
 		writer.Comma = ';'
-		writer.UseCRLF = true
 		width := 0
 		for i, row := range table.Iterate() {
 			line, ok := row.(*interpreter.Array)
@@ -90,10 +89,16 @@ func newFormCSVDownloadBuiltin(sink **formCSVDownload) interpreter.BuiltinFunc {
 				// A bare line break is ignored by CSV readers. Quote the sole
 				// empty field so the row survives import.
 				buf.WriteString("\"\"\r\n")
-			} else if err := writer.Write(cells); err != nil {
-				return nil, err
+			} else {
+				if err := writer.Write(cells); err != nil {
+					return nil, err
+				}
+				writer.Flush()
+				// UseCRLF drops bare carriage returns inside fields. Convert only
+				// the record terminator written by encoding/csv to CRLF.
+				buf.Truncate(buf.Len() - 1)
+				buf.WriteString("\r\n")
 			}
-			writer.Flush()
 			if buf.Len() > maxFormCSVBytes {
 				return nil, fmt.Errorf("СкачатьCSV: файл больше 8 МиБ. Сократите период выгрузки")
 			}
