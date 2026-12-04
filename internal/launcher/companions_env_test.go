@@ -10,11 +10,12 @@ import (
 // Дочерний процесс для TestCompanionEnvReachesRealProcess: записывает
 // полученную переменную в файл и выходит. В обычном прогоне ничего не делает.
 func TestHelperCompanionEnvChild(t *testing.T) {
-	out := os.Getenv("OB_COMPANION_ENV_OUT")
-	if out == "" {
+	if os.Getenv("OB_COMPANION_ENV_CHILD") != "1" {
 		t.Skip("вспомогательный процесс")
 	}
-	_ = os.WriteFile(out, []byte(os.Getenv("CALLISTA_OPERATOR_API_URL")+"|"+os.Getenv("PATH")), 0o600)
+	if err := os.WriteFile("env.txt", []byte(os.Getenv("CALLISTA_OPERATOR_API_URL")+"|"+os.Getenv("PATH")), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // env манифеста комплекта доходит до НАСТОЯЩЕГО запущенного процесса (штатный
@@ -25,14 +26,16 @@ func TestCompanionEnvReachesRealProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := filepath.Join(t.TempDir(), "env.txt")
+	dir := t.TempDir()
+	out := filepath.Join(dir, "env.txt")
 	wait, err := systemCompanionRuntime.start(Companion{
 		Key:  "callista",
 		Path: self,
+		Dir:  dir,
 		Args: []string{"-test.run=^TestHelperCompanionEnvChild$"},
 		Env: map[string]string{
 			"CALLISTA_OPERATOR_API_URL": "https://cc.icecorp.ru:8445",
-			"OB_COMPANION_ENV_OUT":      out,
+			"OB_COMPANION_ENV_CHILD":    "1",
 		},
 	})
 	if err != nil {
