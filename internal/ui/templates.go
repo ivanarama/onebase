@@ -704,6 +704,15 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 			_, vars := metadata.FormTableHeaderColors(el)
 			return template.CSS(vars) //nolint:gosec // G203: цвета прошли csssafe.Color, иначе пустая строка
 		},
+		// markdownHTML — просмотр Markdown строкового поля (markdown: true).
+		// Санитизирует richtext.RenderMarkdown: сырой HTML и опасные ссылки
+		// в разметку не попадают.
+		"markdownHTML": func(v any) template.HTML {
+			if v == nil {
+				return ""
+			}
+			return template.HTML(richtext.RenderMarkdown(fmt.Sprintf("%v", v))) //nolint:gosec // санитизировано markdownPolicy
+		},
 		"elFill": func(el *metadata.FormElement) bool {
 			return metadata.FormElementFillsHeight(el)
 		},
