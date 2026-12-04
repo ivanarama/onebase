@@ -2515,7 +2515,7 @@ func (tr *translator) genAccountBalances(ar *metadata.AccountRegister, args [][]
 		resCols = append(resCols,
 			"COALESCE(SUM(CASE WHEN r.счётдт = a.code THEN r."+col+" ELSE 0 END),0) AS "+col+"_дт",
 			"COALESCE(SUM(CASE WHEN r.счёткт = a.code THEN r."+col+" ELSE 0 END),0) AS "+col+"_кт",
-			"COALESCE(SUM(CASE WHEN r.счётдт = a.code THEN r."+col+" ELSE -r."+col+" END),0) AS "+col+"остаток",
+			"COALESCE(SUM(CASE WHEN r.счётдт = r.счёткт THEN 0 WHEN r.счётдт = a.code THEN r."+col+" ELSE -r."+col+" END),0) AS "+col+"остаток",
 		)
 	}
 
