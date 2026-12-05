@@ -144,10 +144,25 @@ func postBinaryProcessor(t *testing.T, ts *httptest.Server, procName, fieldName,
 }
 
 func TestProcessorBinaryParam_ExcelImportCreatesCatalogRows(t *testing.T) {
+	t.Run("XLSX", func(t *testing.T) {
+		checkBinaryExcelImport(t, ".xlsx", xlsxWithStudents)
+	})
+	t.Run("XLS", func(t *testing.T) {
+		checkBinaryExcelImport(t, ".xls", func(t *testing.T) []byte {
+			data, err := os.ReadFile("../excel/testdata/students.xls")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return data
+		})
+	})
+}
+
+func checkBinaryExcelImport(t *testing.T, ext string, load func(*testing.T) []byte) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		s, ctx, ts, cat := binaryImportFixture(t, db)
 
-		code, page := postBinaryProcessor(t, ts, "ЗагрузкаУчеников", "Файл", "ученики.xlsx", xlsxWithStudents(t))
+		code, page := postBinaryProcessor(t, ts, "ЗагрузкаУчеников", "Файл", "ученики"+ext, load(t))
 		if code != http.StatusOK {
 			t.Fatalf("код %d: %s", code, page)
 		}
