@@ -239,6 +239,7 @@ jobs:
         if: ${{ needs.classify.result != 'success' || needs.classify.outputs.mode != 'docs' }}
         run: |
           python3 .github/scripts/release_runner_retry_test.py
+          python3 .github/scripts/wait_release_ci_test.py
           python3 .github/scripts/build_notes_test.py
 
       # Raw commit messages can close issues even when the phrase is only an
