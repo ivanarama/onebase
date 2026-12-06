@@ -8,6 +8,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -70,15 +71,18 @@ func (p Policy) RequiresTwoFactor(u *User) bool {
 	if p.Require2FAAdmins && u.IsAdmin {
 		return true
 	}
-	for _, want := range p.Require2FARoles {
-		want = strings.TrimSpace(want)
-		if want == "" {
-			continue
+	for _, role := range u.Roles {
+		if p.requiresTwoFactorRole(role.Name) {
+			return true
 		}
-		for _, role := range u.Roles {
-			if strings.EqualFold(role.Name, want) {
-				return true
-			}
+	}
+	return false
+}
+
+func (p Policy) requiresTwoFactorRole(name string) bool {
+	for _, want := range p.Require2FARoles {
+		if want = strings.TrimSpace(want); want != "" && strings.EqualFold(name, want) {
+			return true
 		}
 	}
 	return false
@@ -99,23 +103,29 @@ func passwordLoginBreakGlass() bool {
 // таблица дают пустую политику: аутентификация обязана работать и на базе,
 // созданной до плана 84.
 func (r *Repo) AuthPolicy(ctx context.Context) Policy {
-	if r == nil || r.db == nil {
-		return Policy{}
-	}
-	raw, ok, err := r.db.GetSetting(ctx, authPolicyKey)
-	if err != nil || !ok || strings.TrimSpace(raw) == "" {
-		if err != nil {
-			authLog().Warn("не удалось прочитать политики аутентификации", "err", err)
-		}
-		return Policy{}
-	}
-	var p Policy
-	if err := json.Unmarshal([]byte(raw), &p); err != nil {
-		authLog().Error("битый JSON политик аутентификации — политики не применяются",
-			"ключ", authPolicyKey, "err", err)
-		return Policy{}
+	p, err := r.readAuthPolicy(ctx)
+	if err != nil {
+		authLog().Error("не удалось прочитать политики аутентификации", "err", err)
 	}
 	return p
+}
+
+func (r *Repo) readAuthPolicy(ctx context.Context) (Policy, error) {
+	if r == nil || r.db == nil {
+		return Policy{}, fmt.Errorf("auth: хранилище политик недоступно")
+	}
+	raw, ok, err := r.db.GetSetting(ctx, authPolicyKey)
+	if err != nil || !ok {
+		return Policy{}, err
+	}
+	var p *Policy
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		return Policy{}, fmt.Errorf("auth: чтение %s: %w", authPolicyKey, err)
+	}
+	if p == nil {
+		return Policy{}, fmt.Errorf("auth: %s должен быть объектом", authPolicyKey)
+	}
+	return *p, nil
 }
 
 // SaveAuthPolicy сохраняет политики.
@@ -146,6 +156,52 @@ func (r *Repo) TwoFactorLockoutRisk(ctx context.Context, p Policy) (string, erro
 	return r.twoFactorLockoutRisk(ctx, p, "")
 }
 
+// checkAdminTwoFactorAccess runs under the user invariant lock, before an
+// administrator is disabled. Only the loss of the last usable administrator
+// matters here. An unrelated role may already lack an enrolled member.
+func (r *Repo) checkAdminTwoFactorAccess(ctx context.Context, disablingID string) error {
+	p, err := r.readAuthPolicy(ctx)
+	if err != nil {
+		return err
+	}
+	if p.SelfEnroll2FA || (!p.Require2FAAdmins && len(p.Require2FARoles) == 0) {
+		return nil
+	}
+	rows, err := r.db.Query(ctx, `SELECT u.id, u.totp_enabled, COALESCE(rl.name, '')
+		FROM _users u
+		LEFT JOIN _user_roles ur ON ur.user_id = u.id
+		LEFT JOIN _roles rl ON rl.id = ur.role_id
+		WHERE u.is_admin AND NOT u.disabled`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	// Any one assigned role can require enrollment. Keep the same role-name
+	// matching as login, including case-insensitive names in non-Latin scripts.
+	needsEnrollment := make(map[string]bool)
+	for rows.Next() {
+		var id, role string
+		var enrolled bool
+		if err := rows.Scan(&id, &enrolled, &role); err != nil {
+			return err
+		}
+		required := p.Require2FAAdmins || p.requiresTwoFactorRole(role)
+		needsEnrollment[id] = needsEnrollment[id] || (!enrolled && required)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for id, needs := range needsEnrollment {
+		if id != disablingID && !needs {
+			return nil
+		}
+	}
+	if !needsEnrollment[disablingID] {
+		return errors.New("сначала подготовьте другого администратора, который сможет войти при действующей политике двухфакторной аутентификации")
+	}
+	return nil
+}
+
 // TwoFactorLockoutRiskAfterDisable отвечает на вопрос «а если снять второй
 // фактор у этого пользователя — не запрём ли мы базу?».
 //
@@ -168,7 +224,7 @@ func (r *Repo) twoFactorLockoutRisk(ctx context.Context, p Policy, excludeUserID
 	// Администраторы — невосстановимый случай: если заперты они, выдать код
 	// привязки некому вообще. (Роли админ ещё мог бы разлочить, будь он в базе.)
 	if p.Require2FAAdmins {
-		total, err := r.countUsers(ctx, "WHERE is_admin")
+		total, err := r.countUsers(ctx, "WHERE NOT disabled AND is_admin")
 		if err != nil {
 			return "", err
 		}
@@ -206,12 +262,12 @@ func (r *Repo) twoFactorLockoutRisk(ctx context.Context, p Policy, excludeUserID
 // вычитается из подсчёта: так проверяется «что будет, если снять фактор у него».
 func (r *Repo) countBoundAdmins(ctx context.Context, excludeUserID string) (int, error) {
 	if excludeUserID == "" {
-		return r.countUsers(ctx, "WHERE is_admin AND totp_enabled")
+		return r.countUsers(ctx, "WHERE NOT disabled AND is_admin AND totp_enabled")
 	}
 	d := r.db.Dialect()
 	var n int
 	err := r.db.QueryRow(ctx,
-		`SELECT COUNT(*) FROM _users WHERE is_admin AND totp_enabled AND id <> `+d.Placeholder(1),
+		`SELECT COUNT(*) FROM _users WHERE NOT disabled AND is_admin AND totp_enabled AND id <> `+d.Placeholder(1),
 		excludeUserID).Scan(&n)
 	return n, err
 }
@@ -226,7 +282,7 @@ func (r *Repo) countBoundRoleMembers(ctx context.Context, roleName, excludeUserI
 	err := r.db.QueryRow(ctx, `SELECT COUNT(*) FROM _users u
 		JOIN _user_roles ur ON ur.user_id = u.id
 		JOIN _roles rl ON rl.id = ur.role_id
-		WHERE rl.name = `+d.Placeholder(1)+` AND u.totp_enabled AND u.id <> `+d.Placeholder(2),
+		WHERE NOT u.disabled AND rl.name = `+d.Placeholder(1)+` AND u.totp_enabled AND u.id <> `+d.Placeholder(2),
 		roleName, excludeUserID).Scan(&n)
 	return n, err
 }
@@ -244,7 +300,7 @@ func (r *Repo) countRoleMembers(ctx context.Context, roleName string, withTOTP b
 	q := `SELECT COUNT(*) FROM _users u
 		JOIN _user_roles ur ON ur.user_id = u.id
 		JOIN _roles rl ON rl.id = ur.role_id
-		WHERE rl.name = ` + d.Placeholder(1)
+		WHERE NOT u.disabled AND rl.name = ` + d.Placeholder(1)
 	if withTOTP {
 		q += ` AND u.totp_enabled`
 	}

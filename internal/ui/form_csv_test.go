@@ -21,7 +21,7 @@ func TestProcessorFormCSVDownload(t *testing.T) {
     Строки = Новый Массив;
     Строки.Добавить(СтрРазделить("Вопрос,Комментарий,Балл", ","));
     Строка = Новый Массив;
-    Строка.Добавить("Русский; вопрос");
+    Строка.Добавить("Русский; вопрос" + Символы.ВК + "A" + Символы.ПС + "B" + Символы.ВК + Символы.ПС + "C");
     Строка.Добавить("=1+1");
     Строка.Добавить(-3);
     Строки.Добавить(Строка);
@@ -44,8 +44,11 @@ func TestProcessorFormCSVDownload(t *testing.T) {
 	reader := csv.NewReader(strings.NewReader(strings.TrimPrefix(content, "\uFEFF")))
 	reader.Comma = ';'
 	rows, err := reader.ReadAll()
+	if !strings.HasSuffix(content, "\r\n") || !strings.Contains(content, "Балл\r\n") {
+		t.Fatalf("missing CRLF record boundaries: %q", content)
+	}
 	if err != nil || len(rows) != 2 || strings.Join(rows[0], "|") != "Вопрос|Комментарий|Балл" ||
-		strings.Join(rows[1], "|") != "Русский; вопрос|'=1+1|-3" {
+		strings.Join(rows[1], "|") != "Русский; вопрос\rA\nB\nC|'=1+1|-3" {
 		t.Fatalf("read CSV: %+v, %v", rows, err)
 	}
 }
