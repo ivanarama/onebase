@@ -34,11 +34,12 @@ const (
 )
 
 type Result struct {
-	Columns  []string       `json:"columns"`
-	Groups   []*Group       `json:"groups"`
-	Grand    map[string]any `json:"grand"`
-	RowCount int            `json:"row_count"`
-	Capped   bool           `json:"capped"`
+	Columns     []string       `json:"columns"`
+	Groups      []*Group       `json:"groups"`
+	GrandValues []any          `json:"grand_values,omitempty"` // In measure declaration order, including repeated fields.
+	Grand       map[string]any `json:"grand"`
+	RowCount    int            `json:"row_count"`
+	Capped      bool           `json:"capped"`
 	// Warnings — runtime-проблемы компоновки (ошибки исполнения вычисляемых
 	// показателей и условий оформления, циклы зависимостей). Дедуплицированы:
 	// одна и та же ошибка повторяется для каждой группы/итога. Пусто — всё ок.
@@ -68,13 +69,14 @@ func (w *warnCollector) add(msg string) {
 }
 
 type Group struct {
-	Field     string                      `json:"field"`
-	Key       any                         `json:"key"`
-	Subtotals map[string]any              `json:"subtotals"`
-	Count     int                         `json:"count"`
-	Children  []*Group                    `json:"children,omitempty"`
-	Details   []DetailRow                 `json:"details,omitempty"`
-	Styles    map[string]report.CellStyle `json:"styles,omitempty"` // условное оформление по подытогам; ключ "" = вся строка
+	Field         string                      `json:"field"`
+	Key           any                         `json:"key"`
+	MeasureValues []any                       `json:"measure_values,omitempty"`
+	Subtotals     map[string]any              `json:"subtotals"`
+	Count         int                         `json:"count"`
+	Children      []*Group                    `json:"children,omitempty"`
+	Details       []DetailRow                 `json:"details,omitempty"`
+	Styles        map[string]report.CellStyle `json:"styles,omitempty"` // условное оформление по подытогам; ключ "" = вся строка
 }
 
 type DetailRow struct {
@@ -96,7 +98,7 @@ func ComposeN(rows []Row, spec report.Composition, ev Evaluator, maxRows int) (*
 	}
 	wc := &warnCollector{}
 	res.Groups = buildGroups(rows, spec, 0, ev, wc)
-	res.Grand = aggregate(rows, spec.Measures, ev, wc)
+	res.Grand, res.GrandValues = aggregate(rows, spec.Measures, ev, wc)
 	res.Warnings = wc.msgs
 	return res, nil
 }
@@ -177,11 +179,11 @@ func buildGroups(rows []Row, spec report.Composition, level int, ev Evaluator, w
 	groups := make([]*Group, 0, len(order))
 	for _, k := range order {
 		gr := &Group{
-			Field:     field,
-			Key:       k,
-			Count:     len(buckets[k]),
-			Subtotals: aggregate(buckets[k], spec.Measures, ev, wc),
+			Field: field,
+			Key:   k,
+			Count: len(buckets[k]),
 		}
+		gr.Subtotals, gr.MeasureValues = aggregate(buckets[k], spec.Measures, ev, wc)
 		// Условное оформление группы/подытога вычисляется по её подытогам плюс
 		// собственному полю группировки (field→Key) — чтобы правило вида
 		// «Регион = "Юг"» подсвечивало и итоговую строку группы, а не только
@@ -408,19 +410,21 @@ func GroupByField(rows []Row, spec report.Composition, field string, ev Evaluato
 	subtotals = make(map[any]map[string]any, len(buckets))
 	for k, rs := range buckets {
 		// Предупреждения уже собраны основным проходом Compose — здесь nil-приёмник.
-		subtotals[k] = aggregate(rs, spec.Measures, ev, nil)
+		subtotals[k], _ = aggregate(rs, spec.Measures, ev, nil)
 	}
 	return keys, subtotals
 }
 
-func aggregate(rows []Row, measures []report.Measure, ev Evaluator, wc *warnCollector) map[string]any {
+func aggregate(rows []Row, measures []report.Measure, ev Evaluator, wc *warnCollector) (map[string]any, []any) {
 	out := map[string]any{}
+	values := make([]any, len(measures))
 	// Первый проход: обычные показатели (не вычисляемые).
-	for _, m := range measures {
+	for i, m := range measures {
 		if m.Expr != "" {
 			continue // вычисляемые — во второй проход
 		}
-		out[m.Field] = aggMeasure(rows, m)
+		values[i] = aggMeasure(rows, m)
+		out[m.Field] = values[i]
 	}
 	// Второй проход: вычисляемые показатели. Порядок определяется зависимостями
 	// (Expr, ссылающийся на другой Expr, вычисляется после него) — порядок
@@ -453,8 +457,9 @@ func aggregate(rows []Row, measures []report.Measure, ev Evaluator, wc *warnColl
 			// ноль) → пустая ячейка, как в 1С (без предупреждения).
 			out[m.Field] = nil
 		}
+		values[idx] = out[m.Field]
 	}
-	return out
+	return out, values
 }
 
 // orderExprMeasures возвращает индексы вычисляемых (Expr) показателей в порядке,
