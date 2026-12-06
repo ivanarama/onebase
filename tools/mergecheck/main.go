@@ -1,5 +1,4 @@
-// mergecheck verifies a manually resolved append-only Markdown conflict.
-// It does not resolve conflicts or write repository files.
+// mergecheck verifies Markdown conflict resolutions and can write a proven union.
 package main
 
 import (
@@ -27,20 +26,21 @@ func main() {
 }
 
 func run() error {
-	kind := flag.String("kind", "entries", "entries or plans (only the first numeric table cell may change)")
-	resolve := flag.Bool("resolve", false, "write a verified canonical union for append-only entries")
+	kind := flag.String("kind", "entries", "entries, plans, main-additions, or changelog-placeholder")
+	resolve := flag.Bool("resolve", false, "write the verified canonical result to an unresolved file")
 	base := flag.String("base", "", "merge-base file")
 	ours := flag.String("ours", "", "original PR file")
 	theirs := flag.String("theirs", "", "original main file")
 	result := flag.String("result", "", "resolved file")
 	flag.Parse()
-	if (*kind != "entries" && *kind != "plans") || flag.NArg() != 0 {
-		return errors.New("expected -kind entries|plans and four file paths")
+	if (*kind != "entries" && *kind != "plans" && *kind != "main-additions" && *kind != "changelog-placeholder") || flag.NArg() != 0 {
+		return errors.New("expected -kind entries|plans|main-additions|changelog-placeholder and four file paths")
 	}
-	if *resolve && *kind != "entries" {
+	if *resolve && *kind == "plans" {
 		return errors.New("-resolve is supported only for append-only entries")
 	}
 	var resolved string
+	var inputs [4]string
 	for i, path := range []string{*base, *ours, *theirs, *result} {
 		if path == "" {
 			return errors.New("-base, -ours, -theirs and -result are required")
@@ -59,9 +59,23 @@ func run() error {
 				}
 			}
 		}
+		inputs[i] = string(data)
 		if i == 3 {
 			resolved = string(data)
 		}
+	}
+	switch *kind {
+	case "main-additions":
+		if err := verifyMainAdditions(inputs[1], inputs[2]); err != nil {
+			return err
+		}
+		return checkExactResult(*result, resolved, inputs[1], *resolve, "main-additions result must equal the complete source file")
+	case "changelog-placeholder":
+		expected, err := changelogPlaceholder(inputs[0], inputs[1], inputs[2])
+		if err != nil {
+			return err
+		}
+		return checkExactResult(*result, resolved, expected, *resolve, "changelog-placeholder result does not match the complete union")
 	}
 	// diff3 keeps the common suffix inside BOTH additions. --union can lose
 	// that suffix from one record; --zdiff3 can move it outside the conflict.
@@ -93,6 +107,19 @@ func run() error {
 		return replaceFile(*result, []byte(candidate))
 	}
 	return verify(string(merged), resolved, *kind)
+}
+
+func checkExactResult(path, current, expected string, resolve bool, mismatch string) error {
+	if resolve {
+		if !hasConflictMarkers(current) {
+			return errors.New("-resolve requires an unresolved conflict file")
+		}
+		return replaceFile(path, []byte(expected))
+	}
+	if current != expected {
+		return errors.New(mismatch)
+	}
+	return nil
 }
 
 func hasConflictMarkers(content string) bool {

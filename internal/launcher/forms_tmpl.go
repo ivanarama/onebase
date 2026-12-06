@@ -1378,6 +1378,11 @@ function addChoiceFilterEditor(panel, info) {
   note.textContent = {{jsString (t $.Lang "Условия идут по порядку и соединяются через И. Для подбора обязателен уникальный id выше.")}};
   panel.appendChild(note);
   var conditions = (info.choiceFilter || []).map(function (condition) {
+    // Условие запросом здесь не правится — только показывается и
+    // сохраняется как есть (текст и параметры — в YAML формы).
+    if (typeof condition.query === 'string' && condition.query !== '') {
+      return { mode: 'query', query: condition.query, params: condition.params || {} };
+    }
     var hasValue = Object.prototype.hasOwnProperty.call(condition, 'value') && typeof condition.value === 'boolean';
     var hasRef = typeof condition.ref === 'string' && condition.ref !== '';
     return {
@@ -1392,6 +1397,7 @@ function addChoiceFilterEditor(panel, info) {
   var nodeAtEdit = _selected;
   function payload() {
     return conditions.map(function (condition) {
+      if (condition.mode === 'query') return { query: condition.query, params: condition.params };
       var out = { field: condition.field, op: condition.op };
       if (condition.mode === 'value') out.value = !!condition.value;
       else if (condition.mode === 'ref') out.ref = condition.ref;
@@ -1408,6 +1414,13 @@ function addChoiceFilterEditor(panel, info) {
     wrap.innerHTML = '';
     conditions.forEach(function (condition, index) {
       var card = document.createElement('div'); card.className = 'prop-choice-card';
+      if (condition.mode === 'query') {
+        var queryRow = document.createElement('div'); queryRow.className = 'prop-hint';
+        queryRow.textContent = {{jsString (t $.Lang "Условие запросом — правится в YAML формы:")}} + ' ' + condition.query;
+        card.appendChild(queryRow);
+        wrap.appendChild(card);
+        return;
+      }
 
       var fieldRow = document.createElement('div'); fieldRow.className = 'prop-row';
       var fieldLabel = document.createElement('label'); fieldLabel.textContent = 'field';
@@ -1777,7 +1790,7 @@ legend{font-weight:600;color:#475569;padding:0 6px;font-size:12px}
 .tabs-hd{display:flex;border-bottom:2px solid #e2e8f0;margin-bottom:10px;gap:2px;flex-wrap:wrap}
 .tab{padding:6px 12px;font-size:12px;color:#64748b;border-bottom:2px solid transparent;margin-bottom:-2px;cursor:pointer;user-select:none;background:none;border-left:none;border-right:none;border-top:none;font-family:inherit}
 .tab:hover{color:#1a4a80;background:#f5f8ff}
-.tab.active{color:#1a4a80;border-bottom-color:#1a4a80;font-weight:600;background:#fff}
+.tab.active{color:var(--ob-tab-color,#1a4a80);border-bottom-color:var(--ob-tab-color,#1a4a80);font-weight:600;background:#fff}
 .tab-page{display:none}
 .tab-page.active{display:block}
 .fg{margin-bottom:10px}
@@ -1886,8 +1899,8 @@ func renderPreviewElement(buf *bytes.Buffer, el *metadata.FormElement, tabsCount
 			if p.TitleMap != nil && p.TitleMap["ru"] != "" {
 				ptitle = p.TitleMap["ru"]
 			}
-			fmt.Fprintf(buf, `<button type="button" class="%s" data-tabset="%d" data-idx="%d">%s</button>`,
-				cls, setID, pageIdx, html.EscapeString(ptitle))
+			fmt.Fprintf(buf, `<button type="button" class="%s" data-tabset="%d" data-idx="%d"%s>%s</button>`,
+				cls, setID, pageIdx, styleAttr(metadata.FormTabTitleCSS(el, p)), html.EscapeString(ptitle))
 			pageIdx++
 		}
 		buf.WriteString(`</div>`)
@@ -1927,8 +1940,8 @@ func renderPreviewElement(buf *bytes.Buffer, el *metadata.FormElement, tabsCount
 		if field == "" {
 			field = el.Name
 		}
-		fmt.Fprintf(buf, `<div class="fg%s"%s><label>%s%s</label><input type="text" placeholder="%s"`,
-			layoutFillClass(el), layoutStyleAttr(el), html.EscapeString(title), req, html.EscapeString(field))
+		fmt.Fprintf(buf, `<div class="fg%s"%s><label%s>%s%s</label><input type="text" placeholder="%s"`,
+			layoutFillClass(el), layoutStyleAttr(el), styleAttr(metadata.FormFieldLabelCSS(el)), html.EscapeString(title), req, html.EscapeString(field))
 		if el.ReadOnly {
 			buf.WriteString(` readonly`)
 		}

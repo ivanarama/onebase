@@ -235,6 +235,9 @@ func (s *Server) referenceOptionsWithParams(ctx context.Context, refEntity *meta
 	for _, row := range rows {
 		row["_label"] = firstStringField(row, refEntity)
 	}
+	// choice_row_style: оформление строк выбора (по реквизитам строки и
+	// текущему пользователю) — до сжатия строк до id/_label.
+	s.applyChoiceRowStyles(ctx, refEntity, rows)
 	return rows, nil
 }
 
@@ -291,6 +294,7 @@ func (s *Server) loadRefOptions(ctx context.Context, entity *metadata.Entity) (m
 }
 
 func (s *Server) loadRefOptionsWithMode(ctx context.Context, entity *metadata.Entity, mode refOptionsMode) (map[string][]map[string]any, error) {
+	defer serverTimingSpan(ctx, "refOptions")()
 	opts := make(map[string][]map[string]any)
 	for _, f := range entity.Fields {
 		if f.RefEntity == "" {
@@ -315,6 +319,7 @@ func (s *Server) loadRefOptionsWithMode(ctx context.Context, entity *metadata.En
 }
 
 func (s *Server) loadInitialRefOptions(ctx context.Context, entity *metadata.Entity, values map[string]string) (map[string][]map[string]any, error) {
+	defer serverTimingSpan(ctx, "refOptions")()
 	opts := make(map[string][]map[string]any)
 	dropdown := refDropdownFields(entity)
 	for _, f := range entity.Fields {
@@ -425,6 +430,7 @@ func (s *Server) loadInitialRefFilterOptions(ctx context.Context, entity *metada
 }
 
 func (s *Server) loadInitialTPRefOptions(ctx context.Context, entity *metadata.Entity, tpRows map[string][]map[string]any, formValues ...any) (map[string]map[string][]map[string]any, error) {
+	defer serverTimingSpan(ctx, "tpRefOptions")()
 	var values any
 	if len(formValues) > 0 {
 		values = formValues[0]
@@ -470,7 +476,14 @@ func (s *Server) loadInitialTPRefOptions(ctx context.Context, entity *metadata.E
 func compactRefOptionRows(rows []map[string]any) []map[string]any {
 	out := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, map[string]any{"id": row["id"], "_label": row["_label"]})
+		opt := map[string]any{"id": row["id"], "_label": row["_label"]}
+		// Оформление строки выбора (choice_row_style) едет вместе с вариантом.
+		for _, k := range []string{refOptionStyleKey, refOptionStyleBgKey} {
+			if v, ok := row[k].(refOptionCSS); ok {
+				opt[k] = v
+			}
+		}
+		out = append(out, opt)
 	}
 	return out
 }
@@ -500,35 +513,54 @@ func refValueString(v any) string {
 }
 
 func (s *Server) appendSelectedRefOptions(ctx context.Context, rows []map[string]any, refEntity *metadata.Entity, selected []string) []map[string]any {
-	seen := make(map[string]bool, len(rows)+len(selected))
+	seen := make(map[uuid.UUID]bool, len(rows)+len(selected))
 	for _, row := range rows {
-		if id := refValueString(row["id"]); id != "" {
+		if id, err := uuid.Parse(refValueString(row["id"])); err == nil {
 			seen[id] = true
 		}
 	}
+	ids := make([]uuid.UUID, 0, len(selected))
 	for _, idStr := range selected {
-		idStr = strings.TrimSpace(idStr)
-		if idStr == "" || seen[idStr] {
+		id, err := uuid.Parse(strings.TrimSpace(idStr))
+		if err != nil || seen[id] {
 			continue
 		}
-		id, err := uuid.Parse(idStr)
+		// Deduplicate before reading, including missing and inaccessible IDs.
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return rows
+	}
+	decision, err := s.rowDecision(ctx, refEntity, "read")
+	if err != nil || !decision.Allowed {
+		return rows
+	}
+	var predicate *storage.Predicate
+	if !decision.Unrestricted {
+		predicate = decision.Predicate
+	}
+	for start := 0; start < len(ids); start += refLabelBatchSize {
+		end := min(start+refLabelBatchSize, len(ids))
+		batch := ids[start:end]
+		selectedRows, err := s.store.GetByIDsFiltered(ctx, refEntity, batch, predicate)
 		if err != nil {
 			continue
 		}
-		row, err := s.store.GetByID(ctx, refEntity.Name, id, refEntity)
-		if err != nil || row == nil {
-			continue
+		// SQL result order is unspecified; keep the first selected occurrence.
+		appended := make([]map[string]any, 0, len(batch))
+		for _, id := range batch {
+			row := selectedRows[id.String()]
+			if row == nil {
+				continue
+			}
+			// Mask before computing the label; TP HTTP options project only id/_label.
+			s.maskRecord(ctx, refEntity, row)
+			row["_label"] = firstStringField(row, refEntity)
+			appended = append(appended, row)
 		}
-		if !s.rowAllowsSelected(ctx, refEntity, row) {
-			continue
-		}
-		// План 88: замаскировать догруженную (вне первой страницы) выбранную
-		// запись до вычисления подписи и сериализации — иначе ПДн из ссылки
-		// утекли бы в JSON опций (HTML/DevTools) в обход маски списка.
-		s.maskRecord(ctx, refEntity, row)
-		row["_label"] = firstStringField(row, refEntity)
-		rows = append(rows, row)
-		seen[idStr] = true
+		s.applyChoiceRowStyles(ctx, refEntity, appended)
+		rows = append(rows, appended...)
 	}
 	return rows
 }
@@ -653,6 +685,25 @@ func (s *Server) renderForbidden(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "page-forbidden", map[string]any{})
 }
 
+// renderReadHookDenied — отказ серверного обработчика ПриЧтенииНаСервере. Текст
+// ВызватьИсключение — это сообщение конфигурации пользователю («Запрещён
+// просмотр карточки для должности…»), как Предупреждение в 1С, и страница
+// отказа показывает его вместо общего «нет прав». Технический сбой хука
+// (объект не загрузился, ошибка не из DSL) остаётся общей страницей: его
+// текст пользователю ни о чём не говорит и может раскрыть устройство базы.
+func (s *Server) renderReadHookDenied(w http.ResponseWriter, r *http.Request, denied error) {
+	message, explicit := interpreter.ExplicitExceptionMessage(denied)
+	if !explicit || strings.TrimSpace(message) == "" {
+		s.renderForbidden(w, r)
+		return
+	}
+	// Localize only the explicit message. Diagnostic wrapper text and causes
+	// remain in the original error and cannot reach the response.
+	userErr := interpreter.DSLError{Msg: message}
+	w.WriteHeader(http.StatusForbidden)
+	s.render(w, r, "page-forbidden", map[string]any{"Reason": s.errText(r, &userErr)})
+}
+
 // can reports whether the current request may perform op on (kind, entity).
 // A nil user means auth is not configured or no users exist → open access
 // (mirrors the IsAdmin defaulting used elsewhere). Admins pass via User.Has,
@@ -682,6 +733,7 @@ func (s *Server) requirePerm(w http.ResponseWriter, r *http.Request, kind, entit
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, data map[string]any) {
+	defer serverTimingSpan(r.Context(), "render")()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if data == nil {
 		data = make(map[string]any)
@@ -715,6 +767,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 		// панели разделов на всех страницах.
 		data["HideHome"] = s.hideGlobalHome()
 	}
+	if _, ok := data["MessagesMode"]; !ok {
+		if hp := s.messagesModeData(); hp != nil {
+			data["MessagesMode"] = hp
+		}
+	}
 	if _, ok := data["CollapsibleNav"]; !ok {
 		data["CollapsibleNav"] = s.store.GetNavCollapsible(r.Context())
 	}
@@ -742,6 +799,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 		login := currentUserLogin(r)
 		data["FormOpenMode"] = s.store.EffectiveFormOpenMode(r.Context(), login)
 		data["FormOpenModePersonal"] = s.store.GetUserFormOpenMode(r.Context(), login)
+		data["FormOpenModeLocked"] = s.store.GetFormOpenModeLocked(r.Context())
 	}
 	// Default per-entity permission flags so partial render paths (e.g. validation
 	// errors) still show the right action buttons.
@@ -1209,7 +1267,7 @@ func (s *Server) enrichTPRowsWithRefs(ctx context.Context, tp metadata.TablePart
 // string-измерению (ГДЕ Склад = Строка(this.Склад)) не совпадает с движениями,
 // записанными по имени из обработок/сидов. После обогащения шапка ведёт себя
 // как при создании из обработки. Ref-параметры и reference-измерения остаются
-// корректными: unwrapArrayParams приводит *Ref к UUID. См. П.37.
+// корректными: unwrapParams приводит *Ref к UUID. См. П.37.
 func (s *Server) enrichHeaderRefs(ctx context.Context, entity *metadata.Entity, obj *runtime.Object) {
 	low := strings.ToLower
 	for _, f := range entity.Fields {

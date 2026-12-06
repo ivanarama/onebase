@@ -341,7 +341,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 	if comp != nil {
 		detailLinkCol = comp.DetailLink
 	}
-	s.resolveUUIDsInReport(opCtx, rows, detailLinkCol)
+	s.resolveReportReferences(opCtx, rows, compiled.RefColumns, detailLinkCol)
 
 	// Пользовательские отборы применяются к строкам до компоновки (план 70).
 	if comp != nil && settings != nil && len(settings.Filters) > 0 {
@@ -485,55 +485,24 @@ func (s *Server) runChartProc(ctx context.Context, rep *reportpkg.Report, rows [
 	return chart.ToEChartsOption()
 }
 
-// resolveUUIDsInReport replaces UUID-looking strings in report rows with entity
-// display names. skipCol (если непустой) исключается из подстановки — нужен для
-// колонки detail_link, где UUID должен остаться для ссылки на документ (issue #87).
-func (s *Server) resolveUUIDsInReport(ctx context.Context, rows []map[string]any, skipCol string) {
-	uuidToLabel := make(map[string]string)
-	for _, row := range rows {
-		for _, v := range row {
-			if str, ok := v.(string); ok {
-				if _, err := uuid.Parse(str); err == nil {
-					uuidToLabel[str] = ""
-				}
-			}
-		}
-	}
-	if len(uuidToLabel) == 0 {
+// resolveReportReferences formats only projections proven to contain a reference.
+func (s *Server) resolveReportReferences(ctx context.Context, rows []map[string]any, refs map[string]string, detailLink string) {
+	if len(rows) == 0 || len(refs) == 0 {
 		return
 	}
-	for _, entity := range s.reg.Entities() {
-		for idStr, label := range uuidToLabel {
-			if label != "" {
-				continue
-			}
-			id, _ := uuid.Parse(idStr)
-			if refRow, err := s.store.GetByID(ctx, entity.Name, id, entity); err == nil {
-				uuidToLabel[idStr] = s.maskedRecordLabel(ctx, entity, refRow)
-			}
+	byEntity := make(map[string][]refCol)
+	// Query results keep the driver's spelling of aliases.
+	for col := range rows[0] {
+		entity := refs[strings.ToLower(col)]
+		if entity == "" || strings.EqualFold(col, detailLink) || s.reg.GetEntity(entity) == nil {
+			continue
 		}
+		byEntity[entity] = append(byEntity[entity], refCol{Key: col, RefEntity: entity})
 	}
-	applyResolvedLabels(rows, uuidToLabel, skipCol)
-}
-
-// applyResolvedLabels подставляет наименования вместо UUID в строках отчёта,
-// пропуская колонку skipCol. Колонка detail_link хранит UUID регистратора для
-// ссылки на документ — его нельзя превращать в имя, иначе drill-down строит
-// /ui/.../<имя> вместо /<uuid> и ломается (issue #87). Имя колонки сравнивается
-// регистронезависимо: колонки запроса приходят в нижнем регистре, а detail_link
-// в composition — в исходном.
-func applyResolvedLabels(rows []map[string]any, uuidToLabel map[string]string, skipCol string) {
-	for _, row := range rows {
-		for col, v := range row {
-			if skipCol != "" && strings.EqualFold(col, skipCol) {
-				continue
-			}
-			if str, ok := v.(string); ok {
-				if label, found := uuidToLabel[str]; found && label != "" {
-					row[col] = label
-				}
-			}
-		}
+	// A UUID is unique within its entity; separate lookups also avoid matching
+	// a row from another catalog that happens to have the same UUID.
+	for _, cols := range byEntity {
+		s.resolveRefColumns(ctx, rows, cols, "")
 	}
 }
 
@@ -716,7 +685,7 @@ func (s *Server) reportExportRowsWithContext(ctx context.Context, r *http.Reques
 	if comp != nil {
 		detailLinkCol = comp.DetailLink
 	}
-	s.resolveUUIDsInReport(ctx, data, detailLinkCol)
+	s.resolveReportReferences(ctx, data, compiled.RefColumns, detailLinkCol)
 
 	// Пользовательские отборы (план 70) — до компоновки, как в runReport.
 	if comp != nil && settings != nil && len(settings.Filters) > 0 {
