@@ -62,7 +62,7 @@ func (s *Server) applyListFormFilter(r *http.Request, entity *metadata.Entity, p
 	}
 	user := auth.UserFromContext(r.Context())
 	off := listFormFilterOff(r)
-	var extra []storage.Predicate
+	var fields, queries []storage.Predicate
 	for i, cond := range form.ListFilter {
 		// Снятый пользователем отбор по умолчанию не применяется; снять можно
 		// только removable-условие — адресом остальные не отключить.
@@ -70,10 +70,15 @@ func (s *Server) applyListFormFilter(r *http.Request, entity *metadata.Entity, p
 			continue
 		}
 		var (
-			pred storage.Predicate
-			ok   bool
+			pred    storage.Predicate
+			ok      bool
+			isQuery bool
 		)
-		if strings.TrimSpace(cond.Query) != "" {
+		if cond.ValueQuery != "" {
+			isQuery = true
+			pred, ok = s.listFilterValueQueryPredicate(r.Context(), entity, cond, user)
+		} else if strings.TrimSpace(cond.Query) != "" {
+			isQuery = true
 			pred, ok = s.listFilterQueryPredicate(r.Context(), entity, cond, user)
 		} else {
 			pred, ok = s.listFilterPredicate(entity, cond, user)
@@ -81,15 +86,32 @@ func (s *Server) applyListFormFilter(r *http.Request, entity *metadata.Entity, p
 		if !ok {
 			continue
 		}
-		extra = append(extra, pred)
+		if isQuery {
+			queries = append(queries, pred)
+		} else {
+			fields = append(fields, pred)
+		}
 	}
-	if len(extra) == 0 {
+	if len(fields) == 0 && len(queries) == 0 {
 		return params
 	}
-	if params.RowFilter != nil {
-		extra = append(extra, *params.RowFilter)
+	parts := queries
+	if len(fields) != 0 {
+		cond := storage.Predicate{All: fields}
+		// Простой отбор по полю сохраняет папки для навигации. Условия query
+		// и value_query ограничивают и папки, и записи; строковый доступ — через И.
+		if entity.Hierarchical {
+			cond = storage.Predicate{Any: []storage.Predicate{
+				{Field: "is_folder", Op: "eq", Value: true},
+				cond,
+			}}
+		}
+		parts = append(parts, cond)
 	}
-	combined := storage.Predicate{All: extra}
+	if params.RowFilter != nil {
+		parts = append(parts, *params.RowFilter)
+	}
+	combined := storage.Predicate{All: parts}
 	params.RowFilter = &combined
 	return params
 }
@@ -167,6 +189,9 @@ func listFormFilterApplies(cond metadata.FormListCondition, user *auth.User) boo
 	if len(cond.Roles) > 0 && !userHasAnyRole(user, cond.Roles) {
 		return false
 	}
+	if cond.ValueQuery != "" {
+		return user != nil && !user.IsAdmin
+	}
 	if cond.Value == metadata.ListFilterCurrentUser || strings.TrimSpace(cond.Query) != "" {
 		return user != nil && user.ID != "" && !user.IsAdmin
 	}
@@ -194,6 +219,30 @@ func (s *Server) listFilterQueryPredicate(ctx context.Context, entity *metadata.
 	return storage.Predicate{Field: "id", Op: "in", Value: values}, true
 }
 
+func (s *Server) listFilterValueQueryPredicate(ctx context.Context, entity *metadata.Entity, cond metadata.FormListCondition, user *auth.User) (storage.Predicate, bool) {
+	if !listFormFilterApplies(cond, user) {
+		return storage.Predicate{}, false
+	}
+	closed := storage.Predicate{Field: "id", Op: "in", Value: []any{}}
+	field, err := cond.ValueQueryField(entity)
+	if user.ID == "" || err != nil {
+		return closed, true
+	}
+	rows, cols, err := s.listFilterQueryRows(ctx, cond.ValueQuery, user, nil, 1)
+	if err != nil {
+		slog.Warn("list form filter value query failed", "error", err)
+		return closed, true
+	}
+	if len(rows) != 1 || len(cols) != 1 {
+		return closed, true
+	}
+	id, ok := listFilterRowID(rows[0][cols[0]])
+	if !ok {
+		return closed, true
+	}
+	return storage.Predicate{Field: field, Op: "eq", Value: id}, true
+}
+
 // listFilterQueryIDs исполняет запрос условия с правами смотрящего (RLS его
 // источников действует, как у виджета) и возвращает идентификаторы из первой
 // колонки. Лимит исходных строк проверяется до удаления повторов и пропуска
@@ -201,9 +250,31 @@ func (s *Server) listFilterQueryPredicate(ctx context.Context, entity *metadata.
 // сверх служебных (choice_filter: значения из формы); служебные
 // &ТекущийПользователь и &ТекущийЛогин ими не перекрываются.
 func (s *Server) listFilterQueryIDs(ctx context.Context, text string, user *auth.User, extra map[string]any) ([]string, error) {
-	rowFilters, err := access.QueryRowFiltersWithContext(ctx, user, s.reg.Entities(), s.reg.Registers(), s.reg.InfoRegisters(), s.reg.AccountRegisters(), access.RuntimeContext(s.reg, s.store))
+	rows, cols, err := s.listFilterQueryRows(ctx, text, user, extra, listFormFilterMaxRows)
 	if err != nil {
 		return nil, err
+	}
+	if len(cols) == 0 {
+		return nil, errors.New("запрос отбора не вернул колонок")
+	}
+	seen := make(map[string]bool, len(rows))
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		id, ok := listFilterRowID(row[cols[0]])
+		if !ok || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+// Both filter modes use the same source permissions, mask and row policies.
+func (s *Server) listFilterQueryRows(ctx context.Context, text string, user *auth.User, extra map[string]any, limit int) ([]map[string]any, []string, error) {
+	rowFilters, err := access.QueryRowFiltersWithContext(ctx, user, s.reg.Entities(), s.reg.Registers(), s.reg.InfoRegisters(), s.reg.AccountRegisters(), access.RuntimeContext(s.reg, s.store))
+	if err != nil {
+		return nil, nil, err
 	}
 	params := make(map[string]any, len(extra)+2)
 	for name, value := range extra {
@@ -223,39 +294,26 @@ func (s *Server) listFilterQueryIDs(ctx context.Context, text string, user *auth
 		Dialect:     s.store.Dialect(),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("compile: %w", err)
+		return nil, nil, fmt.Errorf("compile: %w", err)
 	}
 	if denied := s.deniedQuerySource(ctx, compiled.Sources); denied != "" {
-		return nil, errors.New("нет доступа к источнику запроса отбора")
+		return nil, nil, errors.New("нет доступа к источнику запроса отбора")
 	}
 	maskPlan := s.queryMaskPlan(ctx, compiled)
 	if maskPlan.Denied != "" {
-		return nil, errors.New("нет доступа к полю запроса отбора")
+		return nil, nil, errors.New("нет доступа к полю запроса отбора")
 	}
-	rows, cols, truncated, err := query.RunLimit(ctx, s.store, &compiled, listFormFilterMaxRows)
+	rows, cols, truncated, err := query.RunLimit(ctx, s.store, &compiled, limit)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if truncated {
-		return nil, fmt.Errorf("запрос отбора вернул больше %d строк", listFormFilterMaxRows)
+		return nil, nil, fmt.Errorf("запрос отбора вернул больше %d строк", limit)
 	}
 	if err := maskPlan.Apply(rows); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if len(cols) == 0 {
-		return nil, errors.New("запрос отбора не вернул колонок")
-	}
-	seen := make(map[string]bool, len(rows))
-	ids := make([]string, 0, len(rows))
-	for _, row := range rows {
-		id, ok := listFilterRowID(row[cols[0]])
-		if !ok || seen[id] {
-			continue
-		}
-		seen[id] = true
-		ids = append(ids, id)
-	}
-	return ids, nil
+	return rows, cols, nil
 }
 
 func listFilterRowID(v any) (string, bool) {
@@ -326,10 +384,15 @@ func (s *Server) listFilterPredicate(entity *metadata.Entity, cond metadata.Form
 	}
 
 	head, attr, nested := strings.Cut(field, ".")
-	if !nested {
-		return storage.Predicate{Field: head, Op: op, Value: value}, true
-	}
 	refField, ok := entityFieldByName(entity, head)
+	// _users.id is the reference itself, including its NULL semantics. Do not
+	// resolve it through the configuration registry or expose private user fields.
+	if ok && strings.EqualFold(refField.RefEntity, metadata.SystemUsersEntity) && (!nested || strings.EqualFold(attr, "id")) {
+		return listFormFilterLeaf(entity, head, op, value), true
+	}
+	if !nested {
+		return listFormFilterLeaf(entity, head, op, value), true
+	}
 	if !ok || refField.RefEntity == "" {
 		return storage.Predicate{}, false
 	}
@@ -337,11 +400,28 @@ func (s *Server) listFilterPredicate(entity *metadata.Entity, cond metadata.Form
 	if target == nil {
 		return storage.Predicate{}, false
 	}
+	leaf := listFormFilterLeaf(target, attr, op, value)
 	return storage.Predicate{
 		Field:        head,
 		RefEntity:    target,
-		RefPredicate: &storage.Predicate{Field: attr, Op: op, Value: value},
+		RefPredicate: &leaf,
 	}, true
+}
+
+// Form filters accept empty/not_empty for any reference leaf. UUID columns
+// store NULL rather than empty strings on both dialects; the generic predicate
+// also compares with an empty string, which PostgreSQL rejects for UUID.
+// Normalize only form-filter leaves, preserving string and row-access semantics.
+func listFormFilterLeaf(entity *metadata.Entity, field, op string, value any) storage.Predicate {
+	if storage.PredicateFieldIsReference(entity, field) {
+		switch strings.ToLower(op) {
+		case "empty":
+			op, value = "eq", nil
+		case "not_empty":
+			op, value = "ne", nil
+		}
+	}
+	return storage.Predicate{Field: field, Op: op, Value: value}
 }
 
 func (s *Server) rowAllowed(w http.ResponseWriter, r *http.Request, entity *metadata.Entity, op string, row map[string]any) bool {
