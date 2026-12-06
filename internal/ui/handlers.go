@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -295,6 +294,7 @@ func (s *Server) loadRefOptions(ctx context.Context, entity *metadata.Entity) (m
 }
 
 func (s *Server) loadRefOptionsWithMode(ctx context.Context, entity *metadata.Entity, mode refOptionsMode) (map[string][]map[string]any, error) {
+	defer serverTimingSpan(ctx, "refOptions")()
 	opts := make(map[string][]map[string]any)
 	for _, f := range entity.Fields {
 		if f.RefEntity == "" {
@@ -319,6 +319,7 @@ func (s *Server) loadRefOptionsWithMode(ctx context.Context, entity *metadata.En
 }
 
 func (s *Server) loadInitialRefOptions(ctx context.Context, entity *metadata.Entity, values map[string]string) (map[string][]map[string]any, error) {
+	defer serverTimingSpan(ctx, "refOptions")()
 	opts := make(map[string][]map[string]any)
 	dropdown := refDropdownFields(entity)
 	for _, f := range entity.Fields {
@@ -429,6 +430,7 @@ func (s *Server) loadInitialRefFilterOptions(ctx context.Context, entity *metada
 }
 
 func (s *Server) loadInitialTPRefOptions(ctx context.Context, entity *metadata.Entity, tpRows map[string][]map[string]any, formValues ...any) (map[string]map[string][]map[string]any, error) {
+	defer serverTimingSpan(ctx, "tpRefOptions")()
 	var values any
 	if len(formValues) > 0 {
 		values = formValues[0]
@@ -690,15 +692,14 @@ func (s *Server) renderForbidden(w http.ResponseWriter, r *http.Request) {
 // (объект не загрузился, ошибка не из DSL) остаётся общей страницей: его
 // текст пользователю ни о чём не говорит и может раскрыть устройство базы.
 func (s *Server) renderReadHookDenied(w http.ResponseWriter, r *http.Request, denied error) {
-	var dslErr *interpreter.DSLError
-	if !errors.As(denied, &dslErr) || strings.TrimSpace(dslErr.UserMessage()) == "" {
+	message, explicit := interpreter.ExplicitExceptionMessage(denied)
+	if !explicit || strings.TrimSpace(message) == "" {
 		s.renderForbidden(w, r)
 		return
 	}
-	// Keep the error chain for localization, but omit diagnostic source data
-	// from the copy passed to the HTTP renderer. Logs retain the original error.
-	userErr := *dslErr
-	userErr.File, userErr.Line = "", 0
+	// Localize only the explicit message. Diagnostic wrapper text and causes
+	// remain in the original error and cannot reach the response.
+	userErr := interpreter.DSLError{Msg: message}
 	w.WriteHeader(http.StatusForbidden)
 	s.render(w, r, "page-forbidden", map[string]any{"Reason": s.errText(r, &userErr)})
 }
@@ -732,6 +733,7 @@ func (s *Server) requirePerm(w http.ResponseWriter, r *http.Request, kind, entit
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, data map[string]any) {
+	defer serverTimingSpan(r.Context(), "render")()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if data == nil {
 		data = make(map[string]any)

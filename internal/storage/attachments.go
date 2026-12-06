@@ -134,21 +134,26 @@ func (db *DB) ListAttachments(ctx context.Context, ownerKind, ownerName string, 
 	q := fmt.Sprintf(`
 		SELECT id, owner_kind, owner_name, owner_id, filename, mime_type, size_bytes, uploaded_at, uploaded_by, loc
 		FROM _attachments
-		WHERE owner_kind=%s AND owner_name=%s AND owner_id=%s
+		WHERE owner_kind=%s AND owner_id=%s
 		ORDER BY uploaded_at DESC
-	`, d.Placeholder(1), d.Placeholder(2), d.Placeholder(3))
-	rows, err := db.Query(ctx, q, ownerKind, ownerName, idArg(d, ownerID))
+	`, d.Placeholder(1), d.Placeholder(2))
+	rows, err := db.Query(ctx, q, ownerKind, idArg(d, ownerID))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	// Match the logical entity name with the same Unicode casing as the registry.
+	// The stored spelling is also the disk directory or object key; retain it for reads.
+	name := strings.ToLower(ownerName)
 	var result []Attachment
 	for rows.Next() {
 		a, err := scanAttachment(rows)
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, *a)
+		if strings.ToLower(a.OwnerName) == name {
+			result = append(result, *a)
+		}
 	}
 	return result, nil
 }

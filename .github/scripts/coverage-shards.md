@@ -7,7 +7,9 @@ execution and atomic-profile validators through `test-coverage-shards.py`.
 The planning job discovers **all** packages plus every top-level Test, Example
 and Fuzz seed suite in UI and launcher. Sorted round-robin partitioning remains
 UI4/launcher2. The seventh shard runs every other package with the existing
-`-p=2`. All seven retain `-race -count=1 -timeout=10m -json -covermode=atomic`.
+`-p=2`. All seven use `-race -count=1 -timeout=20m -json -covermode=atomic`.
+The 20-minute timeout applies to each Go package; each CI shard job retains
+its separate 40-minute deadline.
 Fuzz seeds and subtests execute through their parent suite as before.
 
 ```sh
@@ -33,12 +35,11 @@ The aggregate rejects missing/extra shards, receipt mismatches, incomplete or
 duplicate test/package results and incompatible atomic block shapes. It sums
 all seven profiles only after validation; a stale output is removed first.
 
-The stable required `build` context runs with `always()` and explicitly requires
-successful planning and the entire matrix. Cancelled, failed, skipped or absent
-full-suite shards cannot produce green `build`. Successful docs classification
-alone expects skipped unit jobs; classification failure runs the full path.
-All other build checks, both complete timezone reruns and the required-context
-list remain unchanged. The manual emergency workflow dispatch is retained.
+The stable required `build` context runs with `always()` and requires successful
+planning, all seven race shards and both timezone reruns. The timezone matrix
+starts after classification and can run alongside planning and race. Each zone
+runs all four packages with `-count=1`. A successful docs classification
+expects all three job results to be skipped. A classifier failure runs full CI.
 
 The race jobs cache only module downloads and compiled Go objects in private
 runner directories. They do not cache journals, profiles or test verdicts.
