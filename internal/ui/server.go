@@ -119,6 +119,7 @@ type Server struct {
 	extprocessors        *extform.ProcessorRepo // внешний контур: обработки из БД
 	tmpl                 *template.Template
 	hub                  *realtime.Hub // real-time-шина уведомлений сервер→браузер (план 74)
+	formIdleState                      // подпись обработчиков ожидания форм (form_idle.go)
 	devGeneration        string        // метка запуска процесса для dev-режима (см. eventsStream)
 	ops                  *operationLimiter
 	exportJobsMu         sync.Mutex
@@ -422,6 +423,9 @@ func (s *Server) Mount(r chi.Router) {
 	r.Get("/ui/register/{name}", s.registerMovements)
 	r.Get("/ui/register/{name}/balances", s.registerBalances)
 	r.Get("/ui/inforeg/{name}", s.infoRegList)
+	r.Get("/ui/register/{name}/excel", s.registerMovementsExcel)
+	r.Get("/ui/register/{name}/balances/excel", s.registerBalancesExcel)
+	r.Get("/ui/inforeg/{name}/excel", s.infoRegExcel)
 	r.Get("/ui/inforeg/{name}/new", s.infoRegForm)
 	r.Post("/ui/inforeg/{name}/new", s.infoRegSubmit)
 	r.Post("/ui/inforeg/{name}/delete", s.infoRegDelete)
