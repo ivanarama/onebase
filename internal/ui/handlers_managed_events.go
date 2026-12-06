@@ -67,6 +67,10 @@ type formEventResponse struct {
 	// Question != nil — обработчик фазы 1 вызвал ПоказатьВопрос: клиент
 	// рисует модал вопроса, ответ возвращается событием Ответ (#1528).
 	Question *questionPayload `json:"question,omitempty"`
+	CSV      *formCSVDownload `json:"csv,omitempty"`
+	// Idle — команды обработчиков ожидания (Подключить/ОтключитьОбработчикОжидания):
+	// браузер ставит или снимает таймер тика ОбработкаОжидания.
+	Idle []idleCommand `json:"idle,omitempty"`
 	// Navigation != nil — обработчик вызвал ОткрытьФорму: клиент переходит
 	// по серверно построенному адресу, только если форма не «грязная» (#1557).
 	Navigation *navigationPayload `json:"navigation,omitempty"`
@@ -187,7 +191,7 @@ func (s *Server) saveManagedObject(r *http.Request, entity *metadata.Entity, for
 				expectedVersion = &parsed
 			}
 		}
-		if hookErr = s.runPreSaveFormHooks(r.Context(), entity, obj, &hookMessages); hookErr != nil {
+		if hookErr = s.runPreSaveFormHooks(r.Context(), entity, obj, false, &hookMessages); hookErr != nil {
 			return hookMessages, 0, &managedCloseSaveError{status: http.StatusBadRequest, kind: managedSaveHook, message: hookErr.Error(), messages: hookMessages}
 		}
 	}
@@ -210,7 +214,7 @@ func (s *Server) saveManagedObject(r *http.Request, entity *metadata.Entity, for
 				(posting && !s.rowAllowedContext(txCtx, entity, "post", saveObj.Fields)) {
 				return errSubmitRowAccessDenied
 			}
-			if hookErr = s.runPreSaveFormHooks(txCtx, entity, saveObj, &hookMessages); hookErr != nil {
+			if hookErr = s.runPreSaveFormHooks(txCtx, entity, saveObj, true, &hookMessages); hookErr != nil {
 				return errSubmitFormHook
 			}
 			return nil
@@ -340,6 +344,8 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	r = withMessageReceipts(r)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	enc := json.NewEncoder(w)
+	// prepare — разбор запроса, сборка объекта и чтение базы до обработчика.
+	endPrepare := serverTimingSpan(r.Context(), "prepare")
 
 	// Сущность резолвим ДО разбора тела: от неё зависит предел (#629). Пределы не
 	// композируются — прежняя пара «1 МиБ, затем limitMultipartRequest на 52 МиБ»
@@ -732,6 +738,17 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		if procName == "" && closeInv.mode == "discard" {
 			opStatus = "ok"
 			respondJSON(enc, formEventResponse{OK: true})
+			return
+		}
+	} else if eventName == formIdleEvent && elementName == "" {
+		// Тик обработчика ожидания: процедуру называет браузер, а допускается
+		// только подключённая модулем формы (подпись подключения).
+		var idleErr error
+		idleFields := entityFormServiceFieldNames(entity, form)
+		idleProc := r.FormValue(idleFields["_idle_proc"])
+		procName, idleErr = s.resolveFormIdleTick(formIdleLogin(r), "entity:"+entity.Name, form, idleProc, r.FormValue(idleFields["_idle_token"]))
+		if idleErr != nil {
+			respondJSON(enc, formEventResponse{Error: idleErr.Error(), Idle: []idleCommand{{Proc: strings.TrimSpace(idleProc), Off: true}}})
 			return
 		}
 	} else {
@@ -1304,6 +1321,12 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	vars["ПоказатьВопрос"] = questionFn
 	vars["ShowQuestion"] = questionFn
 
+	// Обработчик ожидания: команды уходят в ответ, таймер ставит браузер.
+	var idle []idleCommand
+	for k, v := range s.newFormIdleBuiltins(&idle, formIdleLogin(r), "entity:"+entity.Name, form) {
+		vars[k] = v
+	}
+
 	// Динамический список значений (НачалоВыбора): билтин ДобавитьЗначениеСписка
 	// копит пункты в sink; после Run они уходят в ответ как choiceList, и клиент
 	// заполняет ими <select> элемента ПолеСписка.
@@ -1390,6 +1413,8 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	// клиент покажет красный баннер и не закроет форму.
 	var runErr error
 	timeout := interpreter.ClampWallClock(opCtx, s.operationTimeout(opFormEvent))
+	endPrepare()
+	endDSL := serverTimingSpan(r.Context(), "dsl")
 	if closeInv != nil {
 		var entryResult interpreter.EntryCallResult
 		entryResult, runErr = s.interp.CallEntrySandboxedWithBindings(decl, thisObj, closeArgs,
@@ -1415,6 +1440,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	// единственное соединение. Успешный выход с открытой транзакцией считается
 	// ошибкой процедуры, чтобы конфигурационная ошибка не оставалась незаметной.
 	runErr = finishDSLExecution(txState, runErr)
+	endDSL()
 	// Cancelled BeforeClose/BeforePost revokes disclosure just like a failed handler.
 	concealSuccess := runErr == nil && !postCancelled && (closeInv == nil || !closeInv.cancelled)
 	s.finishConcealEvent(r, form, entity, obj, thisObj.assigned, concealSuccess)
@@ -1437,12 +1463,14 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	// случайный uuid, поэтому obj.ID != uuid.Nil истинно ВСЕГДА и каждое событие
 	// на «Создать» уходило бы в базу за несуществующей строкой. Ровно эта ловушка
 	// описана выше у restoreUnsubmittedFields.
+	endRefresh := serverTimingSpan(r.Context(), "refresh")
 	if (existingRecord || savedFormID(thisObj) != "") && (closeInv == nil || !closeInv.saved) {
 		s.refreshFieldsWrittenByHandler(liveCtx, r, entity, form, obj, fieldsBefore)
 	}
 	if existingRecord && tpDBBefore != nil && !thisObj.saved {
 		s.refreshTablePartsWrittenByHandler(liveCtx, entity, obj, tpBefore, tpDBBefore)
 	}
+	endRefresh()
 	var closePersisted map[string]any
 	var closePersistedErr error
 	if closeInv != nil && obj.ID != uuid.Nil && (existingFormID != "" || closeInv.saved) {
@@ -1512,10 +1540,12 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	// lifecycle calls. Programmatic values/TableParts/FormTables do not emit DOM
 	// input events; without this signal an unsaved command mutation on a clean
 	// form could be silently discarded by the next Close.
+	endDirty := serverTimingSpan(r.Context(), "dirty")
 	dirty := transientManagedStateDirty(obj, fieldsBefore, tpBefore)
 	if existingRecord || thisObj.saved || (closeInv != nil && closeInv.saved) {
 		dirty = s.managedCloseStateDirty(liveCtx, entity, form, obj, fieldsBefore, tpBefore)
 	}
+	endDirty()
 	if formOpenEvent(elementName, eventName) && !thisObj.saved {
 		dirty = false
 	}
@@ -1529,6 +1559,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 			q := question
 			resp.Question = &q
 		}
+		resp.Idle = idle
 		// Обработчик мог записать форму и упасть уже после этого: id всё равно
 		// нужен клиенту, иначе повтор действия создаст второй документ.
 		resp.SavedID = savedFormID(thisObj)
@@ -1540,12 +1571,15 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	}
 
 	opStatus = "ok"
+	endSerialize := serverTimingSpan(r.Context(), "serialize")
 	resp := s.serializeManagedFormEventState(r.Context(), form, entity, obj, condRuntime.rules, msgs).response(true)
+	endSerialize()
 	resp.PickerData = picker
 	if question.Variants != nil {
 		q := question
 		resp.Question = &q
 	}
+	resp.Idle = idle
 	resp.Cancel = postCancelled
 	if navigation != nil {
 		resp.Navigation = navigation
@@ -1555,6 +1589,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	resp.Version = versionWrittenByHandler(thisObj)
 	resp.Dirty = eventDirty
 	compactFormCloseDelta(&resp, closeInv)
+	defer serverTimingSpan(r.Context(), "encode")()
 	respondJSON(enc, resp)
 }
 
@@ -2103,9 +2138,14 @@ func (s *Server) serializeManagedFormEventState(ctx context.Context, form *metad
 		// Условия readonly_when/hidden_when считаются здесь же, где известны
 		// значения ПОСЛЕ обработчика: команда, изменившая состояние объекта,
 		// сразу меняет доступность полей.
-		ElementStates: s.formElementStates(form, entity, values, s.isAdminCtx(ctx)),
+		ElementStates: s.timedFormElementStates(ctx, form, entity, values),
 		ColumnTitles:  managedTPColumnTitles(form, entity, values, langFromCtx(ctx)),
 	}
+}
+
+func (s *Server) timedFormElementStates(ctx context.Context, form *metadata.FormModule, entity *metadata.Entity, values map[string]any) *elementStates {
+	defer serverTimingSpan(ctx, "elementStates")()
+	return s.formElementStates(form, entity, values, s.isAdminCtx(ctx))
 }
 
 // serializeFieldsForEntity нормализует имена полей к оригинальному регистру
@@ -2664,6 +2704,16 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 			respondJSON(enc, formEventResponse{OK: true})
 			return
 		}
+	} else if eventName == formIdleEvent && elementName == "" {
+		idleProc, _ := processorPostFormText(r, processorServiceFieldName(proc.Params, "_idle_proc"))
+		idleToken, _ := processorPostFormText(r, processorServiceFieldName(proc.Params, "_idle_token"))
+		var idleErr error
+		boundProcName, idleErr = s.resolveFormIdleTick(formIdleLogin(r), "processor:"+proc.Name, form, idleProc, idleToken)
+		if idleErr != nil {
+			opStatus = "error"
+			respondJSON(enc, formEventResponse{Error: idleErr.Error(), Idle: []idleCommand{{Proc: strings.TrimSpace(idleProc), Off: true}}})
+			return
+		}
 	} else {
 		var eligibilityErr error
 		boundProcName, eventTarget, executeFallback, eligibilityErr = resolveBrowserFormEvent(form, elementName, eventName, true)
@@ -2783,6 +2833,17 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 		vars["ПоказатьВопрос"] = questionFn
 		vars["ShowQuestion"] = questionFn
 
+		var csvFile *formCSVDownload
+		if !proc.External && closeInv == nil && eventName == string(metadata.FormEventOnClick) {
+			downloadCSV := newFormCSVDownloadBuiltin(&csvFile)
+			vars["СкачатьCSV"] = downloadCSV
+			vars["DownloadCSV"] = downloadCSV
+		}
+		var idle []idleCommand
+		for k, v := range s.newFormIdleBuiltins(&idle, formIdleLogin(r), "processor:"+proc.Name, form) {
+			vars[k] = v
+		}
+
 		var choiceItems []choiceListItem
 		choiceFn := newChoiceListBuiltin(&choiceItems)
 		vars["ДобавитьЗначениеСписка"] = choiceFn
@@ -2884,6 +2945,7 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 				q := question
 				resp.Question = &q
 			}
+			resp.Idle = idle
 			resp.Dirty = boolPtr(!formOpenEvent(elementName, eventName) && transientManagedStateDirty(obj, fieldsBefore, tablesBefore))
 			compactFormCloseDelta(&resp, closeInv)
 			respondJSON(enc, resp)
@@ -2891,11 +2953,13 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 		}
 
 		resp := s.serializeManagedFormEventState(r.Context(), form, virtEntity, obj, condRuntime.rules, msgs).response(true)
+		resp.CSV = csvFile
 		resp.PickerData = picker
 		if question.Variants != nil {
 			q := question
 			resp.Question = &q
 		}
+		resp.Idle = idle
 		if navigation != nil {
 			resp.Navigation = navigation
 		}

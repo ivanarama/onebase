@@ -261,6 +261,99 @@ function dispatchSubmit(app) {
   return event;
 }
 
+function idleProbe(app) {
+  const begin = managed.indexOf('// BEGIN onebase-form-idle');
+  const end = managed.indexOf('// END onebase-form-idle');
+  vm.runInNewContext(managed.slice(begin, end), app.context);
+  let tick;
+  let now = 0;
+  let calls = 0;
+  const manager = app.context.obManagedIdleManager({
+    now: () => now, hidden: () => false, modal: () => false,
+    busy: () => app.context.obManagedIdleBusy(),
+    fire: () => { calls++; return app.context.obFire('', 'ОбработкаОжидания', {_idle_proc: 'АвтоЗапись', _idle_token: 'signed'}); },
+    setTimeout(fn) { tick = fn; return 1; }, clearTimeout() {},
+  });
+  manager.apply([{proc: 'АвтоЗапись', interval: 1, token: 'signed'}]);
+  return {async advance() { await Promise.resolve(); now += 1000; tick(); await new Promise(setImmediate); }, calls: () => calls};
+}
+
+test('idle does not autosave the old new-form snapshot during an accepted native save', async () => {
+  const app = runtime(async () => response({ok: true}));
+  const idle = idleProbe(app);
+  assert.equal(dispatchSubmit(app).defaultPrevented, false);
+  await idle.advance();
+  assert.equal(idle.calls(), 0, 'idle autosave raced the pending native POST /new');
+});
+
+test('idle remains available after a cancelled submit or native validation failure', async () => {
+  const app = runtime(async () => response({ok: true}));
+  const idle = idleProbe(app);
+  // Failed native constraint validation does not dispatch submit at all.
+  await idle.advance();
+  assert.equal(idle.calls(), 1);
+  app.document.addEventListener('submit', event => event.preventDefault());
+  assert.equal(dispatchSubmit(app).defaultPrevented, true);
+  await idle.advance();
+  assert.equal(idle.calls(), 2, 'cancelled submit permanently stopped idle');
+});
+
+test('idle observes a later submit veto after a microtask checkpoint', async () => {
+  const app = runtime(async () => response({ok: true}));
+  const idle = idleProbe(app);
+  const event = {target: app.form, defaultPrevented: false};
+  // Native dispatch can checkpoint between callbacks, unlike script-driven
+  // requestSubmit. Run the production capture listener before the late veto.
+  app.listeners.get('submit')[0](event);
+  await Promise.resolve();
+  event.defaultPrevented = true;
+  await new Promise(resolve => setTimeout(resolve, 10));
+  await idle.advance();
+  assert.equal(idle.calls(), 1, 'microtask latched a subsequently cancelled submit');
+});
+
+test('idle waits for pending file reads and remains stopped after native resubmission', async () => {
+  const app = runtime(async () => response({ok: true}));
+  const file = withFileSubmit(app);
+  const idle = idleProbe(app);
+  assert.equal(file.submit(file.submitter).defaultPrevented, true);
+  await waitFor(() => file.readPending());
+  await idle.advance();
+  assert.equal(idle.calls(), 0, 'idle raced the snapshot waiting for FileReader');
+  file.finishRead();
+  await waitFor(() => file.posts.length === 1);
+  await idle.advance();
+  assert.equal(idle.calls(), 0, 'file reentry failed to fence the native POST');
+});
+
+test('idle resumes when a file read fails without a native POST', async () => {
+  const app = runtime(async () => response({ok: true}));
+  const file = withFileSubmit(app);
+  const idle = idleProbe(app);
+  file.submit(file.submitter);
+  await waitFor(() => file.readPending());
+  file.finishRead(false);
+  await waitFor(() => !app.context.obManagedIdleBusy());
+  await idle.advance();
+  assert.equal(file.posts.length, 0);
+  assert.equal(idle.calls(), 1);
+});
+
+test('idle stays stopped after the legacy native file-submit fallback', async () => {
+  const app = runtime(async () => response({ok: true}));
+  const file = withFileSubmit(app);
+  delete app.form.requestSubmit;
+  let nativePosts = 0;
+  app.form.submit = () => { nativePosts++; };
+  const idle = idleProbe(app);
+  file.submit(file.submitter);
+  await waitFor(() => file.readPending());
+  file.finishRead();
+  await waitFor(() => nativePosts === 1);
+  await idle.advance();
+  assert.equal(idle.calls(), 0);
+});
+
 function concealedControl(app, enabled = false) {
   const field = app.form.control('Секрет');
   app.form.values.set('Секрет', enabled ? '12-34' : '');
@@ -1180,10 +1273,15 @@ test('failed current re-snapshot adopts saved identity without applying stale mu
   assert.equal(app.context._obFormDirty, true);
 });
 
-test('form events retain trigger context, execute in order and fence close/native submit while queued', async () => {
+test('form events retain trigger context, execute in order, close waits for the queue and native submit is fenced', async () => {
   const eventCalls = [];
+  const closeCalls = [];
   let completeFirst;
   const app = runtime((url, options) => {
+    if (url === '/ui/catalog/Тест/form-close-intent') {
+      closeCalls.push(options);
+      return Promise.resolve(response({ok: true, close: {intentId: options.headers['X-OneBase-Close-Intent'], allowed: true, saved: options.headers['X-OneBase-Close-Mode'] === 'save'}}));
+    }
     assert.equal(url, '/ui/catalog/Тест/form-event');
     const body = new URLSearchParams(options.body.toString());
     eventCalls.push(body);
@@ -1201,14 +1299,22 @@ test('form events retain trigger context, execute in order and fence close/nativ
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(eventCalls.length, 1, 'second form event raced the first HTTP request');
 
-  app.context.obBeginManagedCloseHandoff();
-  const refusedClose = await app.context.obRequestFormClose({reason: 'ok', mode: 'save'});
-  assert.equal(refusedClose.error, 'form-event-pending');
+  // Закрытие, запрошенное во время события, ждёт очередь, а не отказывает
+  // сразу; нативный submit по-прежнему не проходит.
+  let closeSettled = false;
+  const awaitedClose = app.context.obRequestFormClose({reason: 'ok', mode: 'save'});
+  awaitedClose.then(() => { closeSettled = true; });
   assert.equal(dispatchSubmit(app).defaultPrevented, true, 'native submit raced a form event');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(closeSettled, false, 'close decided before the queued events finished');
+  assert.equal(closeCalls.length, 0, 'close request raced queued form events');
 
   completeFirst(response({ok: true, savedId: 'queued-saved', version: 2}));
   await first;
   await second;
+  const decision = await awaitedClose;
+  assert.equal(decision.allowed, true, 'close after the queue drained must go to the controller');
+  assert.equal(closeCalls.length, 1);
   assert.equal(eventCalls.length, 2);
   assert.equal(eventCalls[0].get('Value'), 'first snapshot');
   assert.equal(eventCalls[1].get('Value'), 'second snapshot');
@@ -1216,9 +1322,47 @@ test('form events retain trigger context, execute in order and fence close/nativ
 	assert.equal(eventCalls[1].get('_version'), '2', 'queued event kept the pre-save optimistic version');
   assert.deepEqual(eventCalls.map((body) => body.get('_event')), ['Click', 'Change']);
 
-  app.form.values.set('Value', 'after handoff refusal');
-  await app.context.obFire('Third', 'Click');
-  assert.equal(eventCalls.length, 3, 'refused embedded close left closeHandoffPending stuck');
+});
+
+test('close refuses when a new form event arrives while it waits', async () => {
+  const eventCalls = [];
+  const completions = [];
+  const app = runtime((url) => {
+    assert.equal(url, '/ui/catalog/Тест/form-event', 'refused close must not reach the controller');
+    eventCalls.push(url);
+    return new Promise((resolve) => { completions.push(resolve); });
+  });
+
+  const first = app.context.obFire('First', 'Change');
+  await new Promise((resolve) => setImmediate(resolve));
+  const close = app.context.obRequestFormClose({reason: 'close', mode: 'discard'});
+  // Новое событие пришло, пока закрытие ждёт: один круг очереди, затем отказ.
+  const second = app.context.obFire('Second', 'Change');
+  completions[0](response({ok: true}));
+  await first;
+  const refused = await close;
+  assert.equal(refused.error, 'form-event-pending');
+  completions[1](response({ok: true}));
+  await second;
+  assert.equal(eventCalls.length, 2);
+});
+
+test('close waiting for a stuck form event gives up after the close timeout and clears the embedded handoff', async () => {
+  const completions = [];
+  const app = runtime(() => new Promise((resolve) => { completions.push(resolve); }), {closeTimeoutMs: 30});
+  const first = app.context.obFire('First', 'Change');
+  await new Promise((resolve) => setImmediate(resolve));
+  app.context.obBeginManagedCloseHandoff();
+  const refused = await app.context.obRequestFormClose({reason: 'close', mode: 'discard'});
+  assert.equal(refused.error, 'form-event-pending');
+  completions[0](response({ok: true}));
+  await first;
+
+  const third = app.context.obFire('Third', 'Click');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(completions.length, 2, 'refused embedded close left closeHandoffPending stuck');
+  completions[1](response({ok: true}));
+  await third;
 });
 
 test('queued event snapshots form after the previous handler response is applied', async () => {
@@ -1636,6 +1780,66 @@ for (const dismiss of [false, true]) {
   });
 }
 
+test('idle transport uses the GET mapping without overwriting form attributes', async () => {
+  let sent;
+  const app = runtime((_, options) => {
+    sent = options.body;
+    return Promise.resolve(response({ok: true}));
+  }, {kind: 'catalog', docId: 'object-1', serviceFields: {
+    _idle_proc: '_ob_service_idle_proc__', _idle_token: '_ob_service_idle_token__',
+  }}, true);
+  for (const name of ['_idle_proc', '_idle_token', '_ob_service_idle_proc', '_ob_service_idle_proc_']) {
+    app.form.values.set(name, 'user ' + name);
+  }
+  await app.context.obFire('', 'ОбработкаОжидания', {_idle_proc: 'Опрос', _idle_token: 'signed'});
+  assert.equal(sent.get('_ob_service_idle_proc__'), 'Опрос');
+  assert.equal(sent.get('_ob_service_idle_token__'), 'signed');
+  for (const name of ['_idle_proc', '_idle_token', '_ob_service_idle_proc', '_ob_service_idle_proc_']) {
+    assert.deepEqual(sent.getAll(name), ['user ' + name]);
+  }
+});
+
+for (const mode of ['editor', 'insert', 'delete', 'untouched', 'noop']) {
+  test('idle response preserves concurrent table input: ' + mode, async () => {
+    let complete;
+    let activeEdit = false;
+    const app = runtime(() => new Promise(resolve => { complete = resolve; }),
+      {kind: 'document', docId: 'doc-1'}, true);
+    app.form.values.set('Статус', 'до');
+    app.form.values.set('tp_json.Строки', '[{"Количество":2},{"Количество":3}]');
+    app.context.obGridSync = () => {
+      if (activeEdit) {
+        activeEdit = false;
+        app.form.values.set('tp_json.Строки', '[{"Количество":7},{"Количество":3}]');
+        app.context.obSetManagedFormDirty(true);
+      }
+      return true;
+    };
+    app.context.applyTableParts = parts => {
+      for (const [name, rows] of Object.entries(parts || {})) app.form.values.set('tp_json.' + name, JSON.stringify(rows));
+    };
+    const pending = app.context.obFire('', 'ОбработкаОжидания', {_idle_proc: 'Опрос', _idle_token: 'signed'});
+    await waitFor(() => complete);
+    let expected = '[{"Количество":2},{"Количество":3}]';
+    if (mode === 'editor' || mode === 'noop') {
+      activeEdit = true;
+      expected = '[{"Количество":7},{"Количество":3}]';
+    } else if (mode === 'insert' || mode === 'delete') {
+      expected = mode === 'insert' ? '[{"Количество":2},{"Количество":3},{"Количество":8}]' : '[{"Количество":2}]';
+      app.form.values.set('tp_json.Строки', expected);
+      app.context.obSetManagedFormDirty(true);
+    } else {
+      expected = '[{"Количество":99},{"Количество":3}]';
+    }
+    complete(response({ok: true, dirty: mode !== 'noop', values: {Статус: 'обработчик'},
+      tableparts: {Строки: [{Количество: mode === 'noop' ? 2 : 99}, {Количество: 3}]}}));
+    await pending;
+    assert.equal(app.form.values.get('tp_json.Строки'), expected);
+    assert.equal(app.form.values.get('Статус'), 'обработчик');
+    assert.equal(app.context._obFormDirty, true);
+  });
+}
+
 test('before-post: a question response preserves newer input and merges untouched fields', async () => {
   let complete;
   let question;
@@ -1936,7 +2140,7 @@ function withFileSubmit(app) {
   app.context.obManagedSubmitAllowed = () => true;
   app.context.obManagedGridSubmitAllowed = () => true;
   app.context.__fileReads = () => readDone ? Promise.resolve(true) : new Promise((resolve) => {
-    finishRead = () => { readDone = true; resolve(true); };
+    finishRead = (ok = true) => { readDone = true; resolve(ok); };
   });
   const helper = {getAttribute() { return null; }};
   app.form.querySelectorAll = (selector) => selector === '[data-ob-file-content-for]' ? [helper] : [];
@@ -1961,7 +2165,7 @@ function withFileSubmit(app) {
   return {
     posts, submitter, submit,
     readPending() { return !!finishRead && !readDone; },
-    finishRead() { finishRead(); },
+    finishRead(ok = true) { finishRead(ok); },
   };
 }
 
