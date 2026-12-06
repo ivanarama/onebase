@@ -801,19 +801,15 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 			if el.HiddenWhen == "" {
 				return true // статически скрыт — не рисуем
 			}
-			// Элемент с hidden_when скрыт ДИНАМИЧЕСКИ: пропускать его нельзя,
-			// иначе он не попадёт в DOM и applyElementStates не сможет
-			// показать его при смене условия. Контейнеры (ТабличнаяЧасть,
-			// ГруппаФормы, СтраницыФормы) по-прежнему пропускаются — у них
-			// рендеринг с display:none ломает отправку tp_json и флажков.
-			// Только простые поля ввода и переключатели рендерятся с
-			// display:none. Остальное (контейнеры, ТЧ, флажки, картинки,
-			// надписи, кнопки) пропускается как раньше.
+			// Условно скрытые поля и таблицы остаются в DOM. Их disabled-fieldset
+			// исключает скрытые контролы из отправки, а ответ события меняет видимость.
 			switch el.Kind {
 			case metadata.FormElementField,
 				metadata.FormElementSwitch,
 				metadata.FormElementDatePicker:
 				return false // рисуем с display:none
+			case metadata.FormElementTablePart:
+				return false
 			}
 			return true // остальные типы — пропускаем как раньше
 		},

@@ -727,6 +727,9 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
       // required validation. The server renders the same disabled fieldset
       // for the initial state; update it when hidden_when changes.
       if (el.getAttribute('data-ob-control-fieldset') === '1') el.disabled = !!hidden[path];
+      if (!hidden[path] && el.getAttribute('data-ob-hidden-table') === '1' && window._obResizeGrids) {
+        setTimeout(window._obResizeGrids, 0);
+      }
     });
     var ro = st.readonly || {};
     // Свой ли это редактирующий контрол: ближайший якорь элемента формы — сам
