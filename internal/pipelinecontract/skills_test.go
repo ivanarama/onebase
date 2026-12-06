@@ -151,6 +151,21 @@ func TestMergeMechanicalConflictAllowlist(t *testing.T) {
 	)
 }
 
+func TestMergeChecksPreparedConflictBeforeIntentAndPush(t *testing.T) {
+	merge := skill(t, "merge-shepherd")
+	requireCompactInOrder(t, merge,
+		"**DIRTY (конфликт)**",
+		"`prepared_tree_check_command` из того же envelope **до первого intent**",
+		"`tree` из `git write-tree`",
+		"Код 0 и JSON `state=verified`",
+		"Код 1 и JSON `state=needs-resolution`",
+		"Код 2 с `action=error`",
+		"выбери либо создай `pp:base-sync-intent`",
+		"`git rev-parse HEAD^{tree}`",
+		"git push --force-with-lease=",
+	)
+}
+
 func TestMergeFallbackUsesValidatedGateAsCleanupBarrier(t *testing.T) {
 	legacy := repositoryFile(t, ".claude", "skills", "merge-shepherd", "references", "legacy-protocol.md")
 	docs := repositoryFile(t, "docs", "maintenance-pipeline.md")
@@ -682,6 +697,20 @@ func TestIntegrationReviewReusesContentProofAndChecksOnlyBaseSyncDelta(t *testin
 		"разрешение конфликтов",
 		"обязательные проверки CI",
 		"Если между доказанным `from` и `to` есть что-либо кроме валидного base-sync либо собственный код PR изменён, carry недействителен",
+	)
+}
+
+func TestFixContinuationRequiresCompleteLocalEvidenceAndFreshAdmission(t *testing.T) {
+	text := repositoryFile(t, ".claude", "skills", "fix-approved", "SKILL.md")
+	requireAllCompact(t, text,
+		"только опубликованный снимок, без повторного запуска сканирования",
+		"команда Source вернула окончательный `state=wait` или отказ, заверши попытку",
+		"получи штатный допуск FIX к тому же PR и актуальному решению",
+		"исходный HEAD PR, SHA базы, коммит и дерево кандидата, действующее решение и эпоху ревью",
+		"команду и флаги, окружение, версии инструментов, зависимости и входные данные",
+		"По исходным журналам инструмент должен подтвердить целостность, успешное завершение и полноту",
+		"неполном журнале, внешнем изменяемом входе или требовании свежего запуска выполни проверку заново",
+		"Перед каждым внешним изменением заново проверь действующие допуски Source, бюджета, точной цели и владельца",
 	)
 }
 
