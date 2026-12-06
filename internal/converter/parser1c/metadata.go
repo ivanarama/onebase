@@ -24,15 +24,17 @@ type xmlProperties struct {
 	// составной реквизит).
 	Owners []string `xml:"Owners>Owner"`
 	// Свойства кода и номера — см. комментарий у xmlV8ObjProps.
-	Hierarchical      string `xml:"Hierarchical"`
-	CodeLength        string `xml:"CodeLength"`
-	CodeType          string `xml:"CodeType"`
-	CheckUnique       string `xml:"CheckUnique"`
-	Autonumbering     string `xml:"Autonumbering"`
-	NumberType        string `xml:"NumberType"`
-	NumberLength      string `xml:"NumberLength"`
-	NumberPeriodicity string `xml:"NumberPeriodicity"`
-	Posting           string `xml:"Posting"`
+	Hierarchical                   string `xml:"Hierarchical"`
+	CodeLength                     string `xml:"CodeLength"`
+	CodeType                       string `xml:"CodeType"`
+	CheckUnique                    string `xml:"CheckUnique"`
+	Autonumbering                  string `xml:"Autonumbering"`
+	NumberType                     string `xml:"NumberType"`
+	NumberLength                   string `xml:"NumberLength"`
+	NumberPeriodicity              string `xml:"NumberPeriodicity"`
+	RegisterType                   string `xml:"RegisterType"`
+	InformationRegisterPeriodicity string `xml:"InformationRegisterPeriodicity"`
+	Posting                        string `xml:"Posting"`
 }
 
 // ownerCatalogName — имя справочника-владельца из ссылки 1С
@@ -99,15 +101,17 @@ type xmlV8ObjProps struct {
 	// Свойства кода справочника и номера документа. До этого не читались вовсе,
 	// поэтому автонумерация, длина кода и контроль уникальности терялись молча —
 	// а импортированный документ приходил вообще без «Номера» (план 117, Д6–Д8).
-	Hierarchical      string `xml:"Hierarchical"`
-	CodeLength        string `xml:"CodeLength"`
-	CodeType          string `xml:"CodeType"`
-	CheckUnique       string `xml:"CheckUnique"`
-	Autonumbering     string `xml:"Autonumbering"`
-	NumberType        string `xml:"NumberType"`
-	NumberLength      string `xml:"NumberLength"`
-	NumberPeriodicity string `xml:"NumberPeriodicity"`
-	Posting           string `xml:"Posting"`
+	Hierarchical                   string `xml:"Hierarchical"`
+	CodeLength                     string `xml:"CodeLength"`
+	CodeType                       string `xml:"CodeType"`
+	CheckUnique                    string `xml:"CheckUnique"`
+	Autonumbering                  string `xml:"Autonumbering"`
+	NumberType                     string `xml:"NumberType"`
+	NumberLength                   string `xml:"NumberLength"`
+	NumberPeriodicity              string `xml:"NumberPeriodicity"`
+	RegisterType                   string `xml:"RegisterType"`
+	InformationRegisterPeriodicity string `xml:"InformationRegisterPeriodicity"`
+	Posting                        string `xml:"Posting"`
 }
 
 type xmlV8Children struct {
@@ -530,10 +534,11 @@ func parseRegisters(dir string) ([]*RegisterMeta, error) {
 		if v8, _ := parseV83File(filepath.Join(dir, name+".xml")); v8 != nil && v8.AccReg != nil {
 			obj := v8.AccReg
 			result = append(result, &RegisterMeta{
-				Name:       orDefault(obj.Props.Name, name),
-				Dimensions: convertV83Attrs(obj.ChildObjects.Dimensions),
-				Resources:  convertV83Attrs(obj.ChildObjects.Resources),
-				Attributes: convertV83Attrs(obj.ChildObjects.Attributes),
+				Name:         orDefault(obj.Props.Name, name),
+				RegisterType: strings.TrimSpace(obj.Props.RegisterType),
+				Dimensions:   convertV83Attrs(obj.ChildObjects.Dimensions),
+				Resources:    convertV83Attrs(obj.ChildObjects.Resources),
+				Attributes:   convertV83Attrs(obj.ChildObjects.Attributes),
 			})
 			continue
 		}
@@ -548,11 +553,12 @@ func parseRegisters(dir string) ([]*RegisterMeta, error) {
 			continue
 		}
 		result = append(result, &RegisterMeta{
-			Name:       orDefault(props.Name, name),
-			Synonym:    props.Synonym.Content,
-			Dimensions: convertAttrs(props.Dimensions),
-			Resources:  convertAttrs(props.Resources),
-			Attributes: convertAttrs(props.Attributes),
+			Name:         orDefault(props.Name, name),
+			Synonym:      props.Synonym.Content,
+			RegisterType: strings.TrimSpace(props.RegisterType),
+			Dimensions:   convertAttrs(props.Dimensions),
+			Resources:    convertAttrs(props.Resources),
+			Attributes:   convertAttrs(props.Attributes),
 		})
 	}
 	return result, nil
@@ -692,14 +698,28 @@ func parseInfoRegisters(dir string) ([]*InfoRegMeta, error) {
 		if v8, _ := parseV83File(filepath.Join(dir, name+".xml")); v8 != nil && v8.InfoReg != nil {
 			obj := v8.InfoReg
 			result = append(result, &InfoRegMeta{
-				Name:       orDefault(obj.Props.Name, name),
-				Dimensions: convertV83Attrs(obj.ChildObjects.Dimensions),
-				Resources:  convertV83Attrs(obj.ChildObjects.Resources),
-				Attributes: convertV83Attrs(obj.ChildObjects.Attributes),
+				Name:        orDefault(obj.Props.Name, name),
+				Periodicity: strings.TrimSpace(obj.Props.InformationRegisterPeriodicity),
+				Dimensions:  convertV83Attrs(obj.ChildObjects.Dimensions),
+				Resources:   convertV83Attrs(obj.ChildObjects.Resources),
+				Attributes:  convertV83Attrs(obj.ChildObjects.Attributes),
 			})
 			continue
 		}
-		result = append(result, &InfoRegMeta{Name: name})
+		path := filepath.Join(dir, name, "Ext", "Metadata.xml")
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			path = filepath.Join(dir, name, "Metadata.xml")
+		}
+		props, err := parseMetaFile(path)
+		if err != nil {
+			result = append(result, &InfoRegMeta{Name: name})
+			continue
+		}
+		result = append(result, &InfoRegMeta{
+			Name: orDefault(props.Name, name), Synonym: props.Synonym.Content,
+			Periodicity: strings.TrimSpace(props.InformationRegisterPeriodicity),
+			Dimensions:  convertAttrs(props.Dimensions), Resources: convertAttrs(props.Resources), Attributes: convertAttrs(props.Attributes),
+		})
 	}
 	return result, nil
 }
