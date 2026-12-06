@@ -1,6 +1,7 @@
 package xdto_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -292,5 +293,49 @@ func TestWriteEscapesSpecialCharacters(t *testing.T) {
 	}
 	if got.Get("Наименование") != `Иванов & <Сын>` {
 		t.Errorf("после круга: %v", got.Get("Наименование"))
+	}
+}
+
+func TestStandardAliasesRoundTrip(t *testing.T) {
+	for _, tc := range []struct {
+		kind             metadata.Kind
+		english, russian string
+	}{
+		{metadata.KindCatalog, "Description", "Наименование"}, {metadata.KindCatalog, "Code", "Код"},
+		{metadata.KindDocument, "Number", "Номер"}, {metadata.KindDocument, "Date", "Дата"},
+	} {
+		for _, englishFirst := range []bool{false, true} {
+			name := fmt.Sprintf("%s/englishFirst=%t", tc.english, englishFirst)
+			t.Run(name, func(t *testing.T) {
+				fields := []metadata.Field{{Name: tc.russian, Type: metadata.FieldTypeString}, {Name: tc.english, Type: metadata.FieldTypeString}}
+				var a, b any = "русский", "English"
+				if tc.english == "Date" {
+					fields[0].Type, fields[1].Type = metadata.FieldTypeDate, metadata.FieldTypeDate
+					a = time.Date(2021, 1, 2, 0, 0, 0, 0, time.Local)
+					b = time.Date(2022, 3, 4, 0, 0, 0, 0, time.Local)
+				}
+				if englishFirst {
+					fields[0], fields[1] = fields[1], fields[0]
+				}
+				ent := &metadata.Entity{Name: "Item", Kind: tc.kind, Fields: fields}
+				obj := runtime.NewObject(ent.Name, ent.Kind)
+				obj.Set(tc.russian, a)
+				obj.Set(tc.english, b)
+				xml, err := xdto.Write(ent, obj, xdto.Options{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Count(xml, "<"+tc.english+">") != 1 || strings.Count(xml, "<"+tc.russian+">") != 1 {
+					t.Fatalf("реквизиты XML: %s", xml)
+				}
+				decoded, _, err := xdto.Read(xml, func(_ string) *metadata.Entity { return ent })
+				if err != nil {
+					t.Fatal(err)
+				}
+				if fmt.Sprint(decoded.Get(tc.russian)) != fmt.Sprint(a) || fmt.Sprint(decoded.Get(tc.english)) != fmt.Sprint(b) {
+					t.Fatalf("после обмена: %v / %v", decoded.Get(tc.russian), decoded.Get(tc.english))
+				}
+			})
+		}
 	}
 }
