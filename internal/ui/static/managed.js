@@ -3624,6 +3624,10 @@ function obGridColumnIds(columns) {
       if (wrapper && wrapper.parentElement) wrapper.remove();
     };
     this.focus = function() { if (input) input.focus(); };
+    this.showValidationError = function() {
+      input.setAttribute("aria-invalid", "true");
+      if (isOpen) positionList();
+    };
     this.getValue = function() { return selectedId; };
     this.setValue = function(val) { selectedId = refId(val); input.value = label(selectedId); };
     this.loadValue = function(item) {
@@ -3644,7 +3648,7 @@ function obGridColumnIds(columns) {
     };
     this.validate = function() {
       if (resolveTyped()) return {valid: true, msg: null};
-      return {valid: false, msg: 'Не найдено: «' + String(input.value).trim() + '». ↑/↓ и Enter — выбрать, F4 — форма выбора'};
+      return {valid: false, unselectedReference: true, msg: null};
     };
     this.init();
   }
@@ -4823,13 +4827,31 @@ function obGridColumnIds(columns) {
       if(window.obRefreshTPChoiceFilters)window.obRefreshTPChoiceFilters();
     });
 
-    // Ячейка не прошла проверку (например, в колонке-ссылке набрано то, чего нет
-    // в справочнике). SlickGrid сам только подсвечивает ячейку классом invalid и
-    // держит курсор в ней — без текста причины это выглядит как «залипание».
+    // Обратная связь о ссылке принадлежит таблице. Она остаётся доступна
+    // при отключённых всплывающих сообщениях и до завершения правки.
+    var validationNotice = div.previousElementSibling;
+    if (validationNotice && !validationNotice.hasAttribute("data-ob-grid-validation")) validationNotice = null;
     grid.onValidationError.subscribe(function(e, args) {
-      var msg = args && args.validationResults && args.validationResults.msg;
-      if (msg && window.obFlash) window.obFlash(msg, "err");
+      var result = args.validationResults;
+      if (result.unselectedReference && validationNotice) {
+        var message = validationNotice.getAttribute("data-ob-grid-validation")
+          .replace(/\{(row|column)\}/g, function(_, field) {
+            return field === "row" ? String(args.row + 1) : args.column.name;
+          });
+        if (result.msg) message += " " + result.msg;
+        validationNotice.hidden = false;
+        if (validationNotice.textContent !== message) validationNotice.textContent = message;
+        args.editor.showValidationError();
+      } else if (result.msg && window.obFlash) {
+        window.obFlash(result.msg, "err");
+      }
     });
+    if (validationNotice) {
+      grid.onBeforeCellEditorDestroy.subscribe(function() {
+        validationNotice.hidden = true;
+        validationNotice.textContent = "";
+      });
+    }
 
     // Delete uses the same mutation path as the toolbar. This keeps the
     // no-SelectionModel fallback and row event ordering identical.
