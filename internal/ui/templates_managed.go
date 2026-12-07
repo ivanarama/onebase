@@ -343,7 +343,7 @@ const tplManagedForm = `
   {{if not $el.NoGrid}}
   {{/* Высота сетки по умолчанию считается по числу строк; ключ height (#1185)
        её перебивает — «покажи 15 строк» иначе задать нечем. */}}
-  {{if not $tpReadOnly}}<div class="ob-grid-validation" role="alert" data-ob-grid-validation="{{t $ctx.Lang "Строка {row}, «{column}». Значение не выбрано из списка."}}" hidden></div>{{end}}
+  {{if not $tpReadOnly}}<div class="ob-grid-validation" role="alert" data-ob-grid-validation="{{t (str $ctx.Lang) "Строка {row}, «{column}». Значение не выбрано из списка."}}" hidden></div>{{end}}
   <div id="sg-{{$tpName}}" class="ob-grid{{tableHeaderClass $el}}" style="{{tpGridCSS $el (len $tpRows)}}{{tableHeaderVars $el}}"
        data-sg-tp="{{$tpName}}"
        data-sg-el="{{$el.Name}}"
