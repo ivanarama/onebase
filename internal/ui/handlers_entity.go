@@ -920,7 +920,7 @@ func (s *Server) parseSubmitForm(w http.ResponseWriter, r *http.Request, entity 
 	// проведение. Только кнопка формы: DSL Объект.Записать(), REST и автоформа
 	// не меняются. Без права «Провести» остаётся прежняя запись.
 	if action == "" && existingID != nil && entity.Posting && form != nil && s.can(r, string(entity.Kind), entity.Name, "post") {
-		if row, err := s.store.GetByID(r.Context(), entity.Name, *existingID, entity); err == nil && asBool(row["posted"]) {
+		if posted, err := s.store.IsPosted(r.Context(), entity.Name, *existingID); err == nil && posted {
 			action = "post"
 		}
 	}
