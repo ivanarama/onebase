@@ -68,6 +68,32 @@ func (h *Handlers) MountLocalWindowsLogin(r chi.Router, secret, baseID, instance
 			http.Redirect(w, r, "/login", http.StatusFound)
 			return
 		}
+		// Окна «Предприятия» делят один профиль браузера. Если он уже вошёл
+		// под этим пользователем, новое окно продолжает сеанс: новый вход
+		// просил бы код второго фактора в каждом окне и копил бы сеансы.
+		if h.signedInAsWindowsUser(r, sid, expectedUserID) {
+			http.Redirect(w, r, "/ui", http.StatusFound)
+			return
+		}
 		h.finishWindowsLogin(w, r, sid, "/ui", expectedUserID, false)
 	})
+}
+
+// signedInAsWindowsUser — в запросе живой сеанс Предприятия того пользователя,
+// за которого поручился лаунчер, и учётная запись Windows по-прежнему
+// привязана к нему. Остальное — сеанс другого пользователя, истёкший или
+// отозванный, сеанс конфигуратора, снятая или переданная привязка — идёт
+// обычным путём входа. Новых прав этот путь не даёт: с такой кукой браузер
+// и так открывает /ui.
+func (h *Handlers) signedInAsWindowsUser(r *http.Request, sid, expectedUserID string) bool {
+	cookie, err := r.Cookie("onebase_session")
+	if err != nil || cookie.Value == "" {
+		return false
+	}
+	current, err := h.Repo.LookupSessionKind(r.Context(), cookie.Value, SessionKindEnterprise)
+	if err != nil || current.ID != expectedUserID {
+		return false
+	}
+	bound, err := h.Repo.GetByWindowsSID(r.Context(), sid)
+	return err == nil && bound.ID == expectedUserID
 }
