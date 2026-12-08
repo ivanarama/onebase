@@ -156,6 +156,28 @@ func refKey(v any) string {
 	return fmt.Sprintf("%v", v)
 }
 
+// compareRefs упорядочивает две ссылки согласованно с «=» (refKey): ссылки
+// равны только при равных UUID. Без этого Найти, НайтиСтроки и Массив.Найти
+// сравнивали представление: разные объекты с одинаковым наименованием
+// находились друг вместо друга, а одна ссылка из запроса (Name = UUID) и из
+// менеджера не совпадала сама с собой (#2870). Разные ссылки по-прежнему идут
+// в порядке наименования — сортировка по представлению сохраняется, — а
+// одинаковые наименования различает UUID.
+func compareRefs(a, b any) (int, bool) {
+	ar, aIsRef := a.(*Ref)
+	br, bIsRef := b.(*Ref)
+	if !aIsRef || !bIsRef || ar == nil || br == nil {
+		return 0, false
+	}
+	if ar.UUID == br.UUID {
+		return 0, true
+	}
+	if order := strings.Compare(ar.Name, br.Name); order != 0 {
+		return order, true
+	}
+	return strings.Compare(ar.UUID, br.UUID), true
+}
+
 // ─── Array (Массив) ───────────────────────────────────────────────────────────
 
 type Array struct {
