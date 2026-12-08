@@ -218,6 +218,15 @@ func (r *Repo) ListForSelection(ctx context.Context) ([]*User, error) {
 	return r.listWhere(ctx, "WHERE show_in_list")
 }
 
+// ListForLogin — подсказка логинов на формах входа Предприятия и
+// Конфигуратора: show_in_list, но без отключённых. Войти они не могут, и выбор
+// такой строки вёл бы к «Неверное имя пользователя или пароль». Подбор в полях
+// reference:_users остаётся на ListForSelection: отключение не убирает учётную
+// запись из уже сохранённых ссылок.
+func (r *Repo) ListForLogin(ctx context.Context) ([]*User, error) {
+	return r.listWhere(ctx, "WHERE show_in_list AND NOT disabled")
+}
+
 func (r *Repo) listWhere(ctx context.Context, where string) ([]*User, error) {
 	q := `SELECT ` + userColumns + ` FROM _users ` + where + ` ORDER BY login`
 	rows, err := r.db.Query(ctx, q)

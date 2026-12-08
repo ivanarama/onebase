@@ -213,7 +213,7 @@ func (h *Handlers) loginPageData(r *http.Request, errMsg string) map[string]any 
 	passwordLogin := true
 	windowsLogin := false
 	if h.Repo != nil {
-		users, _ = h.Repo.ListForSelection(r.Context())
+		users, _ = h.Repo.ListForLogin(r.Context())
 		providers = h.Repo.EnabledAuthProviders(r.Context())
 		passwordLogin = h.Repo.AuthPolicy(r.Context()).PasswordLoginAllowed()
 		if h.WindowsLoginAvailable(r) {
