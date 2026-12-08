@@ -50,9 +50,18 @@ func TestReferencePresentationsMaskFirstStringField(t *testing.T) {
 		}}},
 	}
 
-	rows := []map[string]any{{"Клиент": id.String()}}
-	runner.resolveUUIDs(ctx, rows)
-	if got := rows[0]["Клиент"]; got == secret || got != "••••••" {
+	// Подпись ссылки строится по записи справочника после маски полей: колонка
+	// выборки сама защищённое поле не читает, а подпись читает.
+	list := &metadata.Widget{Name: "Клиенты", Type: metadata.WidgetTypeList, Query: "ВЫБРАТЬ Ссылка КАК Клиент ИЗ Справочник.Клиент"}
+	label := func() any {
+		t.Helper()
+		res := runner.Run(ctx, list)
+		if res.Error != "" || len(res.Rows) != 1 {
+			t.Fatalf("виджет: %q, строки %v", res.Error, res.Rows)
+		}
+		return res.Rows[0]["клиент"]
+	}
+	if got := label(); got == secret || got != "••••••" {
 		t.Fatalf("widget UUID label = %q, want fixed mask", got)
 	}
 	if got := recordPresentation(ctx, runner, entity.Name, id.String()); got == secret || got != "••••••" {
@@ -60,9 +69,7 @@ func TestReferencePresentationsMaskFirstStringField(t *testing.T) {
 	}
 
 	entity.Presentation = []string{"Телефон"}
-	rows[0]["Клиент"] = id.String()
-	runner.resolveUUIDs(ctx, rows)
-	if got := rows[0]["Клиент"]; got == secret || got != "••••••" {
+	if got := label(); got == secret || got != "••••••" {
 		t.Fatalf("explicit widget UUID label = %q, want fixed mask", got)
 	}
 	if got := recordPresentation(ctx, runner, entity.Name, id.String()); got == secret || got != "••••••" {
@@ -101,9 +108,16 @@ func TestRecordPresentationUsesExplicitFallbackOrder(t *testing.T) {
 	if got := recordPresentation(ctx, runner, entity.Name, id.String()); got != "Витринное имя" {
 		t.Fatalf("fallback presentation = %q, ожидалось Витринное имя", got)
 	}
-	rows := []map[string]any{{"Ссылка": id.String()}}
-	runner.resolveUUIDs(ctx, rows)
-	if got := rows[0]["Ссылка"]; got != "Витринное имя" {
+	list := &metadata.Widget{Name: "Товары", Type: metadata.WidgetTypeList, Query: "ВЫБРАТЬ Ссылка ИЗ Справочник.Товар"}
+	label := func() any {
+		t.Helper()
+		res := runner.Run(ctx, list)
+		if res.Error != "" || len(res.Rows) != 1 {
+			t.Fatalf("виджет: %q, строки %v", res.Error, res.Rows)
+		}
+		return res.Rows[0]["id"]
+	}
+	if got := label(); got != "Витринное имя" {
 		t.Fatalf("resolved UUID fallback presentation = %q, ожидалось Витринное имя", got)
 	}
 	if err := db.Upsert(ctx, entity.Name, id, map[string]any{
@@ -114,9 +128,7 @@ func TestRecordPresentationUsesExplicitFallbackOrder(t *testing.T) {
 	if got := recordPresentation(ctx, runner, entity.Name, id.String()); got != "A-1" {
 		t.Fatalf("primary presentation = %q, ожидалось A-1", got)
 	}
-	rows[0]["Ссылка"] = id.String()
-	runner.resolveUUIDs(ctx, rows)
-	if got := rows[0]["Ссылка"]; got != "A-1" {
+	if got := label(); got != "A-1" {
 		t.Fatalf("resolved UUID primary presentation = %q, ожидалось A-1", got)
 	}
 	if err := db.Upsert(ctx, entity.Name, id, map[string]any{
@@ -127,9 +139,7 @@ func TestRecordPresentationUsesExplicitFallbackOrder(t *testing.T) {
 	if got, want := recordPresentation(ctx, runner, entity.Name, id.String()), shortID(id.String()); got != want {
 		t.Fatalf("empty explicit presentation = %q, ожидался id fallback %q", got, want)
 	}
-	rows[0]["Ссылка"] = id.String()
-	runner.resolveUUIDs(ctx, rows)
-	if got, want := rows[0]["Ссылка"], shortID(id.String()); got != want {
+	if got, want := label(), shortID(id.String()); got != want {
 		t.Fatalf("resolved UUID empty explicit presentation = %q, ожидался id fallback %q", got, want)
 	}
 }

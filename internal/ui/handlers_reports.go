@@ -341,7 +341,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 	if comp != nil {
 		detailLinkCol = comp.DetailLink
 	}
-	s.resolveReportReferences(opCtx, rows, compiled.RefColumns, detailLinkCol)
+	s.resolveReportReferences(opCtx, rows, &compiled, detailLinkCol)
 
 	// Пользовательские отборы применяются к строкам до компоновки (план 70).
 	if comp != nil && settings != nil && len(settings.Filters) > 0 {
@@ -485,25 +485,19 @@ func (s *Server) runChartProc(ctx context.Context, rep *reportpkg.Report, rows [
 	return chart.ToEChartsOption()
 }
 
-// resolveReportReferences formats only projections proven to contain a reference.
-func (s *Server) resolveReportReferences(ctx context.Context, rows []map[string]any, refs map[string]string, detailLink string) {
-	if len(rows) == 0 || len(refs) == 0 {
-		return
-	}
-	byEntity := make(map[string][]refCol)
-	// Query results keep the driver's spelling of aliases.
-	for col := range rows[0] {
-		entity := refs[strings.ToLower(col)]
-		if entity == "" || strings.EqualFold(col, detailLink) || s.reg.GetEntity(entity) == nil {
-			continue
-		}
-		byEntity[entity] = append(byEntity[entity], refCol{Key: col, RefEntity: entity})
-	}
-	// A UUID is unique within its entity; separate lookups also avoid matching
-	// a row from another catalog that happens to have the same UUID.
-	for _, cols := range byEntity {
-		s.resolveRefColumns(ctx, rows, cols, "")
-	}
+// resolveReportReferences подставляет подписи только в колонки, которые
+// компилятор доказал ссылками (#2690, #2868), — общим с виджетами путём
+// query.ApplyRefLabels. detailLink остаётся идентификатором: по нему строится
+// переход к документу (issue #87).
+func (s *Server) resolveReportReferences(ctx context.Context, rows []map[string]any, compiled *query.Result, detailLink string) {
+	keep := func(col string) bool { return detailLink != "" && strings.EqualFold(col, detailLink) }
+	query.ApplyRefLabels(ctx, compiled, rows, keep, s.readableRefLabels)
+}
+
+// readableRefLabels — подписи объектов entity под правами пользователя
+// запроса: объект, строковый доступ и маска полей (batchReadableLabels).
+func (s *Server) readableRefLabels(ctx context.Context, entity string, ids map[string]uuid.UUID, out map[string]string) {
+	s.batchReadableLabels(ctx, s.reg.GetEntity(entity), ids, out)
 }
 
 // reportParamUI is a template-friendly wrapper around a report parameter.
@@ -685,7 +679,7 @@ func (s *Server) reportExportRowsWithContext(ctx context.Context, r *http.Reques
 	if comp != nil {
 		detailLinkCol = comp.DetailLink
 	}
-	s.resolveReportReferences(ctx, data, compiled.RefColumns, detailLinkCol)
+	s.resolveReportReferences(ctx, data, &compiled, detailLinkCol)
 
 	// Пользовательские отборы (план 70) — до компоновки, как в runReport.
 	if comp != nil && settings != nil && len(settings.Filters) > 0 {

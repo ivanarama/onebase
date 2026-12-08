@@ -11,6 +11,7 @@ import (
 	"github.com/ivantit66/onebase/internal/dbtest"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/ivantit66/onebase/internal/query"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
@@ -52,7 +53,7 @@ func TestReportExcelReferenceAndStringUUID(t *testing.T) {
 
 		// detail_link keeps the raw identifier, regardless of alias case.
 		r := []map[string]any{{"Key": id.String(), "Other": id.String()}}
-		s.resolveReportReferences(ctx, r, map[string]string{"key": e.Name, "other": e.Name}, "KEY")
+		s.resolveReportReferences(ctx, r, &query.Result{RefTargets: map[string][]string{"key": {e.Name}, "other": {e.Name}}}, "KEY")
 		if r[0]["Key"] != id.String() || r[0]["Other"] != "Widget" {
 			t.Fatalf("detail link or ordinary reference changed: %v", r)
 		}

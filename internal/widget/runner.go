@@ -191,9 +191,9 @@ type RunOptions struct {
 	Fresh  bool
 }
 
-// New creates a Runner. The Resolve hook is optional — when non-nil it is
-// invoked on every row of list/chart widgets to map raw UUIDs back to display
-// names, similar to what reports do.
+// New creates a Runner. List and chart widgets replace raw reference ids with
+// display labels in the columns the query compiler proved to be references —
+// the same rule reports follow (query.ApplyRefLabels).
 func New(reg *runtime.Registry, store *storage.DB) *Runner {
 	return &Runner{Reg: reg, Store: store}
 }
@@ -314,11 +314,11 @@ func (r *Runner) runList(ctx context.Context, w *metadata.Widget, params map[str
 		rows = rows[:w.Limit]
 	}
 	// Навигация строк (план 182C): сырой идентификатор забирается ДО
-	// resolveUUIDs, колонка обязана быть подтверждённой компилятором ссылкой
-	// именно на объявленную сущность. Любая неоднозначность — строки просто
-	// остаются некликабельными, виджет продолжает работать.
+	// подстановки подписей, колонка обязана быть подтверждённой компилятором
+	// ссылкой именно на объявленную сущность. Любая неоднозначность — строки
+	// просто остаются некликабельными, виджет продолжает работать.
 	idCol, rawIDs := r.navigationIDs(w, cols, rows, compiled)
-	r.resolveUUIDs(ctx, rows)
+	query.ApplyRefLabels(ctx, compiled, rows, nil, r.refLabels)
 	if len(rawIDs) > 0 {
 		entity := r.Reg.GetEntity(w.Source.Entity)
 		for i, row := range rows {
@@ -345,7 +345,7 @@ func (r *Runner) runList(ctx context.Context, w *metadata.Widget, params map[str
 }
 
 func (r *Runner) runChart(ctx context.Context, w *metadata.Widget, params map[string]any, res *Result) {
-	rows, cols, _, err := r.runQuery(ctx, w, params)
+	rows, cols, compiled, err := r.runQuery(ctx, w, params)
 	if err != nil {
 		setResultError(res, err)
 		return
@@ -374,7 +374,7 @@ func (r *Runner) runChart(ctx context.Context, w *metadata.Widget, params map[st
 			}
 		}
 	}
-	r.resolveUUIDs(ctx, rows)
+	query.ApplyRefLabels(ctx, compiled, rows, nil, r.refLabels)
 	chart := &ChartData{Kind: w.ChartKind}
 	for _, row := range rows {
 		v := row[x]
@@ -525,73 +525,46 @@ func (r *Runner) runRecent(ctx context.Context, w *metadata.Widget, res *Result)
 	}
 }
 
-// resolveUUIDs walks rows and replaces any UUID-shaped string with the
-// display name of the corresponding entity. Same idea as
-// ui.resolveUUIDsInReport but kept inside the widget package to avoid a
-// circular import.
-func (r *Runner) resolveUUIDs(ctx context.Context, rows []map[string]any) {
-	uuidToLabel := make(map[string]string)
-	for _, row := range rows {
-		for _, v := range row {
-			if str, ok := v.(string); ok {
-				if _, err := uuid.Parse(str); err == nil {
-					uuidToLabel[str] = ""
-				}
-			}
-		}
-	}
-	if len(uuidToLabel) == 0 {
+// refLabels — подписи объектов entity для карточки дашборда (query.RefLabelLookup):
+// право чтения объекта, строковый доступ и маска полей. Какие колонки
+// подписывать, решает компилятор, а не вид значения (#2875): строковый код в
+// формате UUID чужого объекта остаётся кодом.
+func (r *Runner) refLabels(ctx context.Context, entityName string, ids map[string]uuid.UUID, out map[string]string) {
+	entity := r.Reg.GetEntity(entityName)
+	if entity == nil || !r.canRead(string(entity.Kind), entity.Name) {
 		return
 	}
-	for _, entity := range r.Reg.Entities() {
-		if !r.canRead(string(entity.Kind), entity.Name) {
+	for idStr, id := range ids {
+		if !r.rowAllowedID(ctx, entity, "read", id) {
 			continue
 		}
-		for idStr, label := range uuidToLabel {
-			if label != "" {
-				continue
-			}
-			id, perr := uuid.Parse(idStr)
-			if perr != nil {
-				continue
-			}
-			if !r.rowAllowedID(ctx, entity, "read", id) {
-				continue
-			}
-			if refRow, err := r.Store.GetByID(ctx, entity.Name, id, entity); err == nil {
-				r.maskRecord(entity, refRow)
-				if len(entity.Presentation) > 0 {
-					uuidToLabel[idStr] = explicitRecordPresentation(entity, refRow)
-					if uuidToLabel[idStr] == "" {
-						uuidToLabel[idStr] = shortID(idStr)
-					}
-					continue
-				}
-				for _, f := range entity.Fields {
-					if s, ok := refRow[f.Name].(string); ok && strings.TrimSpace(s) != "" {
-						uuidToLabel[idStr] = s
-						break
-					}
-				}
-				if uuidToLabel[idStr] == "" {
-					uuidToLabel[idStr] = shortID(idStr)
-				}
-			}
-		}
-	}
-	for _, row := range rows {
-		for col, v := range row {
-			if str, ok := v.(string); ok {
-				if label, found := uuidToLabel[str]; found && label != "" {
-					row[col] = label
-				}
-			}
+		if refRow, err := r.Store.GetByID(ctx, entity.Name, id, entity); err == nil {
+			out[idStr] = r.referenceLabel(entity, refRow, idStr)
 		}
 	}
 }
 
-// navigationIDs возвращает имя колонки-идентификатора и сырые (до
-// resolveUUIDs) значения этой колонки по строкам. Подтверждение семантики —
+// referenceLabel — подпись найденного объекта: маска полей, затем явное
+// представление, иначе первый непустой строковый реквизит, иначе начало
+// идентификатора.
+func (r *Runner) referenceLabel(entity *metadata.Entity, row map[string]any, idStr string) string {
+	r.maskRecord(entity, row)
+	if len(entity.Presentation) > 0 {
+		if label := explicitRecordPresentation(entity, row); label != "" {
+			return label
+		}
+		return shortID(idStr)
+	}
+	for _, f := range entity.Fields {
+		if s, ok := row[f.Name].(string); ok && strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	return shortID(idStr)
+}
+
+// navigationIDs возвращает имя колонки-идентификатора и сырые (до подстановки
+// подписей) значения этой колонки по строкам. Подтверждение семантики —
 // через RefColumns компилятора (query.ResolveRefOutputColumn): колонка обязана
 // ссылаться именно на Source.Entity. Без source или без подтверждения —
 // пустая выдача, навигации нет.
