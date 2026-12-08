@@ -60,7 +60,7 @@ func caseNamesOf(t *testing.T, file *ast.File, recvType string) map[string]bool 
 		})
 	}
 	if len(names) == 0 {
-		t.Fatalf("в collections.go не найден CallMethod у *%s — тест перестал проверять то, ради чего написан", recvType)
+		t.Fatalf("не найден CallMethod у *%s — тест перестал проверять то, ради чего написан", recvType)
 	}
 	return names
 }
@@ -111,18 +111,27 @@ func TestПодсказка_СписокМетодовСовпадаетСРеа
 	if err != nil {
 		t.Fatalf("разбор collections.go: %v", err)
 	}
+	valueTable, err := parser.ParseFile(fset, "valuetable.go", nil, 0)
+	if err != nil {
+		t.Fatalf("разбор valuetable.go: %v", err)
+	}
 	hints, err := parser.ParseFile(fset, "unknown_method.go", nil, 0)
 	if err != nil {
 		t.Fatalf("разбор unknown_method.go: %v", err)
 	}
 
-	for _, c := range []struct{ typeName, listVar, dslName string }{
-		{"Array", "arrayMethods", "Массив"},
-		{"Struct", "structMethods", "Структура"},
-		{"Map", "mapMethods", "Соответствие"},
+	for _, c := range []struct {
+		source                     *ast.File
+		typeName, listVar, dslName string
+	}{
+		{collections, "Array", "arrayMethods", "Массив"},
+		{collections, "Struct", "structMethods", "Структура"},
+		{collections, "Map", "mapMethods", "Соответствие"},
+		{valueTable, "ValueTable", "valueTableMethods", "ТаблицаЗначений"},
+		{valueTable, "vtColumns", "valueTableColumnsMethods", "КолонкиТаблицыЗначений"},
 	} {
 		t.Run(c.dslName, func(t *testing.T) {
-			implemented := caseNamesOf(t, collections, c.typeName)
+			implemented := caseNamesOf(t, c.source, c.typeName)
 			advertised := listNamesOf(t, hints, c.listVar)
 
 			for name := range advertised {

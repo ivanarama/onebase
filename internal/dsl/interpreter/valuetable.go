@@ -117,6 +117,8 @@ func (t *ValueTable) CallMethod(name string, args []any) any {
 		t.sortRows(strArg(args, 0))
 	case "свернуть", "collapse":
 		t.collapse(strArg(args, 0), strArg(args, 1))
+	default:
+		unknownMethod("ТаблицаЗначений", name, valueTableMethods)
 	}
 	return nil
 }
@@ -333,6 +335,16 @@ func (c *vtColumns) CallMethod(name string, args []any) any {
 			return c.vt.columns[idx]
 		}
 		return nil
+	case "найти", "find":
+		// Найти(Имя) — без учёта регистра; колонка отдаётся тем же
+		// представлением, что у Получить (имя строкой), иначе Неопределено.
+		// На нём держится приём 1С «Если Т.Колонки.Найти(Имя) = Неопределено
+		// Тогда Т.Колонки.Добавить(Имя)»: пока неизвестный метод молча давал
+		// Неопределено, он работал случайно, и отказ (#2888) сломал бы его.
+		if idx := c.vt.colIndex(strArg(args, 0)); idx >= 0 {
+			return c.vt.columns[idx]
+		}
+		return nil
 	case "удалить", "delete":
 		if idx := c.vt.colIndex(strArg(args, 0)); idx >= 0 {
 			key := strings.ToLower(c.vt.columns[idx])
@@ -341,6 +353,8 @@ func (c *vtColumns) CallMethod(name string, args []any) any {
 				delete(row, key)
 			}
 		}
+	default:
+		unknownMethod("КолонкиТаблицыЗначений", name, valueTableColumnsMethods)
 	}
 	return nil
 }
