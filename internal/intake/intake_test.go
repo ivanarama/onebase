@@ -499,3 +499,76 @@ func TestIngest_Concurrency(t *testing.T) {
 		t.Fatalf("заявок=%d, ожидалась 1", n)
 	}
 }
+
+// Числовые поля scope до точного разбора чисел тоже записывались через
+// float64 (1234567 → "1.234567e+06"). Строка, принятая тогда, обязана гасить
+// повторную доставку и после перехода, а не открывать событию новый ключ.
+func TestIngest_FindsNumericScopeRowAcceptedBeforeExactNumbers(t *testing.T) {
+	eng, db, ctx := setup(t)
+	raw := []byte(`{"event_id":"S1","source":1234567,"aggregate":"Заявка","payload":{"phone":"111"}}`)
+	var legacy map[string]any
+	if err := json.Unmarshal(raw, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	scope, _ := json.Marshal([]string{fmt.Sprintf("%v", legacy["source"]), "Заявка"})
+	if string(scope) != `["1.234567e+06","Заявка"]` {
+		t.Fatalf("предпосылка теста: прежняя запись scope %s, ожидалась с 1.234567e+06", scope)
+	}
+	payload, _ := json.Marshal(legacy["payload"])
+	if _, err := db.InsertIntakeLogIfNew(ctx, storage.IntakeLogRow{
+		Intake: "SiteLead", Scope: string(scope), Key: "S1",
+		PayloadHash: fmt.Sprintf("%x", sha256.Sum256(payload)),
+		Status:      storage.IntakeStatusProcessed, ResultRef: "old", ReceivedAt: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e, err := intake.ParseEnvelope(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls int64
+	res, err := eng.Ingest(ctx, sampleIntake(), creatingHandler(db, &calls), e)
+	if err != nil {
+		t.Fatalf("Ingest: %v", err)
+	}
+	if res.Status != intake.StatusDuplicate || res.ResultRef != "old" || atomic.LoadInt64(&calls) != 0 {
+		t.Fatalf("ожидался «Дубль» прежней строки без обработки, получено %q/%q, вызовов %d",
+			res.Status, res.ResultRef, calls)
+	}
+}
+
+// schema_version числом сравнивалась через float64, и запись 1.0 совпадала с
+// объявленной "1". Точный разбор числа это совпадение не отнимает.
+func TestIngest_NumericSchemaVersionMatchesAsBefore(t *testing.T) {
+	eng, db, ctx := setup(t)
+	in := sampleIntake()
+	in.SchemaVersion = "1"
+	e, err := intake.ParseEnvelope([]byte(
+		`{"event_id":"V1","source":"site","aggregate":"Заявка","schema_version":1.0,"payload":{"phone":"1"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls int64
+	res, err := eng.Ingest(ctx, in, creatingHandler(db, &calls), e)
+	if err != nil || res.Status != intake.StatusAccepted {
+		t.Fatalf("ожидалось «Принято», получено %q/%q (%v)", res.Status, res.Reason, err)
+	}
+}
+
+// Конверт с лишними данными после JSON-объекта отвергается, как и прежде;
+// числа конверта приходят литералом, без float64.
+func TestParseEnvelope_ExactNumbersAndTrailingData(t *testing.T) {
+	e, err := intake.ParseEnvelope([]byte(`{"event_id":9007199254740993,"correlation_id":1234567}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Field("event_id"); got != "9007199254740993" {
+		t.Fatalf("event_id=%q, ожидался литерал 9007199254740993", got)
+	}
+	if got := e.CorrelationID(); got != "1234567" {
+		t.Fatalf("correlation_id=%q, ожидался литерал 1234567", got)
+	}
+	if _, err := intake.ParseEnvelope([]byte(`{"event_id":"A"} {"event_id":"B"}`)); err == nil {
+		t.Fatal("конверт с хвостом после JSON-объекта принят")
+	}
+}

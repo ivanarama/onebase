@@ -1,74 +1,163 @@
 package interpreter
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
+	"io"
 	"reflect"
-	"strings"
 
 	"github.com/shopspring/decimal"
+)
+
+// maxJSONReadDepth — предел вложенности разбираемого JSON, тот же, что у
+// encoding/json: что читалось раньше, читается и теперь, а рекурсия разбора
+// не растёт без границы на враждебном тексте.
+const maxJSONReadDepth = 10000
+
+var (
+	errJSONTrailingData = errors.New("лишние данные после JSON-значения")
+	errJSONNumberRange  = errors.New("число вне поддерживаемого диапазона")
+	errJSONTooDeep      = errors.New("превышена допустимая вложенность JSON")
 )
 
 func builtinReadJSON(args []any, file string, line int) (any, error) {
 	if len(args) == 0 {
 		panic(userError{Msg: "ПрочитатьJSON: ожидается 1 аргумент"})
 	}
-	text := fmt.Sprintf("%v", args[0])
-	var raw any
-	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.UseNumber()
-	if err := decoder.Decode(&raw); err != nil {
+	v, err := DecodeJSON([]byte(fmt.Sprintf("%v", args[0])))
+	if err != nil {
 		panic(userError{Msg: "ПрочитатьJSON: " + err.Error()})
 	}
-	if strings.Trim(text[decoder.InputOffset():], " \t\r\n") != "" {
-		panic(userError{Msg: "ПрочитатьJSON: лишние данные после JSON-значения"})
-	}
-	return jsonToValue(raw), nil
+	return v, nil
 }
 
-// JSONValueToDSL рекурсивно превращает разобранное JSON-значение (map[string]any/
-// []any/скаляры из encoding/json) в DSL-значение (*Map/*Array/скаляры) — то же,
-// что получает DSL из ПрочитатьJSON. Экспортировано для приёмки (план 90): конверт
-// события отдаётся обработчику как привычный *Map.
-func JSONValueToDSL(v any) any { return jsonToValue(v) }
-
-func jsonToValue(v any) any {
-	switch x := v.(type) {
-	case map[string]any:
-		m := &Map{}
-		for k, val := range x {
-			m.CallMethod("вставить", []any{k, jsonToValue(val)})
-		}
-		return m
-	case []any:
-		a := &Array{}
-		for _, item := range x {
-			a.items = append(a.items, jsonToValue(item))
-		}
-		return a
-	case json.Number:
-		if n, err := x.Int64(); err == nil {
-			return n
-		}
-		if len(x) <= maxSandboxDecimalTextBytes {
-			if d, err := decimal.NewFromString(x.String()); err == nil && decimalWithinSafeBounds(d) {
-				return d
-			}
-		}
-		panic(userError{Msg: "ПрочитатьJSON: число вне поддерживаемого диапазона"})
-	case float64:
-		// JSONValueToDSL also accepts numbers decoded by the host application.
-		if x == math.Trunc(x) && !math.IsInf(x, 0) && !math.IsNaN(x) {
-			return int64(x)
-		}
-		return x
-	case bool, string:
-		return x
-	default:
-		return nil // null → Неопределено
+// DecodeJSON разбирает ровно одно JSON-значение в значение DSL. Это общий
+// разбор ПрочитатьJSON, Запрос.ТелоJSON() HTTP-сервиса и конверта входного
+// шлюза (план 90): один и тот же текст обязан давать в них одно и то же.
+//
+//   - Объект — Соответствие с ключами в порядке документа. Повторный ключ
+//     заменяет значение, место остаётся за первым вхождением, как у Вставить.
+//     Обход Go-map здесь не годится: его порядок случаен (#2887).
+//   - Число — без float64 (#2869): целое в пределах int64 — int64, остальное —
+//     десятичное в безопасных пределах, вне их — ошибка.
+//   - Лишние данные после значения — ошибка.
+func DecodeJSON(data []byte) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
 	}
+	v, err := decodeJSONToken(dec, tok, 0)
+	if err != nil {
+		return nil, err
+	}
+	if len(bytes.Trim(data[dec.InputOffset():], " \t\r\n")) != 0 {
+		return nil, errJSONTrailingData
+	}
+	return v, nil
+}
+
+// decodeJSONToken достраивает значение, начатое токеном tok. depth — число уже
+// открытых объектов и массивов.
+func decodeJSONToken(dec *json.Decoder, tok json.Token, depth int) (any, error) {
+	switch t := tok.(type) {
+	case json.Delim:
+		if depth >= maxJSONReadDepth {
+			return nil, errJSONTooDeep
+		}
+		switch t {
+		case '{':
+			return decodeJSONObject(dec, depth+1)
+		case '[':
+			return decodeJSONArray(dec, depth+1)
+		}
+		// Закрывающий разделитель без пары Token отвергает сам.
+		return nil, fmt.Errorf("неожиданный разделитель %q", rune(t))
+	case json.Number:
+		return jsonNumberValue(t)
+	case string, bool:
+		return t, nil
+	default:
+		return nil, nil // null → Неопределено
+	}
+}
+
+func decodeJSONObject(dec *json.Decoder, depth int) (any, error) {
+	m := &Map{}
+	index := make(map[string]int)
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return nil, jsonTruncated(err)
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return nil, fmt.Errorf("ключ объекта не строка: %v", keyTok)
+		}
+		valTok, err := dec.Token()
+		if err != nil {
+			return nil, jsonTruncated(err)
+		}
+		val, err := decodeJSONToken(dec, valTok, depth)
+		if err != nil {
+			return nil, err
+		}
+		if i, seen := index[key]; seen {
+			m.vals[i] = val
+			continue
+		}
+		index[key] = len(m.keys)
+		m.keys = append(m.keys, key)
+		m.vals = append(m.vals, val)
+	}
+	if _, err := dec.Token(); err != nil { // «}»
+		return nil, jsonTruncated(err)
+	}
+	return m, nil
+}
+
+func decodeJSONArray(dec *json.Decoder, depth int) (any, error) {
+	a := &Array{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, jsonTruncated(err)
+		}
+		val, err := decodeJSONToken(dec, tok, depth)
+		if err != nil {
+			return nil, err
+		}
+		a.items = append(a.items, val)
+	}
+	if _, err := dec.Token(); err != nil { // «]»
+		return nil, jsonTruncated(err)
+	}
+	return a, nil
+}
+
+// jsonTruncated: конец текста внутри объекта или массива — оборванный
+// документ, а не пустой ввод; encoding/json сообщает его так же.
+func jsonTruncated(err error) error {
+	if errors.Is(err, io.EOF) {
+		return io.ErrUnexpectedEOF
+	}
+	return err
+}
+
+// jsonNumberValue переводит литерал числа JSON в число DSL без float64.
+func jsonNumberValue(n json.Number) (any, error) {
+	if i, err := n.Int64(); err == nil {
+		return i, nil
+	}
+	if len(n) <= maxSandboxDecimalTextBytes {
+		if d, err := decimal.NewFromString(n.String()); err == nil && decimalWithinSafeBounds(d) {
+			return d, nil
+		}
+	}
+	return nil, errJSONNumberRange
 }
 
 func builtinWriteJSON(args []any, file string, line int) (any, error) {
