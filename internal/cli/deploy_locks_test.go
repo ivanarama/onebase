@@ -61,12 +61,12 @@ func deployLockProject(t *testing.T) string {
 		"config/app.yaml":   "name: deploy-locks\n",
 		"enums/Статус.yaml": "name: Статус\nvalues:\n  - Черновик\n  - Принят\n",
 		"constants/к.yaml":  "constants:\n  - name: Ставка\n    type: number\n    default: 20\n",
-		"catalogs/Товар.yaml": "name: Товар\nhierarchical: true\nfields:\n  - id: tovar-name\n    name: Наименование\n    type: string\n" +
+		"catalogs/Товар.yaml": "name: Товар\nhierarchical: true\nfields:\n  - id: tovar_name\n    name: Наименование\n    type: string\n" +
 			"predefined:\n  - name: Услуга\n    fields:\n      Наименование: Услуга\n",
-		"documents/Приход.yaml": "name: Приход\nfields:\n  - id: prihod-status\n    name: Статус\n    type: enum:Статус\n" +
+		"documents/Приход.yaml": "name: Приход\nfields:\n  - id: prihod_status\n    name: Статус\n    type: enum:Статус\n" +
 			"  - name: Ответственный\n    type: reference:_users\n" +
 			"stages:\n  field: Статус\n  order: [Черновик, Принят]\n  transitions:\n    - { from: Черновик, to: [Принят] }\n" +
-			"tableparts:\n  - name: Товары\n    fields:\n      - id: prihod-tovar\n        name: Товар\n        type: reference:Товар\n" +
+			"tableparts:\n  - name: Товары\n    fields:\n      - id: prihod_tovar\n        name: Товар\n        type: reference:Товар\n" +
 			"      - name: Количество\n        type: number\n",
 		"registers/Остатки.yaml": deployLockRegister(false),
 		"inforegs/Цены.yaml": "name: Цены\nperiodic: true\ndimensions:\n  - name: Товар\n    type: reference:Товар\n" +
@@ -85,10 +85,10 @@ func deployLockProject(t *testing.T) string {
 // deployLockRegister — регистр Остатки; withSum добавляет ресурс Сумма, то
 // есть настоящее изменение схемы рег_остатки.
 func deployLockRegister(withSum bool) string {
-	body := "name: Остатки\ndimensions:\n  - id: ost-sklad\n    name: Склад\n    type: string\n" +
-		"resources:\n  - id: ost-kolvo\n    name: Количество\n    type: number\n"
+	body := "name: Остатки\ndimensions:\n  - id: ost_sklad\n    name: Склад\n    type: string\n" +
+		"resources:\n  - id: ost_kolvo\n    name: Количество\n    type: number\n"
 	if withSum {
-		body += "  - id: ost-summa\n    name: Сумма\n    type: number\n"
+		body += "  - id: ost_summa\n    name: Сумма\n    type: number\n"
 	}
 	return body + "totals:\n  enabled: true\n"
 }

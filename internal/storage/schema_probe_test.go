@@ -127,13 +127,13 @@ func loadProbeEntity(t *testing.T, dir, name, body string, kind metadata.Kind) *
 }
 
 const (
-	probeCatalogFields = "name: Товар\nhierarchical: true\nfields:\n  - id: tovar-name\n    name: Наименование\n    type: string\n" +
+	probeCatalogFields = "name: Товар\nhierarchical: true\nfields:\n  - id: tovar_name\n    name: Наименование\n    type: string\n" +
 		"  - name: ЕдиницаИзмерения\n    type: string\n"
 	probeCatalogPredefined = "predefined:\n  - name: Услуга\n    fields:\n      Наименование: Услуга\n"
-	probeDocumentYAML      = "name: Приход\nfields:\n  - id: prihod-status\n    name: Статус\n    type: enum:Статус\n" +
+	probeDocumentYAML      = "name: Приход\nfields:\n  - id: prihod_status\n    name: Статус\n    type: enum:Статус\n" +
 		"  - name: Склад\n    type: string\n" +
 		"stages:\n  field: Статус\n  order: [Черновик, Принят]\n  transitions:\n    - { from: Черновик, to: [Принят] }\n" +
-		"tableparts:\n  - name: Товары\n    fields:\n      - id: prihod-tovar\n        name: Товар\n        type: reference:Товар\n" +
+		"tableparts:\n  - name: Товары\n    fields:\n      - id: prihod_tovar\n        name: Товар\n        type: reference:Товар\n" +
 		"      - name: Количество\n        type: number\n"
 )
 
@@ -164,7 +164,7 @@ func TestUnchangedEntityMigratesWithoutSchemaChange(t *testing.T) {
 
 		// Новое поле шапки и новое поле табличной части: пробный прогон
 		// отказывается, не оставив в базе ничего.
-		catalog = loadProbeEntity(t, dir, "Товар", probeCatalogFields+"  - id: tovar-art\n    name: Артикул\n    type: string\n"+probeCatalogPredefined, metadata.KindCatalog)
+		catalog = loadProbeEntity(t, dir, "Товар", probeCatalogFields+"  - id: tovar_art\n    name: Артикул\n    type: string\n"+probeCatalogPredefined, metadata.KindCatalog)
 		document = loadProbeEntity(t, dir, "Приход", probeDocumentYAML+"      - name: Цена\n        type: number\n", metadata.KindDocument)
 		for _, e := range []*metadata.Entity{catalog, document} {
 			done, err := db.migrateEntityWithoutLocks(ctx, e, nil)

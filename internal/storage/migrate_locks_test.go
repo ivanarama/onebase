@@ -117,16 +117,16 @@ func loadLocksProject(t *testing.T) *project.Project {
 		"enums/Статус.yaml": "name: Статус\nvalues:\n  - Черновик\n  - Принят\n",
 		"constants/к.yaml":  "constants:\n  - name: Ставка\n    type: number\n    default: 20\n",
 		"catalogs/ТоварБлокировок.yaml": "name: ТоварБлокировок\nhierarchical: true\nfields:\n" +
-			"  - id: tovar-name\n    name: Наименование\n    type: string\n" +
+			"  - id: tovar_name\n    name: Наименование\n    type: string\n" +
 			"predefined:\n  - name: Услуга\n    fields:\n      Наименование: Услуга\n",
 		"documents/ПриходБлокировок.yaml": "name: ПриходБлокировок\nfields:\n" +
-			"  - id: prihod-status\n    name: Статус\n    type: enum:Статус\n" +
+			"  - id: prihod_status\n    name: Статус\n    type: enum:Статус\n" +
 			"  - name: Ответственный\n    type: reference:_users\n" +
 			"stages:\n  field: Статус\n  order: [Черновик, Принят]\n  transitions:\n    - { from: Черновик, to: [Принят] }\n" +
-			"tableparts:\n  - name: Товары\n    fields:\n      - id: prihod-tovar\n        name: Товар\n        type: reference:ТоварБлокировок\n" +
+			"tableparts:\n  - name: Товары\n    fields:\n      - id: prihod_tovar\n        name: Товар\n        type: reference:ТоварБлокировок\n" +
 			"      - name: Количество\n        type: number\n",
-		"registers/ОстаткиБлокировок.yaml": "name: ОстаткиБлокировок\ndimensions:\n  - id: ost-sklad\n    name: Склад\n    type: string\n" +
-			"resources:\n  - id: ost-kolvo\n    name: Количество\n    type: number\ntotals:\n  enabled: true\n",
+		"registers/ОстаткиБлокировок.yaml": "name: ОстаткиБлокировок\ndimensions:\n  - id: ost_sklad\n    name: Склад\n    type: string\n" +
+			"resources:\n  - id: ost_kolvo\n    name: Количество\n    type: number\ntotals:\n  enabled: true\n",
 		"inforegs/ЦеныБлокировок.yaml": "name: ЦеныБлокировок\nperiodic: true\ndimensions:\n  - name: Товар\n    type: reference:ТоварБлокировок\n" +
 			"resources:\n  - name: Цена\n    type: number\n",
 		"accounts/Основной.yaml": "name: Основной\naccounts:\n  - code: \"41\"\n    name: Товары\n    kind: active\n" +
