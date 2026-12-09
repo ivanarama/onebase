@@ -18,19 +18,26 @@ var kerberosAcceptor string
 
 // Each pre-authentication exchange starts a process with native libraries.
 // Bound both simultaneous processes and their lifetime, including on disconnect.
-var kerberosAcceptSlots = make(chan struct{}, 4)
+// A login that finds every slot busy waits up to kerberosAcceptWait in a queue
+// of kerberosAcceptQueue logins instead of failing at once.
+const (
+	kerberosAcceptWorkers = 4
+	kerberosAcceptQueue   = 32
+	kerberosAcceptWait    = 3 * time.Second
+)
+
+var kerberosAcceptSlots = newAcceptSlots(kerberosAcceptWorkers, kerberosAcceptQueue, kerberosAcceptWait)
 
 func acceptWindowsTicket(ctx context.Context, settings DomainSettings, ticket []byte) (string, []byte, error) {
 	realm, keytab := settings.Realm, settings.Keytab
 	if realm == "" || !filepath.IsAbs(keytab) || len(ticket) == 0 || len(ticket) > maxWindowsTicket {
 		return "", nil, errors.New("вход через Kerberos: отсутствует конфигурация или неверный размер билета")
 	}
-	select {
-	case kerberosAcceptSlots <- struct{}{}:
-		defer func() { <-kerberosAcceptSlots }()
-	default:
-		return "", nil, errors.New("вход через Kerberos: сервер обрабатывает другие запросы входа")
+	release, err := kerberosAcceptSlots.acquire(ctx)
+	if err != nil {
+		return "", nil, err
 	}
+	defer release()
 
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
