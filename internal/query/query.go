@@ -159,7 +159,13 @@ func sourcePermKind(typeUpper string) string {
 
 // Compile translates a 1C-style query to PostgreSQL SQL.
 func Compile(src string, opts CompileOpts) (Result, error) {
-	tokens, limit, hasLimit, err := extractFirstN(tokenize(src))
+	// Псевдонимы-ключевые слова разбираются до всех проходов: каждый из них
+	// узнаёт ключевое слово по написанию (см. keyword_aliases.go).
+	tokens, err := renameKeywordSourceAliases(tokenize(src))
+	if err != nil {
+		return Result{}, err
+	}
+	tokens, limit, hasLimit, err := extractFirstN(tokens)
 	if err != nil {
 		return Result{}, err
 	}
