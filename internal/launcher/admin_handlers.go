@@ -160,7 +160,7 @@ func (h *handler) cfgAdminUsers(w http.ResponseWriter, r *http.Request) {
     <strong id="cfg-windows-title">` + windowsAuthLabel + ` · <span id="cfg-windows-login"></span></strong>
     <label><input type="checkbox" name="enabled" onchange="this.form.elements.account.disabled=!this.checked"> ` + windowsAuthLabel + `</label>
     <label>` + escHTML(tr(lang, "Учётная запись Windows")) + `
-      <input type="text" name="account" placeholder="DOMAIN\user" required autocomplete="off" spellcheck="false" style="display:block;width:100%;margin-top:4px;padding:5px">
+      <input type="text" name="account" placeholder="` + escHTML(tr(lang, "ДОМЕН\\пользователь")) + `" required autocomplete="off" spellcheck="false" style="display:block;width:100%;margin-top:4px;padding:5px">
     </label>
     <div role="alert" style="color:#b91c1c"></div>
     <div style="display:flex;gap:8px;justify-content:flex-end">

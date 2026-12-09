@@ -62,3 +62,34 @@ func TestCfgAdminWindowsAccount(t *testing.T) {
 		t.Fatalf("Enterprise accepted a cleared SID or returned an unexpected error: %v", err)
 	}
 }
+
+// Отказы, которые даёт сама Windows (имени нет, учётная запись уже занята),
+// тоже приходят на языке интерфейса Конфигуратора. Хвост с текстом ошибки ОС
+// не переводится — переводится наша часть сообщения.
+func TestCfgAdminWindowsAccountOSRejectionsFollowInterfaceLanguage(t *testing.T) {
+	f := newDomainConfigurator(t, "windows-binding-os-i18n")
+	f.acceptLanguage = "en"
+	account, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const binding = "users/windows-account"
+	// BUILTIN — локальный встроенный домен: поиск несуществующего имени в нём
+	// не уходит к контроллеру домена.
+	missing := map[string]any{"id": f.operator.ID, "enabled": true, "account": `BUILTIN\onebase-no-such-account`}
+	body := f.request(t, binding, f.adminToken, missing, http.StatusBadRequest)
+	if got := cfgErrorText(t, body); !strings.HasPrefix(got, "Windows account not found: ") {
+		t.Errorf("unknown account rejected with %q", got)
+	}
+
+	f.request(t, binding, f.adminToken, map[string]any{"id": f.operator.ID, "enabled": true, "account": account.Username}, http.StatusOK)
+	second, err := f.repo.Create(t.Context(), "second", "onebase-test-password", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taken := map[string]any{"id": second.ID, "enabled": true, "account": account.Username}
+	body = f.request(t, binding, f.adminToken, taken, http.StatusBadRequest)
+	if got, want := cfgErrorText(t, body), "This Windows account is already bound to another user"; got != want {
+		t.Errorf("account bound twice rejected with %q, want %q", got, want)
+	}
+}
