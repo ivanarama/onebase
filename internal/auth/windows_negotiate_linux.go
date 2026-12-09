@@ -5,7 +5,6 @@ import (
 	"context"
 	_ "embed"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -48,16 +47,8 @@ func acceptWindowsTicket(ctx context.Context, settings DomainSettings, ticket []
 	}
 	output, err := cmd.Output()
 	if err != nil {
-		var exited *exec.ExitError
-		if errors.As(err, &exited) {
-			switch exited.ExitCode() {
-			case 2:
-				return "", nil, errors.New("вход через Kerberos: требуются пакеты python3-gssapi и python3-samba")
-			case 3:
-				return "", nil, errors.New("вход через Kerberos: проверьте права на keytab и наличие в нём принципала службы")
-			}
-		}
-		return "", nil, fmt.Errorf("вход через Kerberos: проверка билета: %w", err)
+		// Поломку помощника видно в обычном журнале, отклонённый билет — в Debug.
+		return "", nil, kerberosHelperFailure(ctx, err)
 	}
 	sid, reply, ok := bytes.Cut(output, []byte{'\n'})
 	if !ok || !validDomainUserSID(string(sid)) || len(reply) > maxWindowsTicket {
