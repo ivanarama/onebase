@@ -2,6 +2,7 @@ package report
 
 import (
 	"os"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -82,6 +83,65 @@ type Measure struct {
 	Align  string `yaml:"align"`  // left|right|center ("" = right)
 	Format string `yaml:"format"` // "" | "#,##0.00" | "#,##0" | "0.0%" и т.п.
 	Expr   string `yaml:"expr"`   // непустое = вычисляемый показатель (DSL-выражение по другим полям)
+}
+
+// MeasureRef — имя, по которому адресуется показатель компоновки, и индекс
+// показателя в Measures.
+type MeasureRef struct {
+	Name  string
+	Index int
+}
+
+// MeasureRefs перечисляет имена, по которым sort, conditional, chart.series и
+// выражения (when, expr) адресуют показатели компоновки, — в порядке приоритета,
+// каждое имя один раз.
+//
+// Сначала поля: так адресуются все существующие отчёты. Поле, по которому
+// объявлено несколько показателей (сумма и среднее «Количество»), указывает на
+// ПЕРВЫЙ объявленный — `onebase check` предупреждает о такой неоднозначности.
+// Затем заголовки (title): ими различают показатели по одному полю. Имя,
+// совпавшее с уже выданным без учёта регистра, второй раз не выдаётся:
+// выражения регистронезависимы, и иначе одно имя в выражении указывало бы на
+// два показателя сразу.
+func MeasureRefs(measures []Measure) []MeasureRef {
+	refs := make([]MeasureRef, 0, 2*len(measures))
+	taken := make(map[string]bool, 2*len(measures))
+	add := func(name string, i int) {
+		key := strings.ToLower(name)
+		if name == "" || taken[key] {
+			return
+		}
+		taken[key] = true
+		refs = append(refs, MeasureRef{Name: name, Index: i})
+	}
+	for i, m := range measures {
+		add(m.Field, i)
+	}
+	for i, m := range measures {
+		add(m.Title, i)
+	}
+	return refs
+}
+
+// MeasureIndex — индекс показателя, на который указывает имя из sort,
+// conditional, chart.series; -1 — такого показателя нет. Имя сравнивается
+// точно, как и прежде: сначала с полями (первый объявленный показатель поля),
+// затем с заголовками по MeasureRefs.
+func MeasureIndex(measures []Measure, name string) int {
+	if name == "" {
+		return -1
+	}
+	for i, m := range measures {
+		if m.Field == name {
+			return i
+		}
+	}
+	for _, ref := range MeasureRefs(measures) {
+		if ref.Name == name {
+			return ref.Index
+		}
+	}
+	return -1
 }
 
 // Totals управляет выводом итогов в отчёте.

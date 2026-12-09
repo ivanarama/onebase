@@ -234,9 +234,8 @@ func crossCells(rows []Row, spec report.Composition, ev Evaluator, wc *warnColle
 //
 // Ячейки/стили ключуются по ИНДЕКСУ показателя (issue #17): два показателя с
 // одинаковым Field, но разным Agg (sum/avg) дают разные значения и не должны
-// схлопываться. Поэтому значение каждого показателя берём независимо: обычные —
-// через aggMeasure по индексу, вычисляемые (Expr) — из field-keyed карты
-// aggregate (зависимости Expr разрешаются по имени поля, как и раньше).
+// схлопываться. Значения берутся из aggregate по индексу, цель правила
+// оформления — показатель по report.MeasureIndex (поле или заголовок).
 //
 // wc собирает предупреждения исполнения показателей/условий (issue #26): прежде
 // кросс-режим терял их (wc=nil) — теперь они прокидываются в CrossResult.Warnings.
@@ -255,21 +254,23 @@ func crossAgg(rows []Row, spec report.Composition, ev Evaluator, wc *warnCollect
 	}
 	cells := map[string]any{}
 	var styles map[string]report.CellStyle
+	targets := ruleTargets(spec)
 	for _, k := range pathOrder {
 		sub := byPath[k]
-		// agg — field-keyed: служит для вычисления Expr и условий оформления.
-		agg, values := aggregate(sub, spec.Measures, ev, wc)
-		st := evalStyles(agg, spec, ev, wc)
+		// Условия оформления видят показатели по тем же именам, что и обычный
+		// свод (measureEnv); оформление ячейки — по индексу показателя.
+		_, values := aggregate(sub, spec.Measures, ev, wc)
+		st, cellSt := evalStyles(measureEnv(spec.Measures, values, nil), spec, targets, ev, wc)
 		p := paths[k]
-		for mi, m := range spec.Measures {
+		for mi := range spec.Measures {
 			ck := colKey(p, mi)
 			cells[ck] = values[mi]
 			if len(st) == 0 {
 				continue
 			}
-			s, ok := st[m.Field]
-			if !ok {
-				s, ok = st[""]
+			s, ok := st[""]
+			if mi < len(cellSt) && cellSt[mi] != nil {
+				s, ok = *cellSt[mi], true
 			}
 			if ok {
 				if styles == nil {
