@@ -250,12 +250,15 @@ type yamlConstants struct {
 	Constants []yamlConstant `yaml:"constants"`
 }
 
+// yamlInfoReg повторяет ключи, которые знает загрузчик регистра сведений
+// (metadata.LoadInfoRegisterFile). Раздела attributes у него нет: ключ,
+// записанный сверх этого набора, при загрузке молча пропадал вместе с полями.
 type yamlInfoReg struct {
 	Name       string      `yaml:"name"`
 	Periodic   bool        `yaml:"periodic,omitempty"`
+	Recorder   bool        `yaml:"recorder,omitempty"`
 	Dimensions []yamlField `yaml:"dimensions"`
 	Resources  []yamlField `yaml:"resources"`
-	Attributes []yamlField `yaml:"attributes,omitempty"`
 }
 
 type yamlAccountReg struct {
@@ -333,15 +336,42 @@ func WriteInfoRegisters(regs []*parser1c.InfoRegMeta, outDir string, notes *Conv
 			Name:       reg.Name,
 			Dimensions: convertFields(reg.Dimensions, notes),
 			Resources:  convertFields(reg.Resources, notes),
-			Attributes: convertFields(reg.Attributes, notes),
+		}
+		// Реквизит регистра сведений 1С, как и ресурс, — неключевое значение
+		// записи: хранится по ключу измерений (и периода) и читается срезом.
+		// Отдельного раздела реквизитов у регистра сведений платформы нет,
+		// поэтому они продолжают список ресурсов, а не теряются.
+		if attrs := convertFields(reg.Attributes, notes); len(attrs) > 0 {
+			obj.Resources = append(obj.Resources, attrs...)
+			names := make([]string, len(attrs))
+			for i, a := range attrs {
+				names[i] = a.Name
+			}
+			notes.TypeWarnings = append(notes.TypeWarnings, fmt.Sprintf("Регистр сведений %s: реквизиты %s перенесены в resources. Отдельного раздела реквизитов у регистра сведений нет; значения хранятся по ключу измерений так же, как ресурсы.", reg.Name, strings.Join(names, ", ")))
 		}
 		switch strings.ToLower(reg.Periodicity) {
 		case "", "nonperiodical":
 		case "second", "day", "month", "quarter", "year", "recorderposition":
 			obj.Periodic = true
-			notes.TypeWarnings = append(notes.TypeWarnings, fmt.Sprintf("Регистр сведений %s: InformationRegisterPeriodicity=%q перенесено как periodic: true. Проверьте заполнение периода в обработчиках: точность и привязка к регистратору в YAML не задаются.", reg.Name, reg.Periodicity))
+			notes.TypeWarnings = append(notes.TypeWarnings, fmt.Sprintf("Регистр сведений %s: InformationRegisterPeriodicity=%q перенесено как periodic: true. Проверьте заполнение периода в обработчиках: точность периода и его привязка к позиции регистратора в YAML не задаются.", reg.Name, reg.Periodicity))
 		default:
 			notes.TypeWarnings = append(notes.TypeWarnings, fmt.Sprintf("Регистр сведений %s: InformationRegisterPeriodicity=%q не распознано. Уточните periodic в YAML перед миграцией.", reg.Name, reg.Periodicity))
+		}
+		switch strings.ToLower(reg.WriteMode) {
+		case "independent":
+		case "recordersubordinate":
+			obj.Recorder = true
+			notes.TypeWarnings = append(notes.TypeWarnings, fmt.Sprintf("Регистр сведений %s: WriteMode=%q перенесено как recorder: true. Записи формирует проведение документа (Движения.%s.Добавить()), программная запись регистра отклоняется.", reg.Name, reg.WriteMode, reg.Name))
+		case "":
+			// Периодичность «по позиции регистратора» 1С допускает только у
+			// подчинённого регистра: независимым такой регистр быть не может,
+			// даже если выгрузка не назвала режим записи явно.
+			if strings.EqualFold(reg.Periodicity, "RecorderPosition") {
+				obj.Recorder = true
+				notes.TypeWarnings = append(notes.TypeWarnings, fmt.Sprintf("Регистр сведений %s: режим записи не указан, но периодичность RecorderPosition бывает только у регистра, подчинённого регистратору, — перенесено как recorder: true.", reg.Name))
+			}
+		default:
+			notes.TypeWarnings = append(notes.TypeWarnings, fmt.Sprintf("Регистр сведений %s: WriteMode=%q не распознан. Уточните recorder в YAML перед миграцией.", reg.Name, reg.WriteMode))
 		}
 		if err := writeYAML(filepath.Join(dir, fileName(reg.Name)+".yaml"), obj); err != nil {
 			return err

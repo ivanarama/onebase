@@ -98,6 +98,7 @@ type InfoRegMeta struct {
 	Name        string
 	Synonym     string
 	Periodicity string // InformationRegisterPeriodicity исходной выгрузки
+	WriteMode   string // WriteMode исходной выгрузки: Independent | RecorderSubordinate
 	Dimensions  []Attribute
 	Resources   []Attribute
 	Attributes  []Attribute
