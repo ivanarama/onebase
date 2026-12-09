@@ -37,10 +37,10 @@ func (db *DB) EnsureScheduledRunsTable(ctx context.Context) error {
 	}
 	// SQLite drivers (modernc.org/sqlite) execute one statement per Exec, so
 	// index creation needs to be split out anyway.
-	if _, err := db.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_scheduled_runs_job ON _scheduled_runs (job_name, started_at DESC)`); err != nil {
+	if err := db.ensureIndex(ctx, `CREATE INDEX IF NOT EXISTS idx_scheduled_runs_job ON _scheduled_runs (job_name, started_at DESC)`); err != nil {
 		return fmt.Errorf("scheduled runs DDL idx job: %w", err)
 	}
-	if _, err := db.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_scheduled_runs_at ON _scheduled_runs (started_at DESC)`); err != nil {
+	if err := db.ensureIndex(ctx, `CREATE INDEX IF NOT EXISTS idx_scheduled_runs_at ON _scheduled_runs (started_at DESC)`); err != nil {
 		return fmt.Errorf("scheduled runs DDL idx at: %w", err)
 	}
 	return nil

@@ -160,7 +160,7 @@ func (r *Repo) EnsureSchema(ctx context.Context) error {
 	}
 	// Unbound users have a NULL SID. Enforce one-to-one bindings even when
 	// administrators update two cards concurrently.
-	if _, err := r.db.Exec(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS ix_users_windows_sid ON _users(windows_sid)`); err != nil {
+	if err := r.db.EnsureIndex(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS ix_users_windows_sid ON _users(windows_sid)`); err != nil {
 		return fmt.Errorf("auth: index _users.windows_sid: %w", err)
 	}
 	// Мультисессии (план 78): служебные метаданные сессии. Колонки nullable без
@@ -188,7 +188,9 @@ func (r *Repo) EnsureSchema(ctx context.Context) error {
 		`CREATE INDEX IF NOT EXISTS ix_sessions_user_id ON _sessions(user_id)`,
 		`CREATE INDEX IF NOT EXISTS ix_sessions_expires_at ON _sessions(expires_at)`,
 	} {
-		if _, err := r.db.Exec(ctx, ddl); err != nil {
+		// Индекс, который уже есть, не трогаем: CREATE INDEX IF NOT EXISTS на
+		// PostgreSQL ждал бы каждую открытую транзакцию сервера с _sessions.
+		if err := r.db.EnsureIndex(ctx, ddl); err != nil {
 			return fmt.Errorf("auth: index _sessions: %w", err)
 		}
 	}

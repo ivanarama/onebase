@@ -54,7 +54,7 @@ func (pgFullText) EnsureSchema(ctx context.Context, db *DB) error {
 	if err := db.AddColumnIfMissing(ctx, ftsTable, "search_tsv", typ); err != nil {
 		return fmt.Errorf("полнотекстовый индекс: search_tsv: %w", err)
 	}
-	if _, err := db.Exec(ctx,
+	if err := db.ensureIndex(ctx,
 		fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_fts_tsv ON %s USING GIN (search_tsv)", ftsTable),
 	); err != nil {
 		return fmt.Errorf("полнотекстовый индекс: GIN: %w", err)

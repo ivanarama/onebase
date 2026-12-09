@@ -36,7 +36,7 @@ func (db *DB) lockHeaderUsersTarget(ctx context.Context, refs []UsersReference) 
 		return err
 	}
 	_, err = db.Exec(ctx, "LOCK TABLE "+quoteIdent(schema)+"."+quoteIdent(metadata.SystemUsersEntity)+" IN SHARE ROW EXCLUSIVE MODE")
-	return err
+	return tableLockError(metadata.SystemUsersEntity, err)
 }
 
 func (db *DB) checkHeaderUsersReferences(ctx context.Context, refs []UsersReference) ([]UsersReferencePlan, error) {

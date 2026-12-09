@@ -162,6 +162,12 @@ func (db *DB) syncAccountRegisterTotals(ctx context.Context, ar *metadata.Accoun
 		if !ar.TotalsUsable() {
 			return db.saveTotalsState(ctx, key, "disabled:"+fingerprint)
 		}
+		// Без ключа итогов, если перестраивать нечего (#2867, см. totalsUpToDate).
+		upToDate, err := db.totalsUpToDate(ctx, metadata.AccountRegTotalsTableLogical(ar.Name), metadata.AccountRegTotalsTableName(ar.Name),
+			key, fingerprint, accountTotalsTurnoverColumns(ar))
+		if err != nil || upToDate {
+			return err
+		}
 		if err := db.AdvisoryXactLock(ctx, []string{"account-totals|" + strings.ToLower(ar.Name)}); err != nil {
 			return err
 		}
@@ -169,16 +175,21 @@ func (db *DB) syncAccountRegisterTotals(ctx context.Context, ar *metadata.Accoun
 	})
 }
 
+// accountTotalsTurnoverColumns — логические имена колонок оборотов Дт/Кт.
+func accountTotalsTurnoverColumns(ar *metadata.AccountRegister) []string {
+	var cols []string
+	for _, r := range ar.Resources {
+		cols = append(cols, accountTotalsDebitLogical(r), accountTotalsCreditLogical(r))
+	}
+	return cols
+}
+
 func (db *DB) ensureAccountTotals(ctx context.Context, ar *metadata.AccountRegister, fingerprint string) error {
 	table := metadata.AccountRegTotalsTableName(ar.Name)
 	if err := db.renameLegacyTable(ctx, metadata.AccountRegTotalsTableLogical(ar.Name)); err != nil {
 		return err
 	}
-	var turnoverCols []string
-	for _, r := range ar.Resources {
-		turnoverCols = append(turnoverCols, accountTotalsDebitLogical(r), accountTotalsCreditLogical(r))
-	}
-	if err := db.renameLegacyColumns(ctx, table, turnoverCols); err != nil {
+	if err := db.renameLegacyColumns(ctx, table, accountTotalsTurnoverColumns(ar)); err != nil {
 		return err
 	}
 	key := accountTotalsMetaKey(ar.Name)
