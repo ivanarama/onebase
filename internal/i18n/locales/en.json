@@ -307,6 +307,7 @@
   "Завершить лаунчер": "Quit launcher",
   "Заголовок": "Title",
   "Загружает файлы из папки в базу данных и применяет миграцию.": "Loads files from a folder into the database and applies migration.",
+  "сервер не запустится с этой конфигурацией: %s": "the server will not start with this configuration: %s",
   "Загружено:": "Uploaded:",
   "Загрузить": "Import",
   "Загрузить из .obz": "Import from .obz",
