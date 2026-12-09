@@ -31,7 +31,9 @@ import (
 // округляется до ближайшего double. Тип результата прежний (REAL), поэтому
 // сравнения и арифметика над суммой в SQL работают как раньше. Граница —
 // вычисления внутри SQL до суммирования: произведение Количество * Цена
-// по-прежнему считается в double.
+// по-прежнему считается в double. Там, где такое вычисление — разность двух
+// сумм (сальдо бухрегистра из итогов, Σ(Дт − Кт)), генератор SQL зовёт
+// ob_sum_diff: обе стороны копятся точно и вычитаются один раз.
 func init() {
 	sqlite.MustRegisterFunction("sum", &sqlite.FunctionImpl{
 		NArgs:         1,
@@ -44,6 +46,12 @@ func init() {
 		NArgs: 2, Deterministic: true,
 		MakeAggregate: func(sqlite.FunctionContext) (sqlite.AggregateFunction, error) {
 			return &rollupSum{}, nil
+		},
+	})
+	sqlite.MustRegisterFunction("ob_sum_diff", &sqlite.FunctionImpl{
+		NArgs: 2, Deterministic: true,
+		MakeAggregate: func(sqlite.FunctionContext) (sqlite.AggregateFunction, error) {
+			return &exactSumDiff{}, nil
 		},
 	})
 }
@@ -109,15 +117,33 @@ func (s *exactSum) WindowValue(*sqlite.FunctionContext) (driver.Value, error) {
 		}
 		return s.special, nil
 	}
-	total := s.big
-	if !s.isBig {
-		total = decimal.New(s.fixed, -s.scale)
-	}
-	f, _ := total.Float64()
+	f, _ := s.total().Float64()
 	return f, nil
 }
 
 func (s *exactSum) Final(*sqlite.FunctionContext) {}
+
+// total — накопленная сумма без потерь: целая, в фиксированной точке или
+// decimal. Бесконечности сюда не входят, их ведёт special.
+func (s *exactSum) total() decimal.Decimal {
+	switch {
+	case !s.approx:
+		return decimal.NewFromInt(s.iSum)
+	case s.isBig:
+		return s.big
+	}
+	return decimal.New(s.fixed, -s.scale)
+}
+
+// float — сумма как double: бесконечность как есть, иначе точная сумма с
+// одним округлением.
+func (s *exactSum) float() float64 {
+	if s.hasSpecial {
+		return s.special
+	}
+	f, _ := s.total().Float64()
+	return f
+}
 
 func (s *exactSum) add(v driver.Value, remove bool) {
 	n, isInt, ok := sumOperand(v)
@@ -471,3 +497,56 @@ func (s *rollupSum) WindowValue(*sqlite.FunctionContext) (driver.Value, error) {
 	return s.total.String(), nil
 }
 func (*rollupSum) Final(*sqlite.FunctionContext) {}
+
+// exactSumDiff — ob_sum_diff(a, b): точная Σa − Σb.
+//
+// Сальдо бухрегистра из итогов — разность оборотов Дт и Кт по месяцам, а итоги
+// на SQLite лежат REAL-ом. SUM(Дт − Кт) вычитал в double в каждой строке ещё до
+// суммирования (0.30 − 0.10 = 0.19999999999999998), и счёт, закрытый копейками
+// в другом месяце, давал ±2e-17 вместо нуля — проходил отбор «<> 0». Здесь
+// каждая сторона копится как в точном sum(), а разность берётся один раз.
+//
+// Контракт — как у sum(): строк без значений нет — NULL; NULL в одной колонке —
+// нулевой вклад этой стороны; одни целые — INTEGER (переполнение — ошибка
+// «integer overflow»), иначе REAL с одним округлением; бесконечности — по
+// правилам double, встречные дают NULL.
+type exactSumDiff struct{ a, b exactSum }
+
+func (s *exactSumDiff) Step(_ *sqlite.FunctionContext, args []driver.Value) error {
+	s.a.add(args[0], false)
+	s.b.add(args[1], false)
+	return nil
+}
+
+func (s *exactSumDiff) WindowInverse(_ *sqlite.FunctionContext, args []driver.Value) error {
+	s.a.add(args[0], true)
+	s.b.add(args[1], true)
+	return nil
+}
+
+func (s *exactSumDiff) WindowValue(*sqlite.FunctionContext) (driver.Value, error) {
+	if s.a.cnt <= 0 && s.b.cnt <= 0 {
+		return nil, nil
+	}
+	if s.a.ovrfl || s.b.ovrfl {
+		return nil, errSumIntegerOverflow
+	}
+	if !s.a.approx && !s.b.approx {
+		r, overflow := subInt64(s.a.iSum, s.b.iSum)
+		if overflow {
+			return nil, errSumIntegerOverflow
+		}
+		return r, nil
+	}
+	if s.a.hasSpecial || s.b.hasSpecial {
+		r := s.a.float() - s.b.float()
+		if math.IsNaN(r) {
+			return nil, nil
+		}
+		return r, nil
+	}
+	f, _ := s.a.total().Sub(s.b.total()).Float64()
+	return f, nil
+}
+
+func (*exactSumDiff) Final(*sqlite.FunctionContext) {}

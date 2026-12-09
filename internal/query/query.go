@@ -2578,11 +2578,28 @@ func accountHasFilterArg(args [][]tok) bool {
 	return len(args) >= 2 && len(args[1]) > 0
 }
 
+// accountBalanceSum — сальдо Σ(Дт − Кт) по оборотам из итогов бухрегистра.
+//
+// На PostgreSQL обороты NUMERIC, и разность точна сама по себе. На SQLite итоги
+// лежат REAL-ом, и SUM(Дт − Кт) вычитал в double в каждой строке ещё до
+// суммирования: месяц с 0.30 по дебету и 0.10 по кредиту давал
+// 0.19999999999999998, а счёт, закрытый копейками в другом месяце, — ±2e-17
+// вместо нуля и проходил отбор «СуммаОстаток <> 0». Поэтому там Дт и Кт
+// копятся точной суммой и вычитаются один раз (ob_sum_diff,
+// storage/sqlite_sum.go) — так же точно, как сальдо по проводкам.
+func accountBalanceSum(d storage.Dialect, debit, credit string) string {
+	if d.Name() == "sqlite" {
+		return "ob_sum_diff(" + debit + ", " + credit + ")"
+	}
+	return "SUM(" + debit + " - " + credit + ")"
+}
+
 // genAccountBalancesFromTotals — текущие остатки бухрегистра из предрасчитанных
 // итогов (план 80): сальдо счёта = Σ(Дт − Кт) по всем месяцам. LEFT JOIN на
 // _accounts и набор колонок совпадают с genAccountBalances, чтобы внешний запрос
 // не различал источник (счета без проводок дают строку с нулевым сальдо).
 func (tr *translator) genAccountBalancesFromTotals(ar *metadata.AccountRegister) string {
+	d := dialectOrDefault(tr.opts.Dialect)
 	totals := metadata.AccountRegTotalsTableName(ar.Name)
 	var resCols []string
 	for _, r := range ar.Resources {
@@ -2591,7 +2608,7 @@ func (tr *translator) genAccountBalancesFromTotals(ar *metadata.AccountRegister)
 		resCols = append(resCols,
 			"COALESCE(SUM(t."+dc+"),0) AS "+dc,
 			"COALESCE(SUM(t."+cc+"),0) AS "+cc,
-			"COALESCE(SUM(t."+dc+" - t."+cc+"),0) AS "+col+"остаток",
+			"COALESCE("+accountBalanceSum(d, "t."+dc, "t."+cc)+",0) AS "+col+"остаток",
 		)
 	}
 	selectList := "a.code AS счёт, a.name AS наименование"
@@ -2693,7 +2710,7 @@ func (tr *translator) genAccountBalancesFromTotalsAtMoment(ar *metadata.AccountR
 		dc, cc := col+"_дт", col+"_кт"
 		outer += ", COALESCE(SUM(u." + dc + "),0) AS " + dc +
 			", COALESCE(SUM(u." + cc + "),0) AS " + cc +
-			", COALESCE(SUM(u." + dc + " - u." + cc + "),0) AS " + col + "остаток"
+			", COALESCE(" + accountBalanceSum(d, "u."+dc, "u."+cc) + ",0) AS " + col + "остаток"
 	}
 	// Аргументы inner уже добавлены выше: условие на план стоит в тексте после него.
 	sql := "SELECT " + outer + " FROM _accounts a LEFT JOIN (" + inner + ") u ON u.счёт = a.code WHERE " +
