@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/shopspring/decimal"
+
+	"github.com/ivantit66/onebase/internal/dsl/coltotal"
 )
 
 // ValueTable — in-memory таблица значений (ТаблицаЗначений), аналог типа 1С.
@@ -235,25 +237,21 @@ func (t *ValueTable) sortRows(spec string) {
 	})
 }
 
-// addTableNumber сохраняет прежнее правило пропуска нечисловых ячеек.
+// addTableNumber — шаг «Итог» и «Свернуть». Правило общее с «Итог» табличной
+// части (coltotal.Add, #2873): нечисловые ячейки пропускаются, число вне
+// безопасного диапазона — исключение.
 func addTableNumber(sum decimal.Decimal, value any) decimal.Decimal {
-	d, ok := toDecimal(value)
-	if !ok {
-		return sum
+	next, err := coltotal.Add(sum, value)
+	if err != nil {
+		RaiseUserError("ТаблицаЗначений: " + err.Error())
 	}
-	requireSafeBuiltinDecimal("ТаблицаЗначений", d, maxDecimalQuotientExponent, 0)
-	return sum.Add(d)
+	return next
 }
 
-// A whole total fits the same JSON number contract as other DSL int64 values.
+// A whole total fits the same JSON number contract as other DSL int64 values;
+// the rule is shared with the table part total (coltotal.Result).
 func tableNumberResult(sum decimal.Decimal) any {
-	if sum.IsInteger() {
-		n := sum.BigInt()
-		if n.IsInt64() {
-			return n.Int64()
-		}
-	}
-	return sum
+	return coltotal.Result(sum)
 }
 
 // collapse — Свернуть("КолонкиГруппировки", "КолонкиСуммирования"): группирует
