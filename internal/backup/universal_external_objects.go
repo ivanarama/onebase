@@ -495,8 +495,9 @@ func blobExternalPath(rawID string) (string, error) {
 
 // validateExternalObjectTree checks an exact allowlist rather than merely a
 // total file count. Case-folded keys make an archive portable to Windows while
-// exact rel comparison prevents owner-directory casing from changing meaning
-// when restored on a case-sensitive filesystem.
+// the owner-directory casing keeps its meaning on a case-sensitive filesystem:
+// a file found under a differently cased path is accepted only when the
+// metadata path opens that very file (see sameExternalObjectFile).
 func validateExternalObjectTree(root string, expected externalObjectSet, allowAttachmentTemp bool) error {
 	if strings.TrimSpace(root) == "" {
 		if len(expected) == 0 {
@@ -557,7 +558,13 @@ func validateExternalObjectTree(root string, expected externalObjectSet, allowAt
 			return fmt.Errorf("unreferenced external-object file %q", rel)
 		}
 		if wanted.rel != rel {
-			return fmt.Errorf("external-object path casing mismatch: metadata requires %q, found %q", wanted.rel, rel)
+			same, sameErr := sameExternalObjectFile(root, wanted.rel, filePath)
+			if sameErr != nil {
+				return sameErr
+			}
+			if !same {
+				return fmt.Errorf("external-object path casing mismatch: metadata requires %q, found %q", wanted.rel, rel)
+			}
 		}
 		if entryInfo.Size() != wanted.size {
 			return fmt.Errorf("external-object file %q has size %d, metadata requires %d", rel, entryInfo.Size(), wanted.size)
@@ -573,4 +580,28 @@ func validateExternalObjectTree(root string, expected externalObjectSet, allowAt
 		}
 	}
 	return nil
+}
+
+// sameExternalObjectFile reports whether the metadata path rel below root
+// opens exactly the file found at foundPath. The owner directory is the
+// object name at the moment of upload: after a case-only rename (Product →
+// PRODUCT) new rows name PRODUCT while a case-insensitive filesystem (Windows,
+// macOS) keeps their files in the existing Product directory, and extracting an
+// archive taken on Linux merges Product/ and PRODUCT/ into one directory. Every
+// read goes through the metadata path, so the filesystem itself decides: the
+// same file is a consistent snapshot, while a case-sensitive filesystem finds
+// nothing (or another file) and the mismatch remains an error.
+func sameExternalObjectFile(root, rel, foundPath string) (bool, error) {
+	wanted, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	found, err := os.Lstat(foundPath)
+	if err != nil {
+		return false, err
+	}
+	return os.SameFile(wanted, found), nil
 }

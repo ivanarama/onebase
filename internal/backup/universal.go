@@ -1014,9 +1014,32 @@ func exportAttachmentsExpected(attachmentsDir string, zw *zip.Writer, expected e
 		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 			return fmt.Errorf("unsupported attachment file type: %s", path)
 		}
-		entryPath := "attachments/" + rel
+		// The archive spells each file the way its metadata row addresses it.
+		// On a case-insensitive filesystem an attachment of PRODUCT may live in
+		// the existing Product directory; written as found, it would be
+		// restored on Linux where a read of PRODUCT/<id> cannot find it.
+		archiveRel := rel
+		var wanted externalObjectFile
+		if expected != nil {
+			var ok bool
+			wanted, ok = expected[strings.ToLower(rel)]
+			if !ok {
+				return fmt.Errorf("attachment file %q changed after external-object preflight", rel)
+			}
+			if wanted.rel != rel {
+				same, sameErr := sameExternalObjectFile(attachmentsDir, wanted.rel, path)
+				if sameErr != nil {
+					return sameErr
+				}
+				if !same {
+					return fmt.Errorf("attachment file %q changed after external-object preflight", rel)
+				}
+			}
+			archiveRel = wanted.rel
+		}
+		entryPath := "attachments/" + archiveRel
 		if _, err := portableArchivePath(entryPath, false); err != nil {
-			return fmt.Errorf("non-portable attachment path %q: %w", rel, err)
+			return fmt.Errorf("non-portable attachment path %q: %w", archiveRel, err)
 		}
 		fw, err := zw.Create(entryPath)
 		if err != nil {
@@ -1034,14 +1057,8 @@ func exportAttachmentsExpected(attachmentsDir string, zw *zip.Writer, expected e
 		if closeErr != nil {
 			return closeErr
 		}
-		if expected != nil {
-			wanted, ok := expected[strings.ToLower(rel)]
-			if !ok || wanted.rel != rel {
-				return fmt.Errorf("attachment file %q changed after external-object preflight", rel)
-			}
-			if written != wanted.size {
-				return fmt.Errorf("attachment file %q changed size during export: wrote %d, expected %d", rel, written, wanted.size)
-			}
+		if expected != nil && written != wanted.size {
+			return fmt.Errorf("attachment file %q changed size during export: wrote %d, expected %d", rel, written, wanted.size)
 		}
 		count++
 		return nil
