@@ -17,7 +17,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -223,13 +222,18 @@ type dslIntakeHandler struct {
 
 // Handle реализует intake.Handler.
 func (h *dslIntakeHandler) Handle(ctx context.Context, env intake.Envelope) (intake.HandlerResult, error) {
+	// Конверт для DSL — из исходных байт тем же разбором, что у ПрочитатьJSON:
+	// точные числа и ключи в порядке документа (#2869, #2887).
+	conv, err := interpreter.DecodeJSON(env.Raw)
+	if err != nil {
+		return intake.HandlerResult{}, fmt.Errorf("конверт: %w", err)
+	}
 	dslCtx := ctx
 	cancel := func() {}
 	if h.timeout > 0 {
 		dslCtx, cancel = context.WithTimeout(ctx, h.timeout)
 	}
 	defer cancel()
-	conv := interpreter.JSONValueToDSL(env.Top) // конверт как *Map (как результат ПрочитатьJSON)
 	var msgs []string
 	mc := runtime.NewMovementsCollector("intake", uuid.Nil)
 	dslVars, txState := h.s.buildDSLVarsWithMessagesTx(dslCtx, mc, &msgs)
@@ -237,10 +241,7 @@ func (h *dslIntakeHandler) Handle(ctx context.Context, env intake.Envelope) (int
 	dslVars["Конверт"] = conv
 	dslVars["Envelope"] = conv
 
-	var (
-		result any
-		err    error
-	)
+	var result any
 	if h.timeout > 0 {
 		result, err = h.s.interp.CallSandboxed(h.proc, nil, []any{conv},
 			interpreter.SandboxProfile{Context: dslCtx, MaxWallClock: h.timeout}, dslVars)
@@ -269,7 +270,9 @@ func mapHandlerResult(result any) intake.HandlerResult {
 	}
 	var br map[string]any
 	if data, err := interpreter.MarshalDSLValue(result); err == nil {
-		_ = json.Unmarshal(data, &br) // объект → map; иначе br = nil
+		// Объект → map, числа без float64: результат уходит и в ответ
+		// отправителю, и в строку идемпотентности для повторной доставки.
+		br = intake.DecodeBusinessResult(data)
 	}
 	ref := ""
 	for key, value := range br {

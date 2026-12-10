@@ -14,8 +14,6 @@ package intake
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,17 +73,19 @@ type MessageSource interface {
 	Name() string
 }
 
-// Envelope — разобранный единый конверт входящего события.
+// Envelope — разобранный единый конверт входящего события. Числа в Top и
+// Payload — json.Number: литерал ровно так, как его прислал отправитель.
 type Envelope struct {
 	Top     map[string]any // весь конверт (event_id, source, aggregate, payload, …)
 	Payload map[string]any // тело события (конверт.payload)
 	Raw     []byte         // исходные байты — сохраняются в карантин как есть
 }
 
-// ParseEnvelope разбирает сырой JSON-конверт.
+// ParseEnvelope разбирает сырой JSON-конверт. Числа не проходят через float64
+// (#2869), см. exact_numbers.go.
 func ParseEnvelope(raw []byte) (Envelope, error) {
 	var top map[string]any
-	if err := json.Unmarshal(raw, &top); err != nil {
+	if err := decodeExactJSON(raw, &top); err != nil {
 		return Envelope{}, fmt.Errorf("intake: разбор конверта: %w", err)
 	}
 	env := Envelope{Top: top, Raw: raw}
@@ -98,13 +98,18 @@ func ParseEnvelope(raw []byte) (Envelope, error) {
 }
 
 // Field возвращает строковое значение top-level поля конверта ("" если нет).
+// Число — литералом, как прислано: 9007199254740993, а не округлённое
+// 9.007199254740992e+15.
 func (e Envelope) Field(name string) string {
 	v, ok := e.Top[name]
 	if !ok || v == nil {
 		return ""
 	}
-	if s, ok := v.(string); ok {
-		return s
+	switch x := v.(type) {
+	case string:
+		return x
+	case json.Number:
+		return x.String()
 	}
 	return fmt.Sprintf("%v", v)
 }
@@ -138,7 +143,9 @@ func (e *Engine) inFlightWait() time.Duration {
 
 // Ingest — приём одного события. Машина состояний:
 //  1. канонизировать payload → payload_hash;
-//  2. атомарный insert-if-new строки идемпотентности по (intake, scope, key);
+//  2. атомарный insert-if-new строки идемпотентности по (intake, scope, key)
+//     (событие, принятое до перехода на точные числа, ищется и под прежней
+//     записью ключа — findLegacyRow);
 //  3. строка новая → в одной транзакции запустить обработчик и отметить
 //     processed; ошибка обработчика → откат + карантин;
 //  4. строка есть, hash совпал → прежний результат (Дубль, без обработки);
@@ -154,7 +161,7 @@ func (e *Engine) Ingest(ctx context.Context, in *metadata.Intake, h Handler, env
 	if err != nil {
 		return Result{Status: StatusRejected, Reason: err.Error()}, nil
 	}
-	hash, err := payloadHash(env.Payload)
+	digest, err := digestPayload(env.Payload)
 	if err != nil {
 		return Result{}, err
 	}
@@ -169,11 +176,25 @@ func (e *Engine) Ingest(ctx context.Context, in *metadata.Intake, h Handler, env
 		ttlExpires = now + ttlSec
 	}
 
+	// Событие, принятое до перехода на точные числа, хранится под прежней
+	// записью ключа: сверяемся с ней прежде, чем занять новую.
+	legacyKey, legacyScope, legacy, err := e.findLegacyRow(ctx, in, env, key, scope, digest, now)
+	if err != nil {
+		return Result{}, err
+	}
+	if legacy {
+		if !schemaVersionMatches(in, env) {
+			return e.quarantine(ctx, in, env, legacyKey, legacyScope, metadata.DLQSchemaMismatch,
+				schemaVersionMismatch(in, env), false)
+		}
+		return e.onExisting(ctx, in, env, legacyKey, legacyScope, digest)
+	}
+
 	inserted, err := e.Store.InsertIntakeLogIfNew(ctx, storage.IntakeLogRow{
 		Intake:        in.Name,
 		Scope:         scope,
 		Key:           key,
-		PayloadHash:   hash,
+		PayloadHash:   digest.exact,
 		Status:        storage.IntakeStatusReceived,
 		CorrelationID: env.CorrelationID(),
 		ReceivedAt:    now,
@@ -183,19 +204,22 @@ func (e *Engine) Ingest(ctx context.Context, in *metadata.Intake, h Handler, env
 		return Result{}, err
 	}
 
-	if in.SchemaVersion != "" && env.Field("schema_version") != in.SchemaVersion {
+	if !schemaVersionMatches(in, env) {
 		return e.quarantine(ctx, in, env, key, scope, metadata.DLQSchemaMismatch,
-			fmt.Sprintf("schema_version: ожидалась %q, получена %q", in.SchemaVersion, env.Field("schema_version")),
-			inserted)
+			schemaVersionMismatch(in, env), inserted)
 	}
 	if !inserted {
-		return e.onExisting(ctx, in, env, key, scope, hash)
+		return e.onExisting(ctx, in, env, key, scope, digest)
 	}
 	return e.process(ctx, in, h, env, key, scope)
 }
 
+func schemaVersionMismatch(in *metadata.Intake, env Envelope) string {
+	return fmt.Sprintf("schema_version: ожидалась %q, получена %q", in.SchemaVersion, env.Field("schema_version"))
+}
+
 // onExisting разбирает случай «ключ уже занят»: дубль, карантин или несовпадение.
-func (e *Engine) onExisting(ctx context.Context, in *metadata.Intake, env Envelope, key, scope, hash string) (Result, error) {
+func (e *Engine) onExisting(ctx context.Context, in *metadata.Intake, env Envelope, key, scope string, digest payloadDigest) (Result, error) {
 	row, found, err := e.Store.GetIntakeLog(ctx, in.Name, scope, key)
 	if err != nil {
 		return Result{}, err
@@ -205,17 +229,17 @@ func (e *Engine) onExisting(ctx context.Context, in *metadata.Intake, env Envelo
 		// сообщаем ошибкой (транспорт переспросит).
 		return Result{}, fmt.Errorf("intake %q: строка идемпотентности исчезла после конфликта", in.Name)
 	}
-	if row.PayloadHash != hash {
+	if !digest.matches(row.PayloadHash) {
 		// Тот же ключ, другое тело — несовпадение. Прежняя строка остаётся как есть,
 		// оскорбительное тело — в карантин на разбор.
 		return e.quarantine(ctx, in, env, key, scope, metadata.DLQSchemaMismatch,
-			fmt.Sprintf("payload_hash: было %s, стало %s", shortHash(row.PayloadHash), shortHash(hash)), false)
+			fmt.Sprintf("payload_hash: было %s, стало %s", shortHash(row.PayloadHash), shortHash(digest.exact)), false)
 	}
 	if row.Status == storage.IntakeStatusQuarantined {
 		return Result{Status: StatusQuarantined, Reason: "already_quarantined", ResultRef: row.ResultRef}, nil
 	}
 	if row.Status == storage.IntakeStatusReceived {
-		return e.waitForExisting(ctx, in.Name, scope, key, hash)
+		return e.waitForExisting(ctx, in.Name, scope, key, digest)
 	}
 	if row.Status != storage.IntakeStatusProcessed {
 		return Result{}, fmt.Errorf("intake %q: неизвестный статус ключа %q: %q", in.Name, key, row.Status)
@@ -223,7 +247,7 @@ func (e *Engine) onExisting(ctx context.Context, in *metadata.Intake, env Envelo
 	return resultFromLog(row, StatusDuplicate), nil
 }
 
-func (e *Engine) waitForExisting(ctx context.Context, intakeName, scope, key, hash string) (Result, error) {
+func (e *Engine) waitForExisting(ctx context.Context, intakeName, scope, key string, digest payloadDigest) (Result, error) {
 	timer := time.NewTimer(e.inFlightWait())
 	defer timer.Stop()
 	ticker := time.NewTicker(10 * time.Millisecond)
@@ -242,7 +266,7 @@ func (e *Engine) waitForExisting(ctx context.Context, intakeName, scope, key, ha
 			if !found {
 				return Result{}, fmt.Errorf("intake %q: строка ключа %q исчезла во время обработки", intakeName, key)
 			}
-			if row.PayloadHash != hash {
+			if !digest.matches(row.PayloadHash) {
 				return Result{}, fmt.Errorf("intake %q: строка ключа %q была заменена во время обработки", intakeName, key)
 			}
 			switch row.Status {
@@ -262,7 +286,7 @@ func (e *Engine) waitForExisting(ctx context.Context, intakeName, scope, key, ha
 func resultFromLog(row storage.IntakeLogRow, status Status) Result {
 	var br map[string]any
 	if row.BusinessResult != "" {
-		_ = json.Unmarshal([]byte(row.BusinessResult), &br)
+		br = DecodeBusinessResult([]byte(row.BusinessResult))
 	}
 	return Result{Status: status, ResultRef: row.ResultRef, BusinessResult: br}
 }
@@ -363,11 +387,12 @@ func (e *Engine) Replay(ctx context.Context, in *metadata.Intake, h Handler, dlq
 	if err != nil {
 		return Result{}, err
 	}
-	hash, err := payloadHash(env.Payload)
+	digest, err := digestPayload(env.Payload)
 	if err != nil {
 		return Result{}, err
 	}
-	if err := e.validateReplayLog(ctx, entry, hash); err != nil {
+	hash, err := e.validateReplayLog(ctx, entry, digest)
+	if err != nil {
 		return Result{}, err
 	}
 
@@ -412,21 +437,24 @@ func (e *Engine) Replay(ctx context.Context, in *metadata.Intake, h Handler, dlq
 	return Result{Status: StatusAccepted, ResultRef: hr.Ref, BusinessResult: hr.BusinessResult}, nil
 }
 
-func (e *Engine) validateReplayLog(ctx context.Context, entry storage.IntakeDLQEntry, hash string) error {
+// validateReplayLog проверяет, что строка ключа ждёт replay этого тела, и
+// возвращает её отпечаток: точный или прежний, если карантин записан до
+// перехода на точные числа. Захват строки сверяет именно его.
+func (e *Engine) validateReplayLog(ctx context.Context, entry storage.IntakeDLQEntry, digest payloadDigest) (string, error) {
 	row, found, err := e.Store.GetIntakeLog(ctx, entry.Intake, entry.Scope, entry.Key)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !found {
-		return fmt.Errorf("intake %q: строка идемпотентности для карантина %q не найдена", entry.Intake, entry.ID)
+		return "", fmt.Errorf("intake %q: строка идемпотентности для карантина %q не найдена", entry.Intake, entry.ID)
 	}
 	if row.Status != storage.IntakeStatusQuarantined {
-		return fmt.Errorf("intake %q: ключ %q имеет статус %q, replay небезопасен", entry.Intake, entry.Key, row.Status)
+		return "", fmt.Errorf("intake %q: ключ %q имеет статус %q, replay небезопасен", entry.Intake, entry.Key, row.Status)
 	}
-	if row.PayloadHash != hash {
-		return fmt.Errorf("intake %q: payload карантина %q не совпадает со строкой идемпотентности", entry.Intake, entry.ID)
+	if !digest.matches(row.PayloadHash) {
+		return "", fmt.Errorf("intake %q: payload карантина %q не совпадает со строкой идемпотентности", entry.Intake, entry.ID)
 	}
-	return nil
+	return row.PayloadHash, nil
 }
 
 func (e *Engine) replayDuplicate(ctx context.Context, entry storage.IntakeDLQEntry) (Result, error) {
@@ -441,11 +469,11 @@ func (e *Engine) replayDuplicate(ctx context.Context, entry storage.IntakeDLQEnt
 	if err != nil {
 		return Result{}, err
 	}
-	hash, err := payloadHash(env.Payload)
+	digest, err := digestPayload(env.Payload)
 	if err != nil {
 		return Result{}, err
 	}
-	if row.PayloadHash != hash {
+	if !digest.matches(row.PayloadHash) {
 		return Result{}, fmt.Errorf("intake %q: ключ карантина %q уже переиспользован после TTL", entry.Intake, entry.ID)
 	}
 	return resultFromLog(row, StatusDuplicate), nil
@@ -455,33 +483,31 @@ func (e *Engine) replayDuplicate(ctx context.Context, entry storage.IntakeDLQEnt
 // idempotency.scope. JSON-массив сохраняет границы значений: пары ["a|b","c"]
 // и ["a","b|c"] не схлопываются в один ключ.
 func (e *Engine) resolveScope(in *metadata.Intake, env Envelope) (string, error) {
+	scope, _, err := scopeOf(in, func(name string) (string, bool) { return env.Field(name), true })
+	return scope, err
+}
+
+// scopeOf — то же пространство ключа по значениям из field. exact=false, если
+// хоть одно значение неоднозначно (см. Envelope.legacyField).
+func scopeOf(in *metadata.Intake, field func(name string) (string, bool)) (string, bool, error) {
 	if len(in.Idempotency.Scope) == 0 {
-		return "", nil
+		return "", true, nil
 	}
+	exact := true
 	parts := make([]string, 0, len(in.Idempotency.Scope))
 	for _, s := range in.Idempotency.Scope {
-		value := env.Field(s)
+		value, ok := field(s)
 		if value == "" {
-			return "", fmt.Errorf("missing_idempotency_scope:%s", s)
+			return "", false, fmt.Errorf("missing_idempotency_scope:%s", s)
 		}
+		exact = exact && ok
 		parts = append(parts, value)
 	}
 	data, err := json.Marshal(parts)
 	if err != nil {
-		return "", fmt.Errorf("intake: канонизация scope: %w", err)
+		return "", false, fmt.Errorf("intake: канонизация scope: %w", err)
 	}
-	return string(data), nil
-}
-
-// payloadHash канонизирует payload (JSON с отсортированными ключами —
-// encoding/json сортирует ключи map детерминированно) и берёт sha256.
-func payloadHash(payload map[string]any) (string, error) {
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return "", fmt.Errorf("intake: канонизация payload: %w", err)
-	}
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:]), nil
+	return string(data), exact, nil
 }
 
 func marshalResult(m map[string]any) string {

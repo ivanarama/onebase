@@ -112,12 +112,14 @@ func (r *DSLServiceRequest) CallMethod(name string, args []any) any {
 		// склеивать значения в строку хуже, чем не поддерживать их вовсе.
 		return r.formData()
 	case "телоjson", "bodyjson", "прочитатьтелокакjson":
-		// Удобство сверх 1С: сразу разобрать тело как JSON в Структуру/Массив.
-		var raw any
-		if err := json.Unmarshal(r.body, &raw); err != nil {
+		// Удобство сверх 1С: сразу разобрать тело как JSON. Разбор тот же, что
+		// у ПрочитатьJSON (#2869): иначе одно тело давало бы здесь округлённые
+		// числа и случайный порядок ключей, а там — точные.
+		v, err := DecodeJSON(r.body)
+		if err != nil {
 			panic(userError{Msg: "HTTPСервисЗапрос.ТелоJSON: " + err.Error()})
 		}
-		return jsonToValue(raw)
+		return v
 	}
 	panic(userError{Msg: "HTTPСервисЗапрос: неизвестный метод " + name})
 }
