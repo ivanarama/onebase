@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -177,51 +178,38 @@ func toFloatForCell(v any) float64 {
 // rouble precision is enough for a dashboard summary. KPI cards keep the full
 // "x,xx ₽" form (see runner.formatMoney).
 func formatMoneyForCell(v any) string {
-	f := toFloatForCell(v)
-	neg := f < 0
-	if neg {
-		f = -f
-	}
-	whole := int64(f + 0.5)
-	s := groupThousands(whole)
-	if neg {
-		s = "-" + s
-	}
-	return s + " ₽"
+	return formatIntForCell(v) + " ₽"
 }
 
+// formatIntForCell — целое с разрядами для ячейки list-виджета. Округление —
+// math.Round (половина — от нуля), знак ставит groupThousands. Поэтому −0,4
+// показывается «0»: прежний код ставил минус до округления и печатал «-0».
 func formatIntForCell(v any) string {
-	f := toFloatForCell(v)
-	neg := f < 0
-	if neg {
-		f = -f
-	}
-	whole := int64(f + 0.5)
-	s := groupThousands(whole)
-	if neg {
-		return "-" + s
-	}
-	return s
+	return groupThousands(int64(math.Round(toFloatForCell(v))))
 }
 
+// groupThousands делит целое на разряды пробелом: −1234567 → «-1 234 567».
+// Знак отделяется до разбивки: иначе у числа, где цифр кратно трём, минус
+// становился отдельной «группой» и печатался через пробел — «- 400» (#2889).
+// Разбивается строковая запись, а не модуль числа: модуль math.MinInt64 в
+// int64 не помещается.
 func groupThousands(n int64) string {
-	s := fmt.Sprintf("%d", n)
-	if len(s) <= 3 {
-		return s
+	digits := strconv.FormatInt(n, 10)
+	sign := ""
+	if n < 0 {
+		sign, digits = "-", digits[1:]
+	}
+	head := len(digits) % 3
+	if head == 0 {
+		head = 3
 	}
 	var b strings.Builder
-	rem := len(s) % 3
-	if rem > 0 {
-		b.WriteString(s[:rem])
-		if len(s) > rem {
-			b.WriteByte(' ')
-		}
-	}
-	for i := rem; i < len(s); i += 3 {
-		b.WriteString(s[i : i+3])
-		if i+3 < len(s) {
-			b.WriteByte(' ')
-		}
+	b.Grow(len(sign) + len(digits) + len(digits)/3)
+	b.WriteString(sign)
+	b.WriteString(digits[:head])
+	for i := head; i < len(digits); i += 3 {
+		b.WriteByte(' ')
+		b.WriteString(digits[i : i+3])
 	}
 	return b.String()
 }
