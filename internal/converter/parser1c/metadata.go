@@ -34,6 +34,7 @@ type xmlProperties struct {
 	NumberPeriodicity              string `xml:"NumberPeriodicity"`
 	RegisterType                   string `xml:"RegisterType"`
 	InformationRegisterPeriodicity string `xml:"InformationRegisterPeriodicity"`
+	WriteMode                      string `xml:"WriteMode"`
 	Posting                        string `xml:"Posting"`
 }
 
@@ -111,6 +112,7 @@ type xmlV8ObjProps struct {
 	NumberPeriodicity              string `xml:"NumberPeriodicity"`
 	RegisterType                   string `xml:"RegisterType"`
 	InformationRegisterPeriodicity string `xml:"InformationRegisterPeriodicity"`
+	WriteMode                      string `xml:"WriteMode"`
 	Posting                        string `xml:"Posting"`
 }
 
@@ -700,6 +702,7 @@ func parseInfoRegisters(dir string) ([]*InfoRegMeta, error) {
 			result = append(result, &InfoRegMeta{
 				Name:        orDefault(obj.Props.Name, name),
 				Periodicity: strings.TrimSpace(obj.Props.InformationRegisterPeriodicity),
+				WriteMode:   strings.TrimSpace(obj.Props.WriteMode),
 				Dimensions:  convertV83Attrs(obj.ChildObjects.Dimensions),
 				Resources:   convertV83Attrs(obj.ChildObjects.Resources),
 				Attributes:  convertV83Attrs(obj.ChildObjects.Attributes),
@@ -718,6 +721,7 @@ func parseInfoRegisters(dir string) ([]*InfoRegMeta, error) {
 		result = append(result, &InfoRegMeta{
 			Name: orDefault(props.Name, name), Synonym: props.Synonym.Content,
 			Periodicity: strings.TrimSpace(props.InformationRegisterPeriodicity),
+			WriteMode:   strings.TrimSpace(props.WriteMode),
 			Dimensions:  convertAttrs(props.Dimensions), Resources: convertAttrs(props.Resources), Attributes: convertAttrs(props.Attributes),
 		})
 	}
