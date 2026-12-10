@@ -1100,6 +1100,8 @@
   "Скрыть панель": "Hide panel",
   "Выберите строку": "Select a row",
   "виртуальная таблица %q требует круглые скобки: .%s(...)": "virtual table %q requires parentheses: .%s(...)",
+  "«%s» перед точкой — ключевое слово языка запросов, а псевдонимом источника («… КАК %s») оно в запросе не объявлено": "«%s» before a dot is a query language keyword and is not declared as a source alias («… КАК %s») in this query",
+  "«%s» — ключевое слово языка запросов, псевдонимом колонки результата («… КАК %s») оно быть не может: выберите другое имя": "«%s» is a query language keyword and cannot be a result column alias («… КАК %s»): choose another name",
   "внешний": "external",
   "внешняя": "external",
   "все": "all",
