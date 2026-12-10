@@ -76,6 +76,7 @@ func RunFullWithOptions(dir string, opts Options) Result {
 		}
 		issues = append(issues, CheckCrossRefs(proj, roles)...)
 		issues = append(issues, CheckUserCardPolicies(dir, proj, roles)...)
+		warnings = append(warnings, CheckReportMeasureRefs(proj)...)
 		warnings = append(warnings, CheckFieldTypes(proj)...)
 		warnings = append(warnings, CheckLayoutWarnings(proj)...)
 		warnings = append(warnings, CheckFormFieldFormat(proj)...)

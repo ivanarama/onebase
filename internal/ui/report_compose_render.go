@@ -83,11 +83,15 @@ func (h *htmlComposeSink) groupMarker(level int) string {
 }
 
 // measureCells выводит ячейки показателей строки: выравнивание + условное
-// оформление по styles[поле]. Общий код для строк группы, подытога и детали
-// (раньше один и тот же цикл был скопирован трижды).
-func (h *htmlComposeSink) measureCells(vals map[string]any, values []any, styles map[string]report.CellStyle) {
+// оформление по индексу показателя (styles[i]): у двух показателей одного поля
+// оформление своё. Общий код для строк группы, подытога и детали (раньше один и
+// тот же цикл был скопирован трижды).
+func (h *htmlComposeSink) measureCells(vals map[string]any, values []any, styles []*report.CellStyle) {
 	for i, m := range h.spec.Measures {
-		cell := joinStyles(measureAlign(m), cssOf(styles[m.Field]))
+		cell := measureAlign(m)
+		if i < len(styles) && styles[i] != nil {
+			cell = joinStyles(cell, cssOf(*styles[i]))
+		}
 		h.b.WriteString(`<td class="num" style="` + html.EscapeString(cell) + `">` + html.EscapeString(fmtMeasure(composedCell(vals, values, i, m.Field), m)) + `</td>`)
 	}
 }
@@ -97,7 +101,7 @@ func (h *htmlComposeSink) group(g *compose.Group, level int, path string) {
 	rowStyle := joinStyles(cssOf(g.Styles[""]), h.hiddenStyle(level))
 	fmt.Fprintf(h.b, `<tr class="grp" data-group="%s" data-level="%d" style="%s"><td style="%s">%s %s</td>`,
 		html.EscapeString(path), level, html.EscapeString(rowStyle), pad, h.groupMarker(level), html.EscapeString(fmtVal(g.Key)))
-	h.measureCells(g.Subtotals, g.MeasureValues, g.Styles)
+	h.measureCells(g.Subtotals, g.MeasureValues, g.MeasureStyles)
 	h.b.WriteString(`</tr>`)
 }
 
@@ -118,7 +122,7 @@ func (h *htmlComposeSink) detail(d compose.DetailRow, level int, path string) {
 	if !linked {
 		fmt.Fprintf(h.b, `<td style="padding-left:%dpx"></td>`, 8+level*18)
 	}
-	h.measureCells(d.Values, nil, d.Styles)
+	h.measureCells(d.Values, nil, d.MeasureStyles)
 	h.b.WriteString(`</tr>`)
 }
 
@@ -126,7 +130,7 @@ func (h *htmlComposeSink) subtotal(g *compose.Group, level int, path string) {
 	rowStyle := joinStyles(cssOf(g.Styles[""]), h.hiddenStyle(level))
 	fmt.Fprintf(h.b, `<tr class="subtotal" data-parent="%s" style="%s"><td style="padding-left:%dpx">··· Итого: %s ···</td>`,
 		html.EscapeString(path), html.EscapeString(rowStyle), 8+level*18, html.EscapeString(fmtVal(g.Key)))
-	h.measureCells(g.Subtotals, g.MeasureValues, g.Styles)
+	h.measureCells(g.Subtotals, g.MeasureValues, g.MeasureStyles)
 	h.b.WriteString(`</tr>`)
 }
 
@@ -224,6 +228,13 @@ func buildComposedChart(res *compose.Result, c *report.ChartSpec, rows []compose
 	}
 	cd := &widget.ChartData{Kind: c.Type}
 	fields := seriesFields(c)
+	// Ряд — показатель по имени (поле или заголовок, report.MeasureIndex);
+	// значение берётся по индексу показателя, как в таблице: по имени поля из
+	// двух показателей одного поля доступен только один.
+	idx := make([]int, len(fields))
+	for i, sf := range fields {
+		idx[i] = report.MeasureIndex(spec.Measures, sf)
+	}
 
 	byGrouping := c.Category == "" || (len(spec.Groupings) > 0 && c.Category == spec.Groupings[0])
 	if byGrouping {
@@ -233,10 +244,10 @@ func buildComposedChart(res *compose.Result, c *report.ChartSpec, rows []compose
 		for _, g := range res.Groups {
 			cd.XAxis = append(cd.XAxis, fmtVal(g.Key))
 		}
-		for _, sf := range fields {
+		for i, sf := range fields {
 			s := widget.ChartSeries{Name: sf}
 			for _, g := range res.Groups {
-				s.Data = append(s.Data, composeFloat(g.Subtotals[sf]))
+				s.Data = append(s.Data, composeFloat(measureValueAt(g.MeasureValues, idx[i])))
 			}
 			cd.Series = append(cd.Series, s)
 		}
@@ -249,21 +260,30 @@ func buildComposedChart(res *compose.Result, c *report.ChartSpec, rows []compose
 	if len(rows) > res.RowCount {
 		rows = rows[:res.RowCount]
 	}
-	keys, subtotals := compose.GroupByField(rows, spec, c.Category, ev)
+	keys, values := compose.GroupByField(rows, spec, c.Category, ev)
 	if len(keys) == 0 {
 		return nil
 	}
 	for _, k := range keys {
 		cd.XAxis = append(cd.XAxis, fmtVal(k))
 	}
-	for _, sf := range fields {
+	for i, sf := range fields {
 		s := widget.ChartSeries{Name: sf}
 		for _, k := range keys {
-			s.Data = append(s.Data, composeFloat(subtotals[k][sf]))
+			s.Data = append(s.Data, composeFloat(measureValueAt(values[k], idx[i])))
 		}
 		cd.Series = append(cd.Series, s)
 	}
 	return widget.EChartsOption(cd)
+}
+
+// measureValueAt — значение показателя по индексу; имя ряда, не ставшее
+// показателем (idx < 0), даёт пустое значение, как раньше отсутствующий ключ.
+func measureValueAt(values []any, idx int) any {
+	if idx < 0 || idx >= len(values) {
+		return nil
+	}
+	return values[idx]
 }
 
 // seriesFields выбирает поля рядов: круговая — один ряд по первому показателю,

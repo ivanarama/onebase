@@ -68,10 +68,19 @@ func (w *warnCollector) add(msg string) {
 	w.msgs = append(w.msgs, msg)
 }
 
+// Group — группа свода.
+//
+// Значения и оформление показателей адресуются ИНДЕКСОМ показателя
+// (MeasureValues, MeasureStyles): два показателя по одному полю — сумма и
+// среднее «Количество» — разные столбцы. Subtotals и Styles ключуются именем и
+// остались для совместимости JSON: в Subtotals поле, объявленное в нескольких
+// показателях, несёт значение первого из них (report.MeasureRefs), в Styles
+// ключ — имя цели правила как оно записано, "" — вся строка.
 type Group struct {
 	Field         string                      `json:"field"`
 	Key           any                         `json:"key"`
 	MeasureValues []any                       `json:"measure_values,omitempty"`
+	MeasureStyles []*report.CellStyle         `json:"measure_styles,omitempty"`
 	Subtotals     map[string]any              `json:"subtotals"`
 	Count         int                         `json:"count"`
 	Children      []*Group                    `json:"children,omitempty"`
@@ -80,8 +89,9 @@ type Group struct {
 }
 
 type DetailRow struct {
-	Values map[string]any              `json:"values"`
-	Styles map[string]report.CellStyle `json:"styles,omitempty"` // ключ "" = стиль на всю строку
+	Values        map[string]any              `json:"values"`
+	MeasureStyles []*report.CellStyle         `json:"measure_styles,omitempty"` // оформление ячеек по индексу показателя
+	Styles        map[string]report.CellStyle `json:"styles,omitempty"`         // ключ "" = стиль на всю строку
 }
 
 func Compose(rows []Row, spec report.Composition, ev Evaluator) (*Result, error) {
@@ -177,6 +187,7 @@ func buildGroups(rows []Row, spec report.Composition, level int, ev Evaluator, w
 		buckets[k] = append(buckets[k], r)
 	}
 	groups := make([]*Group, 0, len(order))
+	targets := ruleTargets(spec)
 	for _, k := range order {
 		gr := &Group{
 			Field: field,
@@ -188,12 +199,11 @@ func buildGroups(rows []Row, spec report.Composition, level int, ev Evaluator, w
 		// собственному полю группировки (field→Key) — чтобы правило вида
 		// «Регион = "Юг"» подсвечивало и итоговую строку группы, а не только
 		// detail-строки (раньше итогу было доступно только множество мер).
-		styleRow := make(Row, len(gr.Subtotals)+1)
-		for k, v := range gr.Subtotals {
-			styleRow[k] = v
-		}
+		// Показатели доступны условию по тем же именам, что и в sort/chart:
+		// по полю и по заголовку (measureEnv).
+		styleRow := measureEnv(spec.Measures, gr.MeasureValues, nil)
 		styleRow[field] = gr.Key
-		gr.Styles = evalStyles(styleRow, spec, ev, wc)
+		gr.Styles, gr.MeasureStyles = evalStyles(styleRow, spec, targets, ev, wc)
 		if level+1 < len(spec.Groupings) {
 			gr.Children = buildGroups(buckets[k], spec, level+1, ev, wc)
 		} else if spec.Detail {
@@ -206,15 +216,31 @@ func buildGroups(rows []Row, spec report.Composition, level int, ev Evaluator, w
 }
 
 // evalStyles вычисляет условное оформление для строки значений (детальной или
-// подытога группы): первое сработавшее правило на целевое поле задаёт стиль.
-func evalStyles(row Row, spec report.Composition, ev Evaluator, wc *warnCollector) map[string]report.CellStyle {
+// подытога группы): первое сработавшее правило на цель задаёт стиль.
+//
+// Цель правила — показатель (report.MeasureIndex: по полю или по заголовку),
+// поэтому оформление ячеек возвращается по индексу показателя: правило на
+// «СреднееКол» не красит соседний столбец «СуммаКол» того же поля. Карта
+// styles ключуется именем цели как оно записано ("" — вся строка) и
+// заполняется по тому же правилу «первое сработавшее».
+//
+// targets — индексы целей правил (ruleTargets), считаются один раз на уровень,
+// а не на каждую строку.
+func evalStyles(row Row, spec report.Composition, targets []int, ev Evaluator, wc *warnCollector) (map[string]report.CellStyle, []*report.CellStyle) {
 	if len(spec.Conditional) == 0 || ev == nil {
-		return nil
+		return nil, nil
 	}
 	var styles map[string]report.CellStyle
-	for _, rule := range spec.Conditional {
-		if _, done := styles[rule.Field]; done {
-			continue // первое сработавшее правило на целевое поле
+	var cells []*report.CellStyle
+	for i, rule := range spec.Conditional {
+		idx := -1
+		if i < len(targets) {
+			idx = targets[i]
+		}
+		_, nameDone := styles[rule.Field]
+		cellDone := idx < 0 || (cells != nil && cells[idx] != nil)
+		if nameDone && cellDone {
+			continue // первое сработавшее правило на эту цель
 		}
 		ok, err := ev.EvalBool(rule.When, row)
 		if err != nil {
@@ -226,42 +252,137 @@ func evalStyles(row Row, spec report.Composition, ev Evaluator, wc *warnCollecto
 		if !ok {
 			continue
 		}
-		if styles == nil {
-			styles = map[string]report.CellStyle{}
+		if !nameDone {
+			if styles == nil {
+				styles = map[string]report.CellStyle{}
+			}
+			styles[rule.Field] = rule.Style
 		}
-		styles[rule.Field] = rule.Style
+		if !cellDone {
+			if cells == nil {
+				cells = make([]*report.CellStyle, len(spec.Measures))
+			}
+			style := rule.Style
+			cells[idx] = &style
+		}
 	}
-	return styles
+	return styles, cells
+}
+
+// ruleTargets — индекс показателя-цели каждого правила оформления
+// (report.MeasureIndex: по полю или по заголовку); -1 — правило на всю строку
+// или на имя, не ставшее показателем.
+func ruleTargets(spec report.Composition) []int {
+	if len(spec.Conditional) == 0 {
+		return nil
+	}
+	out := make([]int, len(spec.Conditional))
+	for i, rule := range spec.Conditional {
+		out[i] = -1
+		if rule.Field != "" {
+			out[i] = report.MeasureIndex(spec.Measures, rule.Field)
+		}
+	}
+	return out
 }
 
 func buildDetails(rows []Row, spec report.Composition, ev Evaluator, wc *warnCollector) []DetailRow {
 	out := make([]DetailRow, 0, len(rows))
+	targets := ruleTargets(spec)
+	aliases := detailTitleAliases(spec)
 	for _, r := range rows {
-		out = append(out, DetailRow{Values: r, Styles: evalStyles(r, spec, ev, wc)})
+		d := DetailRow{Values: r}
+		d.Styles, d.MeasureStyles = evalStyles(withAliases(r, aliases), spec, targets, ev, wc)
+		out = append(out, d)
 	}
 	sortDetails(out, spec)
 	return out
 }
 
-func measureSet(spec report.Composition) map[string]bool {
-	m := map[string]bool{}
-	for _, x := range spec.Measures {
-		m[x.Field] = true
+// titleAlias — заголовок показателя, доступный условию детальной строки как
+// значение исходного поля этого показателя.
+type titleAlias struct{ title, field string }
+
+// detailTitleAliases — заголовки, по которым условие оформления детальной
+// строки должно видеть показатель. В детальной строке столбец показателя
+// показывает сырое значение его поля, поэтому «СуммаКол > 30» там значит то же,
+// что «Количество > 30», — а без псевдонима имя заголовка в строке не нашлось
+// бы вовсе. Только для обычных показателей: у вычисляемого в детальной строке
+// значения нет.
+func detailTitleAliases(spec report.Composition) []titleAlias {
+	if len(spec.Conditional) == 0 {
+		return nil
 	}
-	return m
+	var out []titleAlias
+	for _, ref := range report.MeasureRefs(spec.Measures) {
+		m := spec.Measures[ref.Index]
+		if ref.Name != m.Field && m.Expr == "" {
+			out = append(out, titleAlias{title: ref.Name, field: m.Field})
+		}
+	}
+	return out
+}
+
+// withAliases возвращает строку с псевдонимами заголовков. Исходная строка не
+// меняется: она уходит в DetailRow.Values и в JSON. Колонка выборки с тем же
+// именем, что заголовок, сильнее псевдонима.
+func withAliases(r Row, aliases []titleAlias) Row {
+	if len(aliases) == 0 {
+		return r
+	}
+	out := make(Row, len(r)+len(aliases))
+	for k, v := range r {
+		out[k] = v
+	}
+	for _, a := range aliases {
+		if _, ok := r[a.title]; !ok {
+			out[a.title] = r[a.field]
+		}
+	}
+	return out
+}
+
+// measureAt — значение показателя по индексу; вне диапазона — nil.
+func measureAt(values []any, idx int) any {
+	if idx < 0 || idx >= len(values) {
+		return nil
+	}
+	return values[idx]
+}
+
+// sortMeasure — индекс показателя, по которому сортирует ключ name, или -1.
+// Поле показателя сильнее группировки, как и раньше. Заголовок, совпавший с
+// именем группировки, ей уступает: до адресации по title такой ключ
+// сортировал по группировке, и отчёт не должен поменять порядок молча.
+func sortMeasure(spec report.Composition, name string) int {
+	idx := report.MeasureIndex(spec.Measures, name)
+	if idx >= 0 && spec.Measures[idx].Field != name {
+		for _, g := range spec.Groupings {
+			if g == name {
+				return -1
+			}
+		}
+	}
+	return idx
 }
 
 func sortGroups(groups []*Group, spec report.Composition) {
 	if len(spec.Sort) == 0 {
 		return
 	}
-	meas := measureSet(spec)
+	// Ключ сортировки — показатель (по полю или заголовку, sortMeasure) или
+	// поле группировки уровня. Значение показателя берётся по индексу: по
+	// имени поля доступен только один из показателей этого поля.
+	idx := make([]int, len(spec.Sort))
+	for k, sk := range spec.Sort {
+		idx[k] = sortMeasure(spec, sk.Field)
+	}
 	sort.SliceStable(groups, func(i, j int) bool {
-		for _, sk := range spec.Sort {
+		for k, sk := range spec.Sort {
 			var vi, vj any
 			switch {
-			case meas[sk.Field]:
-				vi, vj = groups[i].Subtotals[sk.Field], groups[j].Subtotals[sk.Field]
+			case idx[k] >= 0:
+				vi, vj = measureAt(groups[i].MeasureValues, idx[k]), measureAt(groups[j].MeasureValues, idx[k])
 			case sk.Field == groups[i].Field:
 				vi, vj = groups[i].Key, groups[j].Key
 			default:
@@ -282,9 +403,18 @@ func sortDetails(rows []DetailRow, spec report.Composition) {
 	if len(spec.Sort) == 0 {
 		return
 	}
+	// В детальной строке показатель — сырое значение своего поля, поэтому ключ,
+	// заданный заголовком, сортирует по полю этого показателя.
+	fields := make([]string, len(spec.Sort))
+	for k, sk := range spec.Sort {
+		fields[k] = sk.Field
+		if i := sortMeasure(spec, sk.Field); i >= 0 {
+			fields[k] = spec.Measures[i].Field
+		}
+	}
 	sort.SliceStable(rows, func(i, j int) bool {
-		for _, sk := range spec.Sort {
-			if c := compareVals(rows[i].Values[sk.Field], rows[j].Values[sk.Field]); c != 0 {
+		for k, sk := range spec.Sort {
+			if c := compareVals(rows[i].Values[fields[k]], rows[j].Values[fields[k]]); c != 0 {
 				if sk.Dir == "desc" {
 					return c > 0
 				}
@@ -394,10 +524,12 @@ func normalizeGroupKey(v any) any {
 
 // GroupByField сворачивает строки по одному произвольному полю и агрегирует
 // меры — для диаграмм, где ось категорий (Chart.Category) не совпадает с верхней
-// группировкой отчёта. Возвращает ключи в порядке появления и подытоги по ключу.
+// группировкой отчёта. Возвращает ключи в порядке появления и значения
+// показателей по ключу — в порядке объявления, как Group.MeasureValues (по
+// имени поля два показателя одного поля не различить).
 // Строки выравниваются по spec (alignRowKeys) — поэтому field и поля мер
 // находятся регистронезависимо, как и в основном своде.
-func GroupByField(rows []Row, spec report.Composition, field string, ev Evaluator) (keys []any, subtotals map[any]map[string]any) {
+func GroupByField(rows []Row, spec report.Composition, field string, ev Evaluator) (keys []any, values map[any][]any) {
 	rows = alignRowKeys(rows, spec)
 	buckets := map[any][]Row{}
 	for _, r := range rows {
@@ -407,24 +539,54 @@ func GroupByField(rows []Row, spec report.Composition, field string, ev Evaluato
 		}
 		buckets[k] = append(buckets[k], r)
 	}
-	subtotals = make(map[any]map[string]any, len(buckets))
+	values = make(map[any][]any, len(buckets))
 	for k, rs := range buckets {
 		// Предупреждения уже собраны основным проходом Compose — здесь nil-приёмник.
-		subtotals[k], _ = aggregate(rs, spec.Measures, ev, nil)
+		_, values[k] = aggregate(rs, spec.Measures, ev, nil)
 	}
-	return keys, subtotals
+	return keys, values
+}
+
+// measureEnv — строка для выражений (expr, when): каждое имя из
+// report.MeasureRefs получает значение своего показателя. Так выражение видит
+// показатель по тем же именам и с тем же приоритетом, что sort и chart: поле —
+// первый объявленный показатель этого поля, заголовок — свой показатель.
+// done != nil ограничивает строку уже посчитанными показателями: ещё не
+// вычисленный Expr в строку не попадает (как и прежде).
+func measureEnv(measures []report.Measure, values []any, done []bool) Row {
+	refs := report.MeasureRefs(measures)
+	env := make(Row, len(refs)+1)
+	for _, ref := range refs {
+		if done == nil || done[ref.Index] {
+			env[ref.Name] = values[ref.Index]
+		}
+	}
+	return env
+}
+
+// fieldValues — значения показателей по имени поля (Group.Subtotals,
+// Result.Grand): поле, объявленное в нескольких показателях, несёт значение
+// первого — тот же показатель, на который указывает имя поля в sort/chart.
+func fieldValues(measures []report.Measure, values []any) map[string]any {
+	out := make(map[string]any, len(measures))
+	for i, m := range measures {
+		if _, ok := out[m.Field]; !ok {
+			out[m.Field] = values[i]
+		}
+	}
+	return out
 }
 
 func aggregate(rows []Row, measures []report.Measure, ev Evaluator, wc *warnCollector) (map[string]any, []any) {
-	out := map[string]any{}
 	values := make([]any, len(measures))
+	done := make([]bool, len(measures))
 	// Первый проход: обычные показатели (не вычисляемые).
 	for i, m := range measures {
 		if m.Expr != "" {
 			continue // вычисляемые — во второй проход
 		}
 		values[i] = aggMeasure(rows, m)
-		out[m.Field] = values[i]
+		done[i] = true
 	}
 	// Второй проход: вычисляемые показатели. Порядок определяется зависимостями
 	// (Expr, ссылающийся на другой Expr, вычисляется после него) — порядок
@@ -440,26 +602,24 @@ func aggregate(rows []Row, measures []report.Measure, ev Evaluator, wc *warnColl
 	for _, idx := range order {
 		m := measures[idx]
 		if ev == nil {
-			out[m.Field] = nil
 			continue
 		}
-		d, ok, err := ev.EvalNum(m.Expr, out)
+		// Сам показатель в строку своей формулы не попадает (done ещё false) —
+		// как и прежде, когда его значения в карте ещё не было.
+		d, ok, err := ev.EvalNum(m.Expr, measureEnv(measures, values, done))
 		switch {
 		case err != nil:
 			// Runtime-ошибка (не синтаксис — тот ловит onebase check): показываем
 			// её и оставляем ячейку пустой, не выдавая за «неопределённое значение».
 			wc.add(fmt.Sprintf("показатель «%s»: %v", m.Field, err))
-			out[m.Field] = nil
 		case ok:
-			out[m.Field] = d
-		default:
-			// ok=false без ошибки — неопределённое значение (например деление на
-			// ноль) → пустая ячейка, как в 1С (без предупреждения).
-			out[m.Field] = nil
+			values[idx] = d
 		}
-		values[idx] = out[m.Field]
+		// ok=false без ошибки — неопределённое значение (например деление на
+		// ноль) → пустая ячейка, как в 1С (без предупреждения).
+		done[idx] = true
 	}
-	return out, values
+	return fieldValues(measures, values), values
 }
 
 // orderExprMeasures возвращает индексы вычисляемых (Expr) показателей в порядке,
@@ -470,22 +630,37 @@ func aggregate(rows []Row, measures []report.Measure, ev Evaluator, wc *warnColl
 func orderExprMeasures(measures []report.Measure) (order []int, cyclic []int) {
 	// Имена приводим к нижнему регистру: интерпретатор разрешает идентификаторы
 	// регистронезависимо, поэтому и зависимости между Expr должны определяться так.
-	exprFields := map[string]bool{}
+	// Имя показателя — поле или заголовок (report.MeasureRefs): выражение видит
+	// показатель по тем же именам (measureEnv), значит, и зависит по ним.
+	owner := map[string]int{}
+	for _, ref := range report.MeasureRefs(measures) {
+		owner[strings.ToLower(ref.Name)] = ref.Index
+	}
+	exprNames := map[string]bool{}
+	for name, i := range owner {
+		if measures[i].Expr != "" {
+			exprNames[name] = true
+		}
+	}
 	var idxs []int
 	for i, m := range measures {
 		if m.Expr != "" {
-			exprFields[strings.ToLower(m.Field)] = true
 			idxs = append(idxs, i)
 		}
 	}
 	if len(idxs) <= 1 {
 		return idxs, nil
 	}
-	deps := make(map[int]map[string]bool, len(idxs))
+	deps := make(map[int]map[int]bool, len(idxs))
 	for _, i := range idxs {
-		deps[i] = exprIdentDeps(measures[i].Expr, exprFields, strings.ToLower(measures[i].Field))
+		deps[i] = map[int]bool{}
+		for name := range exprIdentDeps(measures[i].Expr, exprNames, strings.ToLower(measures[i].Field)) {
+			if j := owner[name]; j != i {
+				deps[i][j] = true
+			}
+		}
 	}
-	resolved := map[string]bool{}
+	resolved := map[int]bool{}
 	remaining := append([]int(nil), idxs...)
 	for len(remaining) > 0 {
 		var next []int
@@ -500,7 +675,7 @@ func orderExprMeasures(measures []report.Measure) (order []int, cyclic []int) {
 			}
 			if ready {
 				order = append(order, i)
-				resolved[strings.ToLower(measures[i].Field)] = true
+				resolved[i] = true
 				progressed = true
 			} else {
 				next = append(next, i)

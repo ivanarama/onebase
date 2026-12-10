@@ -21,6 +21,7 @@ import (
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/dsl/lexer"
 	"github.com/ivantit66/onebase/internal/dsl/parser"
+	"github.com/ivantit66/onebase/internal/dsl/token"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/printform"
 	"github.com/ivantit66/onebase/internal/processor"
@@ -821,11 +822,15 @@ func CheckReportComposition(proj *project.Project) []Issue {
 				add(repName, prefix+"неизвестное выравнивание: "+m.Align)
 			}
 		}
+		// Показатель в sort и chart.series адресуется полем или заголовком
+		// (report.MeasureIndex); неоднозначность имени — предупреждение
+		// CheckReportMeasureRefs, а не ошибка.
+		isMeasure := func(name string) bool { return report.MeasureIndex(c.Measures, name) >= 0 }
 		for _, s := range c.Sort {
 			if !dirs[s.Dir] {
 				add(repName, prefix+"неизвестное направление сортировки: "+s.Dir)
 			}
-			if !groups[s.Field] && !measures[s.Field] {
+			if !groups[s.Field] && !isMeasure(s.Field) {
 				add(repName, prefix+"поле сортировки не группировка и не показатель: "+s.Field)
 			}
 		}
@@ -837,7 +842,7 @@ func CheckReportComposition(proj *project.Project) []Issue {
 				add(repName, prefix+"категория графика не входит в группировки: "+c.Chart.Category)
 			}
 			for _, sname := range c.Chart.Series {
-				if !measures[sname] {
+				if !isMeasure(sname) {
 					add(repName, prefix+"ряд графика не входит в показатели: "+sname)
 				}
 			}
@@ -871,6 +876,123 @@ func CheckReportComposition(proj *project.Project) []Issue {
 		}
 	}
 	return issues
+}
+
+// CheckReportMeasureRefs предупреждает о неоднозначной адресации показателя
+// компоновки: имя в sort, conditional (цель и условие), chart.series или
+// выражении показателя, которое подходит больше чем к одному показателю, — два
+// показателя по одному полю (сумма и среднее «Количество»), одинаковые title,
+// title, совпавший с полем другого показателя.
+//
+// Это предупреждение, а не ошибка: отчёт строится, имя указывает на показатель
+// по правилу report.MeasureRefs (поле — первый объявленный показатель). Но
+// сортирует, подсвечивает или рисует отчёт, возможно, не тот столбец, который
+// видит человек, поэтому автору нужен адрес по title.
+func CheckReportMeasureRefs(proj *project.Project) []Issue {
+	var warnings []Issue
+	check := func(repName, prefix string, c *report.Composition) {
+		if c == nil || len(c.Measures) < 2 {
+			return
+		}
+		seen := map[string]bool{}
+		// fold — имя из выражения: интерпретатор регистронезависим.
+		warn := func(where, name string, fold bool) {
+			same := func(a string) bool {
+				if fold {
+					return strings.EqualFold(a, name)
+				}
+				return a == name
+			}
+			var labels []string
+			for _, m := range c.Measures {
+				if same(m.Field) || (m.Title != "" && same(m.Title)) {
+					labels = append(labels, "«"+measureLabel(m)+"»")
+				}
+			}
+			key := where + "\x00" + strings.ToLower(name)
+			if len(labels) < 2 || seen[key] {
+				return
+			}
+			seen[key] = true
+			used := -1
+			for _, ref := range report.MeasureRefs(c.Measures) {
+				if same(ref.Name) {
+					used = ref.Index
+					break
+				}
+			}
+			msg := prefix + where + ": имя «" + name + "» подходит к нескольким показателям (" + strings.Join(labels, ", ") + ")"
+			if used >= 0 {
+				msg += "; используется «" + measureLabel(c.Measures[used]) + "»"
+			}
+			warnings = append(warnings, Issue{
+				File: "reports/" + repName + ".yaml", Object: repName, Kind: "Отчёт (компоновка)",
+				Code:         "report.ambiguous-measure",
+				Message:      msg,
+				SuggestedFix: "Дайте показателям разные title и укажите title нужного показателя вместо имени поля.",
+			})
+		}
+		for _, s := range c.Sort {
+			warn("сортировка", s.Field, false)
+		}
+		for _, cr := range c.Conditional {
+			if cr.Field != "" {
+				warn("условное оформление", cr.Field, false)
+			}
+			for _, id := range exprIdentifiers(cr.When) {
+				warn("условие оформления «"+cr.When+"»", id, true)
+			}
+		}
+		for _, m := range c.Measures {
+			for _, id := range exprIdentifiers(m.Expr) {
+				warn("выражение показателя «"+m.Field+"»", id, true)
+			}
+		}
+		if c.Chart != nil {
+			for _, s := range c.Chart.Series {
+				warn("ряд графика", s, false)
+			}
+		}
+	}
+	for _, rep := range proj.Reports {
+		check(rep.Name, "", rep.Composition)
+		for _, v := range rep.Variants {
+			check(rep.Name, "вариант \""+v.Name+"\": ", v.Composition)
+		}
+	}
+	return warnings
+}
+
+// measureLabel — как показатель назван в предупреждении: заголовок, а без него
+// поле с агрегатом, чтобы сумму и среднее одного поля было видно раздельно.
+func measureLabel(m report.Measure) string {
+	if m.Title != "" {
+		return m.Title
+	}
+	if m.Expr != "" {
+		return m.Field
+	}
+	agg := m.Agg
+	if agg == "" {
+		agg = "sum"
+	}
+	return m.Field + " (" + agg + ")"
+}
+
+// exprIdentifiers — идентификаторы DSL-выражения по токенам лексера (не
+// подстрокой): «СуммаКол» не находит внутри себя «Сумма».
+func exprIdentifiers(expr string) []string {
+	if strings.TrimSpace(expr) == "" {
+		return nil
+	}
+	var out []string
+	l := lexer.New(expr, "")
+	for t := l.NextToken(); t.Type != token.EOF; t = l.NextToken() {
+		if t.Type == token.IDENT {
+			out = append(out, t.Literal)
+		}
+	}
+	return out
 }
 
 // CheckJournalConditional валидирует DSL-выражения условного оформления журналов.
