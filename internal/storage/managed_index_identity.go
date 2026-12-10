@@ -87,7 +87,21 @@ func indexIdentityError(old, target, index string) error {
 // setup DDL or schema-map write. Renames share the same transaction and locks.
 // This leaves the existing per-entity restructuring and global CREATE-before-
 // DROP index batch intact, including their deferred numerator failure behavior.
+//
+// On PostgreSQL an empty rename plan takes no locks at all: the callers have
+// already run the same read-only gates, and there is nothing for the locks to
+// protect. Locking every entity table just to rename nothing kept the whole
+// application unavailable until COMMIT of `onebase deploy` (#2867).
 func (db *DB) prepareEntityLegacyIdents(ctx context.Context, entities []*metadata.Entity) error {
+	if db.IsPostgres() {
+		plan, err := db.PlanLongIdents(ctx, entities, nil, nil)
+		if err != nil {
+			return err
+		}
+		if len(plan) == 0 {
+			return nil
+		}
+	}
 	specs := longIdentTables(entities, nil, nil, nil)
 	var logicals, physical []string
 	for _, spec := range specs {

@@ -91,7 +91,7 @@ func (r *Repo) EnsureVersionSchema(ctx context.Context) error {
 		)`, d.TypeUUID(), d.TypeTimestamp(), d.TypeBytes())); err != nil {
 		return fmt.Errorf("configdb: create versions table: %w", err)
 	}
-	if _, err := r.db.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_config_versions_created ON _config_versions (created_at DESC)`); err != nil {
+	if err := r.db.EnsureIndex(ctx, `CREATE INDEX IF NOT EXISTS idx_config_versions_created ON _config_versions (created_at DESC)`); err != nil {
 		return fmt.Errorf("configdb: create versions index: %w", err)
 	}
 	return nil

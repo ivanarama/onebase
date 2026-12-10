@@ -385,23 +385,44 @@ func (db *DB) planEntityIndexes(ctx context.Context, entities []*metadata.Entity
 func (db *DB) reconcileEntityIndexes(ctx context.Context, entities []*metadata.Entity) error {
 	var notReady []error
 	err := db.WithTxScope(ctx, func(ctx context.Context) error {
-		// Lock all tables in a deterministic order before inspecting any catalog.
-		tables := []string{}
-		for _, e := range entities {
-			tables = append(tables, metadata.TableName(e.Name))
-		}
-		sort.Strings(tables)
-		for _, table := range tables {
-			if err := db.lockEntityTable(ctx, table); err != nil {
+		var actions []EntityIndexAction
+		final := false
+		if db.IsPostgres() {
+			// A plan without CREATE, DROP or adoption changes nothing, so it
+			// needs no table locks (#2867). The plan is read-only and the
+			// migration advisory lock excludes concurrent migrations; refusals
+			// below are evaluated on it exactly as on a locked plan.
+			if err := db.EnsureManagedIndexSchema(ctx); err != nil {
 				return err
 			}
+			planned, _, err := db.planEntityIndexes(ctx, entities, db.schemaOpts.AdoptIndexes)
+			if err != nil {
+				return err
+			}
+			if !entityIndexPlanChanges(planned) {
+				actions, final = planned, true
+			}
 		}
-		if err := db.EnsureManagedIndexSchema(ctx); err != nil {
-			return err
-		}
-		actions, _, err := db.planEntityIndexes(ctx, entities, db.schemaOpts.AdoptIndexes)
-		if err != nil {
-			return err
+		if !final {
+			// Lock all tables in a deterministic order before inspecting any catalog.
+			tables := []string{}
+			for _, e := range entities {
+				tables = append(tables, metadata.TableName(e.Name))
+			}
+			sort.Strings(tables)
+			for _, table := range tables {
+				if err := db.lockEntityTable(ctx, table); err != nil {
+					return err
+				}
+			}
+			if err := db.EnsureManagedIndexSchema(ctx); err != nil {
+				return err
+			}
+			var err error
+			actions, _, err = db.planEntityIndexes(ctx, entities, db.schemaOpts.AdoptIndexes)
+			if err != nil {
+				return err
+			}
 		}
 		for _, e := range entities {
 			if _, ok := UniqueCodeIndexSpec(e); ok {
@@ -485,6 +506,17 @@ func (db *DB) reconcileEntityIndexes(ctx context.Context, entities []*metadata.E
 	return errors.Join(notReady...)
 }
 
+// entityIndexPlanChanges — план индексов что-то меняет в каталоге или в
+// реестре управляемых индексов.
+func entityIndexPlanChanges(actions []EntityIndexAction) bool {
+	for _, a := range actions {
+		if a.Action == "create" || a.Action == "drop" || a.Ownership == "adopted" {
+			return true
+		}
+	}
+	return false
+}
+
 func (db *DB) lockEntityTable(ctx context.Context, table string) error {
 	if !HasTx(ctx) {
 		return errors.New("entity DDL requires a transaction")
@@ -498,7 +530,7 @@ func (db *DB) lockEntityTable(ctx context.Context, table string) error {
 		return err
 	}
 	_, err = db.Exec(ctx, "LOCK TABLE "+quoteIdent(schema)+"."+quoteIdent(table)+" IN ACCESS EXCLUSIVE MODE")
-	return err
+	return tableLockError(table, err)
 }
 
 func (db *DB) guardEntityColumnChanges(ctx context.Context, e *metadata.Entity) error {

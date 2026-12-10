@@ -1638,5 +1638,9 @@
   "Результаты поиска по всему справочнику": "Search results across the whole catalog",
   "Открыть в полном размере": "Open full size",
   "Нет изображения": "No image",
-  "сначала подготовьте другого администратора, который сможет войти при действующей политике двухфакторной аутентификации": "First set up another administrator who can sign in under the current two-factor authentication policy"
+  "сначала подготовьте другого администратора, который сможет войти при действующей политике двухфакторной аутентификации": "First set up another administrator who can sign in under the current two-factor authentication policy",
+  "--lock-timeout не может быть отрицательным: %s": "--lock-timeout cannot be negative: %s",
+  "deploy отменён: таблицу %s держит другая транзакция дольше %s. Конфигурация и схема не изменены — активна прежняя версия. Повторите deploy, когда таблица освободится, или увеличьте --lock-timeout": "deploy cancelled: another transaction has held table %s for longer than %s. The configuration and schema were not changed; the previous version is still active. Run deploy again once the table is free, or increase --lock-timeout",
+  "deploy отменён: блокировка не получена за %s — объект базы занят другой транзакцией. Конфигурация и схема не изменены — активна прежняя версия. Повторите deploy позже или увеличьте --lock-timeout": "deploy cancelled: a lock was not acquired within %s because another transaction holds the database object. The configuration and schema were not changed; the previous version is still active. Run deploy again later or increase --lock-timeout",
+  "deploy отменён: взаимоблокировка с транзакцией работающего сервера. Конфигурация и схема не изменены — активна прежняя версия. Повторите deploy": "deploy cancelled: deadlock with a transaction of the running server. The configuration and schema were not changed; the previous version is still active. Run deploy again"
 }
