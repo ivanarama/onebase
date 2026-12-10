@@ -1104,7 +1104,11 @@ func (i *Interpreter) evalCall(c *ast.CallExpr, e *env) any {
 					unknownMethod(typeName, callee.Field.Literal, known)
 				}
 			}
-			return o.CallMethod(method, args)
+			result := o.CallMethod(method, args)
+			if failure, ok := result.(MethodFailure); ok {
+				RaiseUserError(failure.Error())
+			}
+			return result
 		case string:
 			// Для ссылочных методов даём более предметную подсказку, чем общая
 			// ошибка ниже. Это частая ловушка колонок «Ссылка» из запроса, но не
