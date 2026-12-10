@@ -42,10 +42,19 @@ func validDomainName(name string) bool {
 	return true
 }
 
+// normalizedRealm приводит Kerberos realm к виду, в котором его пишут keytab и
+// билеты домена. Realm домена Active Directory — его DNS-имя заглавными, а
+// помощник проверки билетов на Ubuntu сравнивает realm с учётом регистра:
+// введённый строчными realm проходил сохранение и привязку, но ни один вход
+// не проверялся.
+func normalizedRealm(realm string) string {
+	return strings.ToUpper(strings.TrimSpace(realm))
+}
+
 func (s DomainSettings) normalized() (DomainSettings, error) {
 	s.PublicURL = strings.TrimSpace(s.PublicURL)
 	s.SPN = strings.TrimSpace(s.SPN)
-	s.Realm = strings.TrimSpace(s.Realm)
+	s.Realm = normalizedRealm(s.Realm)
 	s.Keytab = strings.TrimSpace(s.Keytab)
 	if s == (DomainSettings{}) {
 		return s, nil
@@ -102,7 +111,7 @@ func (r *Repo) EffectiveDomainSettings(ctx context.Context) (DomainSettings, err
 	return DomainSettings{
 		PublicURL: strings.TrimSpace(os.Getenv("ONEBASE_PUBLIC_URL")),
 		SPN:       strings.TrimSpace(os.Getenv("ONEBASE_WINDOWS_SPN")),
-		Realm:     strings.TrimSpace(os.Getenv("ONEBASE_KRB5_REALM")),
+		Realm:     normalizedRealm(os.Getenv("ONEBASE_KRB5_REALM")),
 		Keytab:    os.Getenv("ONEBASE_KRB5_KEYTAB"),
 	}, nil
 }
