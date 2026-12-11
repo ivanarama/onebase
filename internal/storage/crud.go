@@ -1510,6 +1510,18 @@ func (db *DB) deleteEntity(ctx context.Context, entityName string, id uuid.UUID,
 	return err
 }
 
+// IsPosted reads the document's posting flag without loading its business fields.
+func (db *DB) IsPosted(ctx context.Context, entityName string, id uuid.UUID) (bool, error) {
+	d := db.dialect
+	var posted bool
+	err := db.QueryRow(ctx,
+		fmt.Sprintf("SELECT posted FROM %s WHERE id = %s",
+			metadata.TableName(entityName), d.Placeholder(1)),
+		idArg(d, id),
+	).Scan(&posted)
+	return posted, err
+}
+
 // SetPosted sets the posted flag on a document.
 func (db *DB) SetPosted(ctx context.Context, entityName string, id uuid.UUID, posted bool) error {
 	d := db.dialect
