@@ -25,6 +25,75 @@ window.obUIMessage = function (name, fallback) {
   return String(fallback || '');
 };
 
+// BEGIN onebase-popover-fallback
+// Общее меню с popovertarget работает и без нативного Popover API.
+// Fallback включается для явно помеченного popover="auto".
+(function () {
+  if (typeof HTMLElement.prototype.showPopover === 'function' &&
+      typeof HTMLElement.prototype.hidePopover === 'function' &&
+      window.CSS && CSS.supports('selector(:popover-open)')) return;
+
+  var style = document.createElement('style');
+  style.textContent =
+    '[data-ob-popover-compat][popover="auto"]:not([data-ob-popover-open]){display:none!important}' +
+    '[data-ob-popover-compat][data-ob-popover-open]{display:block;position:fixed;inset:auto;margin:0;z-index:90;overflow:auto}';
+  document.head.appendChild(style);
+
+  var panel = null;
+  var anchor = null;
+
+  function close(restoreFocus) {
+    if (!panel) return false;
+    panel.removeAttribute('data-ob-popover-open');
+    anchor.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) anchor.focus();
+    panel = null;
+    anchor = null;
+    return true;
+  }
+
+  document.addEventListener('click', function (event) {
+    var control = event.target.closest && event.target.closest('[popovertarget]');
+    if (!control || control.disabled) return;
+    var menu = document.getElementById(control.getAttribute('popovertarget'));
+    if (!menu || menu.getAttribute('popover') !== 'auto' ||
+        !menu.hasAttribute('data-ob-popover-compat')) return;
+    event.preventDefault();
+    var action = control.getAttribute('popovertargetaction') || 'toggle';
+    if (panel === menu && action !== 'show') {
+      close(action === 'hide');
+      return;
+    }
+    if (action === 'hide') return;
+    close(false);
+    panel = menu;
+    anchor = control;
+    anchor.setAttribute('aria-expanded', 'true');
+    panel.setAttribute('data-ob-popover-open', '');
+    var rect = anchor.getBoundingClientRect();
+    var maxWidth = Math.max(0, Math.min(820, window.innerWidth - 24));
+    var maxHeight = Math.max(0, Math.min(320, window.innerHeight / 2));
+    panel.style.maxWidth = maxWidth + 'px';
+    panel.style.maxHeight = maxHeight + 'px';
+    var width = panel.offsetWidth;
+    var height = panel.offsetHeight;
+    panel.style.left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)) + 'px';
+    panel.style.top = Math.max(12, Math.min(rect.bottom + 5, window.innerHeight - height - 12)) + 'px';
+  });
+
+  document.addEventListener('pointerdown', function (event) {
+    if (panel && !panel.contains(event.target) && !anchor.contains(event.target)) close(false);
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && close(true)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+})();
+// END onebase-popover-fallback
+
 // Подсказки браузера в полях форм — это ПДн (замечание 26.10). Chrome ведёт
 // историю ввода по имени поля: телефон или адрес, введённый в одной заявке,
 // всплывал подсказкой в любом поле с тем же именем — в поиске заявок, в
