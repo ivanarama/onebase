@@ -175,6 +175,7 @@ type formYAMLDoc struct {
 		Title                  map[string]string `yaml:"title"`
 		OriginalID             string            `yaml:"original_id"`
 		AutoSaveDataInSettings bool              `yaml:"auto_save_settings"`
+		CompactWidth           int               `yaml:"compact_width"`
 		VerticalScroll         string            `yaml:"vertical_scroll"`
 		// Указатель: отсутствие ключа (nil) значит «показывать», и от явного
 		// true его отличать не нужно, а от явного false — нужно.
@@ -226,6 +227,10 @@ func (mfl *ManagedFormLoader) parseYAML(data []byte, entityNameFallback string) 
 		return nil, i18nerr.New("form.entity не указан и нет fallback")
 	}
 
+	if doc.Form.CompactWidth < 0 || doc.Form.CompactWidth > 4000 {
+		return nil, i18nerr.New("form.compact_width должна быть от 0 до 4000 пикселей")
+	}
+
 	form := &metadata.FormModule{
 		EntityName:             entity,
 		Name:                   doc.Form.Name,
@@ -234,6 +239,7 @@ func (mfl *ManagedFormLoader) parseYAML(data []byte, entityNameFallback string) 
 		Title:                  doc.Form.Title,
 		OriginalID:             doc.Form.OriginalID,
 		AutoSaveDataInSettings: doc.Form.AutoSaveDataInSettings,
+		CompactWidth:           doc.Form.CompactWidth,
 		VerticalScroll:         doc.Form.VerticalScroll,
 		RefCardButton:          doc.Form.RefCardButton,
 		ListFilter:             doc.Form.ListFilter,
