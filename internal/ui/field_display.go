@@ -3,7 +3,9 @@ package ui
 import (
 	"fmt"
 
+	"github.com/ivantit66/onebase/internal/format1c"
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/ivantit66/onebase/internal/query"
 	"github.com/ivantit66/onebase/internal/richtext"
 )
 
@@ -30,12 +32,24 @@ func fieldDisplayText(f metadata.Field, v any, enumLabels map[string]map[string]
 	}
 	switch f.Type {
 	case metadata.FieldTypeBool:
-		if asBool(v) {
-			return "✓"
-		}
-		return "—"
+		return boolDisplayText(v)
 	case metadata.FieldTypeDate:
 		return fmtDateValue(v)
+	}
+	return fmtReportCell(v)
+}
+
+// boolDisplayText is used where metadata identifies a boolean column.
+func boolDisplayText(v any) string {
+	if value, ok := query.ToBoolValue(v); ok {
+		return format1c.Bool(value)
+	}
+	text, _ := v.(string)
+	switch text {
+	case "true", "1":
+		return format1c.Bool(true)
+	case "false", "0":
+		return format1c.Bool(false)
 	}
 	return fmtReportCell(v)
 }

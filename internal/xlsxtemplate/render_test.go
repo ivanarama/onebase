@@ -22,6 +22,9 @@ func TestRenderBytesPreservesWorkbookAndRepeatsRows(t *testing.T) {
 	must(f.SetCellStr(sheet, "A1", "{{Контрагент.Наименование}}"))
 	must(f.SetCellStr(sheet, "B1", "ИНН {{ИНН}}"))
 	must(f.SetCellStr(sheet, "C1", "{{Сумма}}"))
+	must(f.SetCellStr(sheet, "G1", "{{БулевоПоле}}"))
+	must(f.SetCellStr(sheet, "H1", "{{СтроковоеПоле}}"))
+	must(f.SetCellStr(sheet, "G3", "{{Товары.Флаг}}"))
 	must(f.SetCellStr(sheet, "A3", "{{Товары.Наименование}}"))
 	must(f.SetCellStr(sheet, "B3", "{{Товары.Количество}}"))
 	must(f.SetCellStr(sheet, "D3", "строка {{@row}}"))
@@ -40,14 +43,16 @@ func TestRenderBytesPreservesWorkbookAndRepeatsRows(t *testing.T) {
 	result, err := RenderBytes(input.Bytes(), &printform.RenderContext{
 		EntityName: "Контрагент",
 		Document: map[string]any{
-			"Наименование": "ООО Ромашка",
-			"ИНН":          "7701000000",
-			"Сумма":        1250.5,
+			"Наименование":  "ООО Ромашка",
+			"ИНН":           "7701000000",
+			"Сумма":         1250.5,
+			"БулевоПоле":    false,
+			"СтроковоеПоле": "true",
 		},
 		TableParts: map[string][]map[string]any{
 			"Товары": {
-				{"Наименование": "Бумага", "Количество": 2},
-				{"Наименование": "Ручка", "Количество": 3},
+				{"Наименование": "Бумага", "Количество": 2, "Флаг": true},
+				{"Наименование": "Ручка", "Количество": 3, "Флаг": false},
 			},
 		},
 	})
@@ -67,6 +72,10 @@ func TestRenderBytesPreservesWorkbookAndRepeatsRows(t *testing.T) {
 	assertCell(t, out, sheet, "A1", "ООО Ромашка")
 	assertCell(t, out, sheet, "B1", "ИНН 7701000000")
 	assertCell(t, out, sheet, "C1", "1250.5")
+	assertCell(t, out, sheet, "G1", "Нет")
+	assertCell(t, out, sheet, "H1", "true")
+	assertCell(t, out, sheet, "G3", "Да")
+	assertCell(t, out, sheet, "G4", "Нет")
 	assertCell(t, out, sheet, "A3", "Бумага")
 	assertCell(t, out, sheet, "B3", "2")
 	assertCell(t, out, sheet, "D3", "строка 1")

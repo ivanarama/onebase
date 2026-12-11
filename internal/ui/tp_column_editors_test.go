@@ -95,11 +95,11 @@ func TestAutoFormTPBoolRendersCheckbox(t *testing.T) {
 	// int64(1) — ровно то, что отдаёт SQLite; именно на нём текстовое поле
 	// показывало «1» и следующая запись формы снимала флажок.
 	checked := renderTPEditorsAutoForm(t, map[string]any{"Значение": "+7", "Вид": "Телефон", "Основной": int64(1)})
-	if !strings.Contains(checked, `<input type="checkbox" name="tp.Контакты.0.Основной" value="true" checked>`) {
+	if !strings.Contains(checked, `<input type="checkbox" class="ob-tp-bool" name="tp.Контакты.0.Основной" value="true" checked>`) {
 		t.Errorf("взведённый флажок не отрисован:\n%s", tpFragment(checked))
 	}
 	unchecked := renderTPEditorsAutoForm(t, map[string]any{"Значение": "+7", "Вид": "Телефон", "Основной": false})
-	if !strings.Contains(unchecked, `<input type="checkbox" name="tp.Контакты.0.Основной" value="true">`) {
+	if !strings.Contains(unchecked, `<input type="checkbox" class="ob-tp-bool" name="tp.Контакты.0.Основной" value="true">`) {
 		t.Errorf("снятый флажок не отрисован:\n%s", tpFragment(unchecked))
 	}
 	if strings.Contains(unchecked, `value="true" checked`) {
@@ -174,7 +174,7 @@ func TestManagedNoGridTPUsesTypedEditors(t *testing.T) {
 	if !strings.Contains(html, `<select name="tp.Контакты.0.Вид">`) || !strings.Contains(html, `<option value="Почта" selected`) {
 		t.Errorf("колонка-перечисление не стала списком:\n%s", tpFragment(html))
 	}
-	if !strings.Contains(html, `<input type="checkbox" name="tp.Контакты.0.Основной" value="true" checked>`) {
+	if !strings.Contains(html, `<input type="checkbox" class="ob-tp-bool" name="tp.Контакты.0.Основной" value="true" checked>`) {
 		t.Errorf("булева колонка не стала флажком:\n%s", tpFragment(html))
 	}
 }

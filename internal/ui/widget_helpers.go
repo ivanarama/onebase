@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
+	"github.com/ivantit66/onebase/internal/format1c"
 	"github.com/ivantit66/onebase/internal/widget"
 	"github.com/shopspring/decimal"
 )
@@ -45,6 +46,9 @@ func widgetCell(row map[string]any, field, format string) string {
 	v, ok := row[field]
 	if !ok || v == nil {
 		return ""
+	}
+	if b, ok := v.(bool); ok {
+		return format1c.Bool(b)
 	}
 	switch strings.ToLower(format) {
 	case "money":
@@ -236,15 +240,7 @@ func fmtReportCell(v any) string {
 	}
 	switch t := v.(type) {
 	case bool:
-		// Драйверы отдают bool по-разному: pgx булевым, SQLite числом. Числовую
-		// половину здесь не поймать — int64(1) неотличим от числа 1 без типа
-		// поля, — поэтому у кого тип есть, тот должен звать fieldDisplayText.
-		// Эта ветка закрывает то, что закрыть отсюда возможно: раньше bool
-		// доезжал до финального «%v» и показывался как «true»/«false» (#1076).
-		if t {
-			return "✓"
-		}
-		return "—"
+		return format1c.Bool(t)
 	case time.Time:
 		// In(time.Local) обязателен: без него момент печатается в зоне, в
 		// которой его отдал драйвер (SQLite всегда UTC, pgx — зона процесса), и

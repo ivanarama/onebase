@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ivantit66/onebase/internal/format1c"
 	"github.com/ivantit66/onebase/internal/sheet"
 )
 
@@ -81,7 +82,7 @@ func (a *SpreadsheetDocumentArea) setParameter(name string, value any) {
 		return
 	}
 	cell := a.Area.GetOrCreateCell(row-1, col-1)
-	cell.Text = strArg([]any{value}, 0)
+	cell.Text = spreadsheetValueText(value)
 	cell.Value = value
 }
 
@@ -197,7 +198,7 @@ func (p *AreaParameters) Set(field string, v any) {
 	found := false
 	for _, cell := range p.area.Area.Cells {
 		if cell.ParameterName != "" && strings.EqualFold(cell.ParameterName, field) {
-			cell.Text = strArg([]any{v}, 0)
+			cell.Text = spreadsheetValueText(v)
 			cell.Value = v
 			found = true
 		}
@@ -621,6 +622,9 @@ func (w *SpreadsheetDocumentCellWrapper) Set(field string, v any) {
 		w.cell.Text = strArg([]any{v}, 0)
 	case "значение", "value":
 		w.cell.Value = v
+		if b, ok := v.(bool); ok {
+			w.cell.Text = format1c.Bool(b)
+		}
 	case "ширина", "width":
 		w.cell.Width = toFloatOr0(v)
 	case "высота", "height":
@@ -660,4 +664,8 @@ func NewSpreadsheetFunctions() map[string]any {
 		"__factory_ТабличныйДокумент":   newSpreadsheetDocument,
 		"__factory_SpreadsheetDocument": newSpreadsheetDocument,
 	}
+}
+
+func spreadsheetValueText(value any) string {
+	return strArg([]any{format1c.DisplayValue(value)}, 0)
 }
