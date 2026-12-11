@@ -5,9 +5,10 @@ import "encoding/json"
 // Filter — пользовательский отбор по полю результата запроса. Применяется к
 // строкам ДО компоновки (см. compose.ApplyFilters). Op: eq|ne|gt|ge|lt|le|contains.
 type Filter struct {
-	Field string `json:"field"`
-	Op    string `json:"op"`
-	Value string `json:"value"`
+	Field  string   `json:"field"`
+	Op     string   `json:"op"`
+	Value  string   `json:"value"`
+	Values []string `json:"values,omitempty"`
 }
 
 // UserReportSettings — рантайм-настройки отчёта конкретного пользователя
