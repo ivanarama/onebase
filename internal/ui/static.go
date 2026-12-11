@@ -10,6 +10,10 @@ import (
 	"github.com/ivantit66/onebase/internal/webassets"
 )
 
+//go:embed static/report-result-filter.js
+var reportResultFilterJS []byte
+var reportResultFilterETag = assetETag(reportResultFilterJS)
+
 //go:embed static/ui.js
 var uiJS []byte
 
@@ -60,6 +64,9 @@ func serveAppJS(w http.ResponseWriter, r *http.Request, body []byte, etag string
 func mountStatic(r chi.Router) {
 	r.Get("/static/settings-navigation.js", func(w http.ResponseWriter, req *http.Request) {
 		serveAppJS(w, req, settingsNavigationJS, settingsNavigationJSETag)
+	})
+	r.Get("/static/report-result-filter.js", func(w http.ResponseWriter, req *http.Request) {
+		serveAppJS(w, req, reportResultFilterJS, reportResultFilterETag)
 	})
 	r.Get("/static/ui.js", func(w http.ResponseWriter, req *http.Request) {
 		serveAppJS(w, req, uiJS, uiJSETag)
