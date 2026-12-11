@@ -17,6 +17,7 @@ import (
 )
 
 var (
+	errRowAccessForbidden    = errors.New("forbidden")
 	errSubmitRowAccessDenied = errors.New("submit row access denied")
 	errSubmitFormHook        = errors.New("submit form hook failed")
 	errCreateRowAccessDenied = errors.New("create row access denied")
@@ -593,7 +594,7 @@ func (s *Server) rowFilterFor(ctx context.Context, entity *metadata.Entity, op s
 		if err != nil {
 			return params, err
 		}
-		return params, fmt.Errorf("forbidden")
+		return params, errRowAccessForbidden
 	}
 	if !dec.Unrestricted {
 		params.RowFilter = dec.Predicate
