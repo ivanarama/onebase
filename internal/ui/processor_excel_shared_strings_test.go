@@ -11,6 +11,7 @@ import (
 
 	"github.com/ivantit66/onebase/internal/dbtest"
 	"github.com/ivantit66/onebase/internal/storage"
+	"github.com/xuri/excelize/v2"
 )
 
 // Upload the same generated XLSX with precisely controlled sheet and string
@@ -22,8 +23,22 @@ func importWorkbookWithSharedStrings(t *testing.T, index int, table string) []by
 		`<row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2" t="s"><v>3</v></c></row>`+
 		`<row r="3"><c r="A3" t="s"><v>4</v></c><c r="B3" t="s"><v>%d</v></c></row>`+
 		`</sheetData></worksheet>`, index)
-	source := xlsxWithStudents(t)
-	zr, err := zip.NewReader(bytes.NewReader(source), int64(len(source)))
+	// The production export uses inline strings. Build a workbook that has
+	// the shared string part and relationship this fixture replaces.
+	book := excelize.NewFile()
+	t.Cleanup(func() {
+		if err := book.Close(); err != nil {
+			t.Errorf("close fixture workbook: %v", err)
+		}
+	})
+	if err := book.SetCellValue("Sheet1", "A1", "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	source, err := book.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(source.Bytes()), int64(source.Len()))
 	if err != nil {
 		t.Fatal(err)
 	}
