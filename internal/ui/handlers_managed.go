@@ -49,6 +49,15 @@ func (s *Server) renderEntityForm(w http.ResponseWriter, r *http.Request, kind s
 	// formData — сборка данных управляемой формы до отрисовки шаблона.
 	endFormData := serverTimingSpan(r.Context(), "formData")
 	entity, _ := data["Entity"].(*metadata.Entity)
+	if entity != nil {
+		data["ListReturnURL"] = listActionReturnURL(r, entity)
+		if r.URL.Query().Get(listReturnParam) == "" {
+			action := withListReturnURL(r, entity, r.URL.RequestURI())
+			if action != r.URL.RequestURI() {
+				data["ListFormAction"] = action
+			}
+		}
+	}
 	// #481: заголовок вкладки/карточки = представление записи (Наименование…),
 	// а не имя сущности. Для существующей записи кладём TabTitle (его читает
 	// ui.js и шлёт оболочке obSetTitle) и RecordTitle (для заголовка h1).
