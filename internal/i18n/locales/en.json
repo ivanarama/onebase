@@ -1638,5 +1638,6 @@
   "Результаты поиска по всему справочнику": "Search results across the whole catalog",
   "Открыть в полном размере": "Open full size",
   "Нет изображения": "No image",
+  "Строка {row}, «{column}». Значение не выбрано из списка.": "Row {row}, “{column}”. Select a value from the list.",
   "сначала подготовьте другого администратора, который сможет войти при действующей политике двухфакторной аутентификации": "First set up another administrator who can sign in under the current two-factor authentication policy"
 }
