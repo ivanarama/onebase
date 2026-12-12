@@ -73,12 +73,37 @@ func TestSourceCostCentralQueryPreRequestEscrowAndCleanSettlement(t *testing.T) 
 		t.Fatal(err)
 	}
 	usage := meter.receipt(true)
-	if !usage.Complete || usage.UncertainCost || usage.ChargedUpperBound != 5 || usage.ObservedActualCost != 5 ||
+	// dryRun quote=3 is reservation only; proven data actual=2 alone enters observed_actual_cost.
+	if usage.Complete || !usage.UncertainCost || usage.Reason != "preview_estimate_not_actual" ||
+		usage.ChargedUpperBound != 5 || usage.ObservedActualCost != 2 ||
 		usage.PhysicalAttempts != 2 || usage.PreviewAttempts != 1 || usage.DataAttempts != 1 || usage.UnprovedAttempts != 0 {
-		t.Fatalf("wrong complete usage: %+v", usage)
+		t.Fatalf("dryRun estimate was treated as measured spend: %+v", usage)
 	}
 	if _, leaked := data[sourceGraphQLRateAlias]; leaked || len(data) != 1 {
 		t.Fatalf("cost instrumentation leaked into canonical reader data: %v", data)
+	}
+}
+
+func TestSourceCostDryRunQuoteMuchLargerThanProvenDataIsNotActual(t *testing.T) {
+	meter := sourceTestMeter(t, 50)
+	calls := 0
+	client := sourceTestClient(meter, func(_ context.Context, _ string, input []byte, stdout, _ io.Writer) error {
+		calls++
+		if strings.Contains(string(input), "dryRun: true") {
+			_, _ = io.WriteString(stdout, sourceCostResponse(t, 11, false))
+			return nil
+		}
+		_, _ = io.WriteString(stdout, sourceCostResponse(t, 1, true))
+		return nil
+	})
+	var data map[string]any
+	if err := client.Query(routingRepositoryQuery, nil, &data); err != nil {
+		t.Fatal(err)
+	}
+	usage := meter.receipt(true)
+	if calls != 2 || usage.Complete || !usage.UncertainCost || usage.Reason != "preview_estimate_not_actual" ||
+		usage.ChargedUpperBound != 12 || usage.ObservedActualCost != 1 || usage.UnprovedAttempts != 0 {
+		t.Fatalf("large dryRun quote leaked into observed actual: %+v", usage)
 	}
 }
 
@@ -95,7 +120,8 @@ func TestSourceCostAllowancePreventsUnreservedDataSend(t *testing.T) {
 		t.Fatal("data sent without its pre-request allowance")
 	}
 	usage := meter.receipt(false)
-	if calls != 1 || usage.ChargedUpperBound != 2 || usage.ObservedActualCost != 2 || usage.DataAttempts != 0 || usage.UncertainCost || usage.Complete {
+	if calls != 1 || usage.ChargedUpperBound != 2 || usage.ObservedActualCost != 0 || usage.DataAttempts != 0 ||
+		!usage.UncertainCost || usage.Complete || usage.Reason != "preview_estimate_not_actual" {
 		t.Fatalf("allowance fence failed: calls=%d usage=%+v", calls, usage)
 	}
 }
@@ -157,12 +183,14 @@ func TestSourceCostRejectsUnprovedPhysicalReceiptAndNeverRetries(t *testing.T) {
 					t.Fatal("unproved physical receipt accepted")
 				}
 				usage := meter.receipt(true)
-				wantCalls, wantHeld := 1, int64(10)
+				wantCalls, wantHeld, wantActual, wantUnproved := 1, int64(10), int64(0), int64(1)
 				if stage == "data" {
-					wantCalls, wantHeld = 2, 4
+					// Preview quote=2 is reservation-only; failed data then adds held=quote.
+					wantCalls, wantHeld, wantActual, wantUnproved = 2, 4, 0, 1
 				}
-				if calls != wantCalls || usage.Complete || !usage.UncertainCost || usage.UnprovedAttempts != 1 ||
-					usage.ChargedUpperBound != wantHeld || destination["sentinel"] != "unchanged" {
+				if calls != wantCalls || usage.Complete || !usage.UncertainCost || usage.UnprovedAttempts != wantUnproved ||
+					usage.ChargedUpperBound != wantHeld || usage.ObservedActualCost != wantActual ||
+					destination["sentinel"] != "unchanged" {
 					t.Fatalf("uncertainty/refund/retry leak: calls=%d usage=%+v destination=%v", calls, usage, destination)
 				}
 				if err := bounded.Query(routingRepositoryQuery, nil, &destination); err == nil || calls != wantCalls {
@@ -231,7 +259,8 @@ func TestSourceCostSharedMeterAcrossClientsAndConcurrentPairs(t *testing.T) {
 	}
 	workers.Wait()
 	usage := meter.receipt(true)
-	if calls != 8 || !usage.Complete || usage.ChargedUpperBound != 8 || usage.PreviewAttempts != 4 || usage.DataAttempts != 4 {
+	if calls != 8 || usage.Complete || !usage.UncertainCost || usage.ChargedUpperBound != 8 ||
+		usage.ObservedActualCost != 4 || usage.PreviewAttempts != 4 || usage.DataAttempts != 4 {
 		t.Fatalf("shared meter reset across clients: calls=%d usage=%+v", calls, usage)
 	}
 }
@@ -277,8 +306,12 @@ func TestSourceCostPreservesExisting64MiBResponseBound(t *testing.T) {
 		return nil
 	})
 	var data map[string]any
-	if err := client.Query(routingRepositoryQuery, nil, &data); err != nil || !meter.receipt(true).Complete {
+	if err := client.Query(routingRepositoryQuery, nil, &data); err != nil {
 		t.Fatalf("cost parser replaced existing64MiB transport bound with8MiB: %v", err)
+	}
+	usage := meter.receipt(true)
+	if usage.Complete || !usage.UncertainCost || usage.ChargedUpperBound != 2 || usage.ObservedActualCost != 1 {
+		t.Fatalf("64MiB path changed dryRun accounting: %+v", usage)
 	}
 }
 
