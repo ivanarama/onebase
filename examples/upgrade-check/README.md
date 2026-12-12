@@ -7,8 +7,10 @@
 Из корня репозитория выполните в PowerShell:
 
 ```powershell
-.\examples\upgrade-check\compare.ps1 -Previous D:\OneBase\old\onebase.exe -Candidate D:\OneBase\new\onebase.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File .\examples\upgrade-check\compare.ps1 -Previous D:\OneBase\old\onebase.exe -Candidate D:\OneBase\new\onebase.exe
 ```
+
+Ключ `-ExecutionPolicy Bypass` действует только на этот запуск. Без него на клиентской Windows с политикой выполнения по умолчанию (`Restricted`) скрипт не загрузится.
 
 Скрипт создаст исходную учебную базу старой сборкой и скопирует её дважды. Каждый движок применит миграции к своей копии. Обработка `ПроверкаОбновления` создаёт тестовые данные в транзакции с откатом и проверяет три прикладных результата:
 
@@ -25,7 +27,7 @@
 Подготовьте обезличенную автономную копию базы SQLite и каталог соответствующей конфигурации. Для работающей базы используйте согласованный снимок, сделанный средствами SQLite или командой резервного копирования OneBase. Исходный файл должен содержать все подтверждённые записи, включая данные из WAL. Добавьте в конфигурацию обработку с `kind: test` и проверками известных бизнес-результатов на этом снимке. Примеры объявления и кода находятся в `processors/` и `src/`.
 
 ```powershell
-.\examples\upgrade-check\compare.ps1 -Previous D:\OneBase\old\onebase.exe -Candidate D:\OneBase\new\onebase.exe -Project D:\Test\project -Snapshot D:\Test\anonymized.db -Run ПроверкаОбновления -OutputDirectory D:\Test\results
+powershell -NoProfile -ExecutionPolicy Bypass -File .\examples\upgrade-check\compare.ps1 -Previous D:\OneBase\old\onebase.exe -Candidate D:\OneBase\new\onebase.exe -Project D:\Test\project -Snapshot D:\Test\anonymized.db -Run ПроверкаОбновления -OutputDirectory D:\Test\results
 ```
 
 Скрипт открывает в OneBase только рабочие копии снимка. Ненулевой код выхода означает, что хотя бы одна сборка провалила проверку, команда завершилась с ошибкой или по указанному фильтру не нашлось сценариев. Сопоставьте одноимённые проверки в `previous.xml` и `candidate.xml`. Если провал есть у обеих сборок, проверьте ожидания теста на исходном снимке.
