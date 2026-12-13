@@ -2,14 +2,14 @@ package auth
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/ivantit66/onebase/internal/i18n/i18nerr"
 )
 
 func (r *Repo) resolveWindowsAccount(ctx context.Context, name string) (string, string, error) {
@@ -26,7 +26,7 @@ func (r *Repo) resolveWindowsAccount(ctx context.Context, name string) (string, 
 		cmd.Env = append(os.Environ(), "LC_ALL=C.UTF-8")
 		output, err := cmd.Output()
 		if err != nil {
-			return "", fmt.Errorf("не удалось определить учётную запись через winbind (wbinfo): %w", err)
+			return "", i18nerr.Wrapf(err, "не удалось определить учётную запись через winbind (wbinfo)")
 		}
 		return strings.TrimSuffix(string(output), "\n"), nil
 	})
@@ -38,17 +38,17 @@ func resolveWinbindAccount(name, realm string, wbinfo func(string) (string, erro
 	// Reject long names before wbinfo can silently look up a truncated account.
 	if !ok || domain == "" || user == "" || len(domain) >= 256 || len(user) >= 256 ||
 		strings.Contains(user, `\`) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
-		return "", "", errors.New(`укажите учётную запись в формате ДОМЕН\пользователь`)
+		return "", "", i18nerr.New("укажите учётную запись в формате ДОМЕН\\пользователь")
 	}
 	if realm == "" {
-		return "", "", errors.New("укажите домен Kerberos в параметрах базы или ONEBASE_KRB5_REALM")
+		return "", "", i18nerr.New("укажите домен Kerberos в параметрах базы или ONEBASE_KRB5_REALM")
 	}
 	separator, err := wbinfo("--separator")
 	if err != nil {
 		return "", "", err
 	}
 	if len(separator) != 1 || strings.Contains(domain, separator) {
-		return "", "", errors.New("недопустимый разделитель домена winbind")
+		return "", "", i18nerr.New("недопустимый разделитель домена winbind")
 	}
 	info, err := wbinfo("--domain-info=" + domain)
 	if err != nil {
@@ -64,11 +64,11 @@ func resolveWinbindAccount(name, realm string, wbinfo func(string) (string, erro
 	shortDomain := fields["Name"]
 	dnsDomain := fields["Alt_Name"]
 	if fields["Active Directory"] != "Yes" || !strings.EqualFold(dnsDomain, realm) {
-		return "", "", errors.New("для привязки требуется учётная запись настроенного домена Active Directory")
+		return "", "", i18nerr.New("для привязки требуется учётная запись настроенного домена Active Directory")
 	}
 	if shortDomain == "" || len(shortDomain) >= 256 || strings.Contains(shortDomain, separator) ||
 		(!strings.EqualFold(domain, shortDomain) && !strings.EqualFold(domain, dnsDomain)) {
-		return "", "", errors.New("winbind вернул другой домен для указанной учётной записи")
+		return "", "", i18nerr.New("winbind вернул другой домен для указанной учётной записи")
 	}
 	lookup, err := wbinfo("--name-to-sid=" + shortDomain + separator + user)
 	if err != nil {
@@ -78,10 +78,10 @@ func resolveWinbindAccount(name, realm string, wbinfo func(string) (string, erro
 	// both issue S-1-5-21 SIDs, so also require the queried AD domain's SID.
 	result := strings.Fields(lookup)
 	if len(result) != 3 || result[2] != "(1)" || !validDomainUserSID(result[0]) {
-		return "", "", errors.New("для входа требуется учётная запись пользователя домена")
+		return "", "", i18nerr.New("для входа требуется учётная запись пользователя домена")
 	}
 	if result[0][:strings.LastIndexByte(result[0], '-')] != fields["SID"] {
-		return "", "", errors.New("SID учётной записи не принадлежит указанному домену")
+		return "", "", i18nerr.New("SID учётной записи не принадлежит указанному домену")
 	}
 	return result[0], shortDomain + `\` + user, nil
 }
