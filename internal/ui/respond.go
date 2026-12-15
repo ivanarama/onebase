@@ -26,7 +26,7 @@ import (
 func uiLog() *slog.Logger { return oblog.Component("ui") }
 
 // respondJSON дописывает значение в ответ через уже созданный энкодер.
-func respondJSON(enc *json.Encoder, v any) {
+func respondJSON(enc interface{ Encode(any) error }, v any) {
 	if err := enc.Encode(v); err != nil {
 		uiLog().Debug("не удалось записать JSON-ответ", "err", err)
 	}
