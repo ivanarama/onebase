@@ -18,11 +18,12 @@ import (
 // CompileOpts holds options for query compilation including register metadata
 // needed to resolve virtual table references (Остатки, Обороты, СрезПоследних, …).
 type CompileOpts struct {
-	Params      map[string]any
-	Registers   []*metadata.Register
-	InfoRegs    []*metadata.InfoRegister
-	AccountRegs []*metadata.AccountRegister
-	Entities    []*metadata.Entity
+	ReportFilterPaths map[string][]string
+	Params            map[string]any
+	Registers         []*metadata.Register
+	InfoRegs          []*metadata.InfoRegister
+	AccountRegs       []*metadata.AccountRegister
+	Entities          []*metadata.Entity
 	// RowFilters are SQL-side read predicates keyed by source object. The
 	// compiler qualifies each predicate against the actual table alias.
 	RowFilters map[SourceRef]*storage.Predicate
@@ -50,8 +51,10 @@ func dialectOrDefault(d storage.Dialect) storage.Dialect {
 
 // Result holds compiled PostgreSQL SQL and positional arguments.
 type Result struct {
-	SQL  string
-	Args []any
+	ReportFilterKeys    map[string]string
+	ReportKeysAvailable bool
+	SQL                 string
+	Args                []any
 	// Sources перечисляет объекты-источники запроса (для объектного RBAC, план 54).
 	// Имя — исходное имя сущности/регистра; Kind — секция прав ("catalog"|
 	// "document"|"register"|"inforeg"; "" — для неизвестных типов).
@@ -118,6 +121,8 @@ type Result struct {
 type SourceOccurrence struct {
 	SourceRef
 	Qualifier string
+	// ImplicitReference is the compiler-generated join for a reference label.
+	ImplicitReference bool
 	// Virtual distinguishes a generated SQL source from a physical table.
 	// OutputColumns preserves its actual projection, including derived names
 	// and duplicates. nil means the output schema could not be proved; callers
@@ -1638,6 +1643,7 @@ func (tr *translator) addRefSource(rd refDimInfo) {
 	}
 	tr.addSource(rd.refSrcType, rd.refEntity)
 	tr.sourceRefs[len(tr.sourceRefs)-1].Qualifier = rd.joinAlias
+	tr.sourceRefs[len(tr.sourceRefs)-1].ImplicitReference = true
 }
 
 func (tr *translator) sourceRowFilter(kind, name string) *storage.Predicate {
@@ -6190,6 +6196,11 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 	if opts.Params == nil {
 		opts.Params = map[string]any{}
 	}
+	reportKeyProjection := reportKeysAvailable(tokens)
+	tokens, reportFilterKeys, err := addReportKeys(tokens, opts.ReportFilterPaths)
+	if err != nil {
+		return Result{}, err
+	}
 	projectionFields := projectionFieldNames(tokens)
 	projectionPlan := analyzeProjection(tokens)
 	// Типы нужно снять до раскрытия функций: после Год(Момент) → EXTRACT/strftime
@@ -6896,18 +6907,20 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 		}
 	}
 	return Result{
-		SQL:               sql,
-		LongIdents:        longLabels,
-		Args:              tr.args,
-		Sources:           tr.sources,
-		SourceOccurrences: tr.sourceRefs,
-		ProjectionFields:  expandReferenceProjection(projectionFields, tr.refDims),
-		Projection:        expandProjectionRefDims(projectionPlan, tr.refDims),
-		BoolColumns:       boolColumns,
-		DateColumns:       dateColumns,
-		RefColumns:        refOutputColumns(projectionPlan, tr.refCols),
-		TypedColumns:      typedColumns,
-		DSLColumnAliases:  dslColumnAliases,
+		SQL:                 sql,
+		LongIdents:          longLabels,
+		Args:                tr.args,
+		Sources:             tr.sources,
+		SourceOccurrences:   tr.sourceRefs,
+		ProjectionFields:    expandReferenceProjection(projectionFields, tr.refDims),
+		Projection:          expandProjectionRefDims(projectionPlan, tr.refDims),
+		ReportFilterKeys:    reportFilterKeys,
+		ReportKeysAvailable: reportKeyProjection,
+		BoolColumns:         boolColumns,
+		DateColumns:         dateColumns,
+		RefColumns:          refOutputColumns(projectionPlan, tr.refCols),
+		TypedColumns:        typedColumns,
+		DSLColumnAliases:    dslColumnAliases,
 	}, nil
 }
 
