@@ -1226,9 +1226,8 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 			}
 			return existing + sep + "__settings=" + url.QueryEscape(rs)
 		},
-		"reportGroupChecked":   reportGroupChecked,
-		"reportMeasureChecked": reportMeasureChecked,
-		"mul":                  func(a, b int) int { return a * b },
+
+		"mul": func(a, b int) int { return a * b },
 		"int": func(v any) int {
 			switch t := v.(type) {
 			case int:
@@ -2956,6 +2955,21 @@ const tplForm = `
 const tplReport = `
 {{/* Кнопки фоновой выгрузки отчёта: Excel + PDF. Старые прямые маршруты /excel и
      /pdf остаются для совместимости; UI ведёт через страницу статуса задачи. */}}
+{{define "report-sort-row"}}
+<div class="rs-sort-row" style="display:flex;gap:6px;margin-bottom:6px;align-items:center;max-width:510px">
+  {{$key := .Key}}
+  <select class="rs-s-field" style="width:250px;min-width:0;flex:0 1 250px" aria-label="{{t .Lang "Поле сортировки"}}">
+    {{range .Fields}}<option value="{{.Name}}" {{if $key}}{{if eq (lower .Name) (lower $key.Field)}}selected{{end}}{{end}}>{{.Label}}</option>{{end}}
+  </select>
+  <select class="rs-s-dir" style="width:160px;min-width:0;flex:0 1 160px" aria-label="{{t .Lang "Направление сортировки"}}">
+    <option value="asc">{{t .Lang "По возрастанию"}}</option>
+    <option value="desc" {{if $key}}{{if eq $key.Dir "desc"}}selected{{end}}{{end}}>{{t .Lang "По убыванию"}}</option>
+  </select>
+  <button type="button" class="btn btn-sm" style="flex:none" data-ob-rs-sort="up" aria-label="{{t .Lang "Переместить вверх"}}">↑</button>
+  <button type="button" class="btn btn-sm" style="flex:none" data-ob-rs-sort="down" aria-label="{{t .Lang "Переместить вниз"}}">↓</button>
+  <button type="button" class="btn btn-sm" style="flex:none" data-ob-rs-sort="remove" aria-label="{{t .Lang "Удалить поле сортировки"}}">×</button>
+</div>
+{{end}}
 {{define "report-export-buttons"}}
 {{$q := settingsQuery (presetQuery (variantQuery (reportParamQuery .Report.Params .ParamValues) .ActiveVariant) .ActivePresetID) .ReportSettingsJSON .UserSettings}}
 {{$excel := printf "/ui/report/%s/export/excel%s" (lower .Report.Name) $q}}
@@ -2968,6 +2982,20 @@ const tplReport = `
   <a class="btn btn-sm" href="{{$excel}}" style="background:#16a34a;color:#fff" title="{{t $.Lang "Запустить выгрузку Excel"}}">{{t $.Lang "Excel"}}</a>
   <a class="btn btn-sm" href="{{$pdf}}" style="background:#dc2626;color:#fff" title="{{t $.Lang "Запустить выгрузку PDF"}}">{{t $.Lang "PDF"}}</a>
   {{end}}
+</div>
+{{end}}
+{{define "report-inline-result-actions"}}
+<style>
+@media print {
+  .topbar,#ob-nav,.ob-report-commandbar,.ob-report-menu,.ob-report-result-actions,
+  main > #ob-report-params {display:none!important}
+  main {margin:0!important;padding:0!important;max-width:none!important}
+  main .ob-report-fit {overflow:visible!important;max-width:none!important}
+}
+</style>
+<div class="ob-report-result-actions" data-ob-report-actions style="display:flex;justify-content:flex-end;align-items:flex-start;gap:8px">
+  <button type="button" class="btn btn-sm" onclick="window.print()">{{t $.Lang "Печать"}}</button>
+  {{template "report-export-buttons" .}}
 </div>
 {{end}}
 {{define "page-export-job"}}
@@ -3037,16 +3065,23 @@ const tplReport = `
 {{define "page-report"}}
 {{template "head" .}}{{template "nav" .}}
 <main>
+{{$hasReportParams := or .ReportParams .Report.Variants .ReportPresets}}
+{{$hasReportSettings := and .ReportCols .ReportSettingsJSON}}
+{{$showReportParams := $hasReportParams}}
+{{$inlineResult := or $hasReportParams $hasReportSettings}}
 <h2>{{.Report.DisplayName $.Lang}}</h2>
-<div style="display:flex;justify-content:flex-end;margin-bottom:8px">
+<div class="ob-report-menu" style="display:flex;justify-content:flex-end;margin-bottom:8px">
   <a class="btn btn-sm" href="/ui/export-jobs">{{t $.Lang "Мои выгрузки"}}</a>
 </div>
-{{if or .ReportParams .Report.Variants .ReportPresets}}
+{{if or $showReportParams $hasReportSettings}}
+<form method="POST" id="ob-report-params" data-ob-report-params{{if $hasReportSettings}} data-ob-rs-before-submit{{end}}>
+  {{if $hasReportSettings}}<input type="hidden" name="__settings" id="rs-json" value="{{.ReportSettingsJSON}}" data-base="{{.ReportSettingsJSON}}">
+  {{else if .UserSettings}}<input type="hidden" name="__settings" value="{{if .ReportSettingsJSON}}{{.ReportSettingsJSON}}{{else}}{{.UserSettings.JSON}}{{end}}">{{end}}
+{{if $showReportParams}}
 <details class="card report-block" data-block="params" open style="margin-bottom:16px">
 <summary>{{t $.Lang "Параметры"}}</summary>
-<form method="POST">
-  {{if .UserSettings}}<input type="hidden" name="__settings" value="{{if .ReportSettingsJSON}}{{.ReportSettingsJSON}}{{else}}{{.UserSettings.JSON}}{{end}}">{{end}}
-  {{if .ReportPresets}}
+<div class="ob-report-block-body">
+  {{if and .ReportPresets (not $hasReportSettings)}}
   <div class="form-group" style="margin-bottom:16px;max-width:360px">
     <label>{{t $.Lang "Вариант пользователя"}}</label>
     <select name="__preset" data-ob-report-preset-submit>
@@ -3113,15 +3148,14 @@ const tplReport = `
   </div>
   {{end}}
   <button class="btn btn-primary" type="submit">{{t $.Lang "Сформировать"}}</button>
-</form>
+</div>
 </details>
 {{end}}
-{{if and .ReportCols .ReportSettingsJSON}}
+{{if $hasReportSettings}}
 <details class="card report-block" data-block="settings" style="margin-bottom:16px">
 <summary>{{t $.Lang "Настройка отчёта"}}{{if .UserSettings}} <span style="background:#fef3c7;color:#92400e;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:600">{{t $.Lang "изменено"}}</span>{{end}}</summary>
-<form method="POST" data-ob-rs-before-submit>
-  {{range .ReportParams}}<input type="hidden" name="{{.Name}}" value="{{str (index $.ParamValues .Name)}}">{{end}}
-  <input type="hidden" name="__variant" value="{{.ActiveVariant}}">
+<div class="ob-report-block-body">
+  {{if not (and $showReportParams .Report.Variants)}}<input type="hidden" name="__variant" value="{{.ActiveVariant}}">{{end}}
   <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-bottom:12px">
     <div class="form-group" style="margin-bottom:0;min-width:220px">
       <label>{{t $.Lang "Вариант пользователя"}}</label>
@@ -3136,37 +3170,16 @@ const tplReport = `
     </div>
     <label style="display:flex;gap:6px;align-items:center;padding-bottom:8px"><input type="checkbox" name="__preset_default" value="1" {{if .ActivePreset}}{{if .ActivePreset.IsDefault}}checked{{end}}{{end}}> {{t $.Lang "по умолчанию"}}</label>
   </div>
-  <input type="hidden" name="__settings" id="rs-json"{{if .ReportSettingsJSON}} value="{{.ReportSettingsJSON}}" data-base="{{.ReportSettingsJSON}}"{{else if .UserSettings}} value="{{.UserSettings.JSON}}" data-base="{{.UserSettings.JSON}}"{{end}}>
-  <table style="width:auto;margin-bottom:12px">
-    <thead><tr>
-      <th style="text-align:left">{{t $.Lang "Поле"}}</th>
-      <th style="padding:0 10px">{{t $.Lang "Группировка"}}</th>
-      <th style="padding:0 10px">{{t $.Lang "Показатель"}}</th>
-    </tr></thead>
-    <tbody>
-    {{range .ReportCols}}<tr>
-      <td>{{.}}</td>
-      <td style="text-align:center"><input type="checkbox" class="rs-group" value="{{.}}" {{if reportGroupChecked $.Report $.UserSettings .}}checked{{end}}></td>
-      <td style="text-align:center"><input type="checkbox" class="rs-measure" value="{{.}}" {{if reportMeasureChecked $.Report $.UserSettings .}}checked{{end}}></td>
-    </tr>{{end}}
-    </tbody>
-  </table>
+  <script type="application/json" id="report-result-filter-fields">{{jsJSON .ReportFilterFields}}</script>
+  <script src="/static/report-result-filter.js" defer></script>
   <div class="rs-filters" style="margin:12px 0">
     <div style="font-weight:600;margin-bottom:6px">{{t $.Lang "Отбор"}}</div>
     <div id="rs-filter-rows">
       {{if .UserSettings}}{{range .UserSettings.Filters}}{{$f := .}}
       <div class="rs-filter-row" style="display:flex;gap:6px;margin-bottom:6px;align-items:center">
-        <select class="rs-f-field">{{range $.ReportCols}}<option value="{{.}}" {{if eq . $f.Field}}selected{{end}}>{{.}}</option>{{end}}</select>
-        <select class="rs-f-op">
-          <option value="eq" {{if eq $f.Op "eq"}}selected{{end}}>=</option>
-          <option value="ne" {{if eq $f.Op "ne"}}selected{{end}}>≠</option>
-          <option value="gt" {{if eq $f.Op "gt"}}selected{{end}}>&gt;</option>
-          <option value="ge" {{if eq $f.Op "ge"}}selected{{end}}>≥</option>
-          <option value="lt" {{if eq $f.Op "lt"}}selected{{end}}>&lt;</option>
-          <option value="le" {{if eq $f.Op "le"}}selected{{end}}>≤</option>
-          <option value="contains" {{if eq $f.Op "contains"}}selected{{end}}>{{t $.Lang "содержит"}}</option>
-        </select>
-        <input class="rs-f-value" type="text" value="{{$f.Value}}">
+        <select class="rs-f-field">{{range $.ReportFilterFields}}<option value="{{.Name}}" {{if eq (lower .Name) (lower $f.Field)}}selected{{end}}>{{.Name}}</option>{{end}}</select>
+        <select class="rs-f-op" aria-label="Вид сравнения" data-selected="{{$f.Op}}"></select>
+        <input class="rs-f-value" type="text" value="{{$f.Value}}" data-values="{{jsJSON $f.Values}}">
         <button type="button" class="btn btn-sm" data-ob-remove-row=".rs-filter-row">×</button>
       </div>
       {{end}}{{end}}
@@ -3175,34 +3188,24 @@ const tplReport = `
   </div>
   <template id="rs-filter-tpl">
     <div class="rs-filter-row" style="display:flex;gap:6px;margin-bottom:6px;align-items:center">
-      <select class="rs-f-field">{{range .ReportCols}}<option value="{{.}}">{{.}}</option>{{end}}</select>
-      <select class="rs-f-op">
-        <option value="eq">=</option>
-        <option value="ne">≠</option>
-        <option value="gt">&gt;</option>
-        <option value="ge">≥</option>
-        <option value="lt">&lt;</option>
-        <option value="le">≤</option>
-        <option value="contains">{{t $.Lang "содержит"}}</option>
-      </select>
+      <select class="rs-f-field">{{range .ReportFilterFields}}<option value="{{.Name}}">{{.Name}}</option>{{end}}</select>
+      <select class="rs-f-op" aria-label="Вид сравнения"></select>
       <input class="rs-f-value" type="text" value="">
       <button type="button" class="btn btn-sm" data-ob-remove-row=".rs-filter-row">×</button>
     </div>
   </template>
-  <div class="rs-appearance" style="margin:12px 0;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
-    <label>{{t $.Lang "Линии сетки"}}
-      <select id="rs-lines" style="margin-left:6px">
-        <option value="">{{t $.Lang "горизонтальные (как сейчас)"}}</option>
-        <option value="vertical">{{t $.Lang "вертикальные"}}</option>
-        <option value="both">{{t $.Lang "и те и те"}}</option>
-        <option value="none">{{t $.Lang "без линий"}}</option>
-      </select>
-    </label>
-    <label><input type="checkbox" id="rs-zebra"> {{t $.Lang "Чередование строк (зебра)"}}</label>
-    <label>{{t $.Lang "Свернуто до уровня"}}
-      <input type="number" id="rs-collapse-to" min="0" step="1" placeholder="—" title="{{t $.Lang "Пусто — отчёт открывается развёрнутым; 0 — видны только группы верхнего уровня"}}" style="margin-left:6px;width:64px">
-    </label>
+  {{if .ReportSortFields}}
+  <div style="margin:12px 0">
+    <div style="font-weight:600;margin-bottom:6px">{{t $.Lang "Сортировка"}}</div>
+    <div id="rs-sort-rows">
+      {{if .UserSettings}}{{range .UserSettings.Sort}}
+      {{template "report-sort-row" (dict "Fields" $.ReportSortFields "Key" . "Lang" $.Lang)}}
+      {{end}}{{end}}
+    </div>
+    <button type="button" class="btn btn-sm" data-ob-rs-sort="add">+ {{t $.Lang "Поле сортировки"}}</button>
+    <template id="rs-sort-tpl">{{template "report-sort-row" (dict "Fields" .ReportSortFields "Key" nil "Lang" $.Lang)}}</template>
   </div>
+  {{end}}
   <div style="display:flex;gap:8px;flex-wrap:wrap">
     <button class="btn btn-primary" type="submit">{{t $.Lang "Применить"}}</button>
     <button class="btn" type="submit" name="__preset_action" value="save" formaction="/ui/report/{{lower .Report.Name}}/settings/save">{{t $.Lang "Сохранить вариант"}}</button>
@@ -3210,11 +3213,14 @@ const tplReport = `
     <button class="btn" type="submit" formaction="/ui/report/{{lower .Report.Name}}/settings/delete"{{if not .ActivePreset}} disabled{{end}}>{{t $.Lang "Удалить вариант"}}</button>
     <button class="btn" type="submit" formaction="/ui/report/{{lower .Report.Name}}/settings/reset"{{if not .UserSettings}} disabled{{end}}>{{t $.Lang "Стандартные настройки"}}</button>
   </div>
-</form>
+</div>
 </details>
+{{end}}
+</form>
 {{end}}
 {{if .QueryError}}<div class="error">{{t $.Lang "Ошибка запроса:"}} {{.QueryError}}</div>{{end}}
 {{if .QueryWarning}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{.QueryWarning}}</div>{{end}}
+{{if and $inlineResult (or .Cols .ComposedHTML .ChartOption)}}{{template "report-inline-result-actions" .}}{{end}}
 {{if .ChartOption}}
 <details class="card report-block" data-block="chart" open style="margin-bottom:16px">
 <summary>{{t $.Lang "Диаграмма"}}</summary>
@@ -3226,7 +3232,7 @@ const tplReport = `
 {{if .ComposedHTML}}
 {{if .Capped}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{t $.Lang "Показаны первые строки — данных больше потолка."}}</div>{{end}}
 {{if .ComposeWarnings}}<div class="card" style="background:#fef2f2;border-color:#fecaca;margin-bottom:8px;padding:8px 12px"><strong>{{t $.Lang "Предупреждения компоновки:"}}</strong><ul style="margin:4px 0 0;padding-left:20px">{{range .ComposeWarnings}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
-{{template "report-export-buttons" .}}
+{{if not $inlineResult}}{{template "report-export-buttons" .}}{{end}}
 <details class="card report-block" data-block="data" open>
 <summary>{{t $.Lang "Данные"}}</summary>
 <div class="rc-toolbar" style="margin-bottom:8px;display:flex;gap:8px"><button type="button" id="rc-expand" class="btn btn-sm">{{t $.Lang "Развернуть всё"}}</button><button type="button" id="rc-collapse" class="btn btn-sm">{{t $.Lang "Свернуть всё"}}</button></div>
@@ -3234,7 +3240,7 @@ const tplReport = `
 </details>
 {{end}}
 {{if .Cols}}
-{{template "report-export-buttons" .}}
+{{if not $inlineResult}}{{template "report-export-buttons" .}}{{end}}
 <div class="card">
 {{if .Rows}}
 <table><thead><tr>{{range .Cols}}<th>{{.}}</th>{{end}}</tr></thead>
