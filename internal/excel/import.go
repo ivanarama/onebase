@@ -29,7 +29,8 @@ var (
 	errImportXML   = i18nerr.New("Excel: повреждённая структура книги")
 )
 
-// ImportRows reads the first worksheet as formatted text, including its header.
+// ImportRows reads the first worksheet of an XLSX or BIFF8 XLS workbook as
+// text, including its header.
 // Short rows are padded to the widest row; leading zeroes remain intact.
 // Validate the ZIP and actual row/cell coordinates before excelize materializes
 // any cells: a tiny sparse sheet can otherwise expand into a huge rectangle.
@@ -48,6 +49,9 @@ func ImportRows(filename string) ([][]string, error) {
 	}
 	if len(data) > importMaxBytes {
 		return nil, errImportLimit
+	}
+	if isBinaryWorkbook(data) {
+		return importBinaryWorkbook(data)
 	}
 	if err := validateImportWorkbook(data); err != nil {
 		return nil, err
