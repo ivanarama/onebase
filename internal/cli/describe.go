@@ -508,7 +508,7 @@ func runDescribe(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	roleRegistry := runtime.NewRegistry()
-	roleRegistry.Load(runtime.LoadOptions{Entities: proj.Entities})
+	roleRegistry.Load(runtime.LoadOptions{Entities: proj.Entities, InfoRegs: proj.InfoRegisters})
 	for _, r := range roles {
 		canonical, err := access.CanonicalRowAccess(r.Permissions.RowAccess, roleRegistry)
 		if err != nil {
