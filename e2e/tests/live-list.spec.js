@@ -78,7 +78,7 @@ for (const view of ['list', 'tiles']) {
 
       await f.remove(initial.slice(2));
       await refresh(page, true);
-      await expect(live).toContainText('Всего: 2');
+      await expect(live).toContainText('Строк: 2');
       await expect(live.locator('[data-ob-list-row]')).toHaveCount(2);
       await expect(live.locator('a').filter({ hasText: 'Назад' })).toHaveCount(0);
       await expect(live.locator('a').filter({ hasText: 'Вперёд' })).toHaveCount(0);
@@ -100,7 +100,7 @@ for (const view of ['list', 'tiles']) {
       await refresh(page);
       await expect(live.locator('[data-ob-list-row]')).toHaveCount(0);
       await expect(live).toContainText('Ничего не найдено');
-      await expect(live).not.toContainText('Всего:');
+      await expect(live).toContainText('Строк: 0');
       await expect(live).not.toContainText('Стр.');
     } finally {
       await f.remove([...f.ids]).catch(() => {});
