@@ -63,7 +63,7 @@ func (s *Server) loadAuthorizedRecordHistory(w http.ResponseWriter, r *http.Requ
 // подсказку «а вот кто это был».
 func redactAuditEntries(dec map[string]access.FieldDecision, entity *metadata.Entity, entries []*storage.AuditEntry) ([]*storage.AuditEntry, map[string]bool) {
 	full := make(map[string]bool, len(entity.Fields))
-	known := make(map[string]bool, len(entity.Fields))
+	known := map[string]bool{"deletion_mark": true}
 	for _, f := range entity.Fields {
 		known[f.Name] = true
 	}
