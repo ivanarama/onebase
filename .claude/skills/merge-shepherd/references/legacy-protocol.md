@@ -676,11 +676,18 @@ qualified-ссылка на другой repository локальной issue н�
      атомарна, поэтому используй точный refspec вместе с compare-and-swap lease:
 
      ```
-     git push --force-with-lease=refs/heads/<headRefName>:<сохранённый SHA> \
-       <origin-or-exact-fork-URL> HEAD:refs/heads/<headRefName>
+     git -C "<абсолютный путь подготовленного worktree>" push \
+       --force-with-lease=refs/heads/<headRefName>:<исходный SHA> \
+       <точный URL репозитория ветки> <отправленный SHA>:refs/heads/<headRefName>
      ```
 
-     Непосредственно до push сохрани `<отправленный SHA> = git rev-parse HEAD`.
+     Непосредственно до push сохрани полный SHA проверенного двухродительского
+     коммита из подготовленного worktree. Укажи этот SHA в левой части refspec
+     и используй тот же SHA в квитанции отправки. Символические ссылки вроде
+     `HEAD` в refspec запрещены. Если trusted envelope содержит
+     `branch_send_plan_command`, выполни его и при `state=planned` передай Git
+     полученный массив аргументов целиком после штатных проверок допуска.
+     При отказе обнови только наблюдение по процедуре и сохрани intent.
      Lease failure означает гонку: ничего не перезаписывай и `ship` не снимай.
      После успешного push выполни два независимых readback. На каждой попытке
      `git ls-remote <origin-or-exact-fork-URL> refs/heads/<headRefName>` обязан

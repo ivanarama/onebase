@@ -162,7 +162,8 @@ func TestMergeChecksPreparedConflictBeforeIntentAndPush(t *testing.T) {
 		"Код 2 с `action=error`",
 		"выбери либо создай `pp:base-sync-intent`",
 		"`git rev-parse HEAD^{tree}`",
-		"git push --force-with-lease=",
+		"git -C \"<абсолютный путь подготовленного worktree>\" push",
+		"<отправленный SHA>:refs/heads/<headRefName>",
 	)
 }
 
@@ -1877,11 +1878,13 @@ func TestFixAndMergeCheckoutExactlyReviewedHead(t *testing.T) {
 		"git diff --name-only --diff-filter=U",
 		"ненулевой exit code без unmerged-файлов — это ошибка команды, а не конфликт",
 		"Не классифицируй результат только по неизменившемуся HEAD",
-		"git push --force-with-lease=refs/heads/<headRefName>:<сохранённый SHA>",
-		"<origin-or-exact-fork-URL> HEAD:refs/heads/<headRefName>",
+		"git -C \"<абсолютный путь подготовленного worktree>\" push",
+		"--force-with-lease=refs/heads/<headRefName>:<исходный SHA>",
+		"<точный URL репозитория ветки> <отправленный SHA>:refs/heads/<headRefName>",
 		"Lease failure означает гонку",
 		"обычный label+proof gate не заменяет identity head-репозитория",
-		"Непосредственно до push сохрани `<отправленный SHA> = git rev-parse HEAD`",
+		"Непосредственно до push сохрани полный SHA проверенного двухродительского коммита из подготовленного worktree",
+		"Символические ссылки вроде `HEAD` в refspec запрещены",
 		"обязан вернуть ровно exact ref с SHA, равным `<отправленный SHA>`",
 		"`.head.sha == <отправленный SHA>`",
 		"первую попытку сразу и максимум 5 повторов с ожиданием 5 секунд между ними",

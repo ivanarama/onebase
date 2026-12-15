@@ -423,7 +423,10 @@ func (db *DB) rebuildEntityFTS(ctx context.Context, e *metadata.Entity, batchSiz
 
 func (db *DB) rebuildEntityFTSTx(ctx context.Context, e *metadata.Entity, batchSize int) (int, error) {
 	d := db.dialect
-	fields := metadata.HeaderFullTextFields(e)
+	layout, err := reindexFTSLayout(e)
+	if err != nil {
+		return 0, err
+	}
 	// Сначала снимаем прежние строки объекта: без этого записи, выпавшие из
 	// индекса (удалены мимо платформы, сузился список `fulltext`), остались бы
 	// в выдаче навсегда.
@@ -431,12 +434,16 @@ func (db *DB) rebuildEntityFTSTx(ctx context.Context, e *metadata.Entity, batchS
 		fmt.Sprintf("DELETE FROM %s WHERE owner_name = %s", ftsTable, d.Placeholder(1)), e.Name); err != nil {
 		return 0, fmt.Errorf("полнотекстовый индекс %s: очистка: %w", e.Name, err)
 	}
-	if len(fields) == 0 {
+	if len(layout.paths) == 0 {
 		return 0, nil
+	}
+	if len(layout.parts) > 0 {
+		// Один IN для идентификаторов страницы укладывается в лимит обоих диалектов.
+		batchSize = min(batchSize, 500)
 	}
 
 	cols := []string{"id"}
-	for _, f := range fields {
+	for _, f := range layout.headers {
 		cols = append(cols, metadata.ColumnName(f))
 	}
 	table := metadata.TableName(e.Name)
@@ -447,15 +454,19 @@ func (db *DB) rebuildEntityFTSTx(ctx context.Context, e *metadata.Entity, batchS
 		// пропустить строку, так и выдать её дважды.
 		q := fmt.Sprintf("SELECT %s FROM %s ORDER BY id LIMIT %s OFFSET %s",
 			strings.Join(cols, ", "), table, d.Placeholder(1), d.Placeholder(2))
-		docs, err := db.readFTSBatch(ctx, q, e, fields, batchSize, offset)
+		batch, err := db.readFTSBatch(ctx, q, e, layout, batchSize, offset)
 		if err != nil {
 			return total, err
 		}
-		if len(docs) == 0 {
+		if len(batch) == 0 {
 			return total, nil
 		}
+		if err := db.readFTSParts(ctx, e.Name, layout.parts, batch); err != nil {
+			return total, err
+		}
 		if err := db.WithTxIfNeeded(ctx, func(txCtx context.Context) error {
-			for _, doc := range docs {
+			for _, row := range batch {
+				doc := layout.document(row)
 				if doc.Title == "" && doc.Body == "" {
 					continue
 				}
@@ -467,23 +478,23 @@ func (db *DB) rebuildEntityFTSTx(ctx context.Context, e *metadata.Entity, batchS
 		}); err != nil {
 			return total, err
 		}
-		total += len(docs)
-		offset += len(docs)
-		if len(docs) < batchSize {
+		total += len(batch)
+		offset += len(batch)
+		if len(batch) < batchSize {
 			return total, nil
 		}
 	}
 }
 
-func (db *DB) readFTSBatch(ctx context.Context, q string, e *metadata.Entity, fields []metadata.Field, limit, offset int) ([]FTSDoc, error) {
+func (db *DB) readFTSBatch(ctx context.Context, q string, e *metadata.Entity, layout ftsReindexFields, limit, offset int) ([]ftsBatchRow, error) {
 	rows, err := db.Query(ctx, q, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("полнотекстовый индекс %s: чтение: %w", e.Name, err)
 	}
 	defer rows.Close()
-	var docs []FTSDoc
+	var batch []ftsBatchRow
 	for rows.Next() {
-		dest := make([]any, len(fields)+1)
+		dest := make([]any, len(layout.headers)+1)
 		ptrs := make([]any, len(dest))
 		for i := range dest {
 			ptrs[i] = &dest[i]
@@ -497,13 +508,13 @@ func (db *DB) readFTSBatch(ctx context.Context, q string, e *metadata.Entity, fi
 		if err != nil {
 			return nil, fmt.Errorf("полнотекстовый индекс %s: id %v: %w", e.Name, dest[0], err)
 		}
-		values := make(map[string]any, len(fields))
-		for i, f := range fields {
+		values := make(map[string]any, len(layout.headers))
+		for i, f := range layout.headers {
 			values[f.Name] = dest[i+1]
 		}
-		docs = append(docs, BuildFTSDoc(e, id, values))
+		batch = append(batch, layout.prepare(e, id, values))
 	}
-	return docs, rows.Err()
+	return batch, rows.Err()
 }
 
 // BuildFTSDoc собирает индексируемый текст объекта из значений реквизитов.
@@ -513,8 +524,18 @@ func (db *DB) readFTSBatch(ctx context.Context, q string, e *metadata.Entity, fi
 // импортированной из 1С конфигурации в выдаче стоял бы код: конвертер кладёт
 // «Код» первым (план 117, решение №3).
 func BuildFTSDoc(e *metadata.Entity, id uuid.UUID, fields map[string]any) FTSDoc {
-	doc := FTSDoc{Kind: string(e.Kind), Name: e.Name, ID: id}
-	var parts []string
+	ordered := ftsFieldsTitleFirst(e)
+	title, titleField := ftsHeaderTitle(e, id, ordered, fields)
+	var body ftsText
+	for _, f := range ordered {
+		if f.Name != titleField {
+			body.add(ftsNormalize(fieldTextValue(f, fields)))
+		}
+	}
+	return newFTSDoc(e, id, title, body.text.String())
+}
+
+func ftsHeaderTitle(e *metadata.Entity, id uuid.UUID, ordered []metadata.Field, fields map[string]any) (title, field string) {
 	explicit := len(e.Presentation) > 0
 	explicitLabels := make(map[string]bool, len(e.Presentation))
 	if explicit {
@@ -522,28 +543,22 @@ func BuildFTSDoc(e *metadata.Entity, id uuid.UUID, fields map[string]any) FTSDoc
 			explicitLabels[strings.ToLower(field.Name)] = true
 		}
 	}
-	for _, f := range ftsFieldsTitleFirst(e) {
-		v := ftsNormalize(fieldTextValue(f, fields))
-		if v == "" {
+	for _, f := range ordered {
+		value := ftsNormalize(fieldTextValue(f, fields))
+		if value == "" {
 			continue
 		}
-		if doc.Title == "" {
-			if explicit && !explicitLabels[strings.ToLower(f.Name)] {
-				// Все явно выбранные кандидаты пусты (либо исключены из
-				// fulltext). Остальные индексируемые поля остаются в Body, но не
-				// становятся подписью вопреки presentation.
-				doc.Title = ftsNormalize(id.String())
-				parts = append(parts, v)
-				continue
-			}
-			doc.Title = v
-			continue
+		if explicit && !explicitLabels[strings.ToLower(f.Name)] {
+			// Поля вне presentation входят в Body, а подписью остаётся ID.
+			return ftsNormalize(id.String()), ""
 		}
-		parts = append(parts, v)
+		return value, f.Name
 	}
-	doc.Body = truncateRunes(strings.Join(parts, " "), ftsMaxBody)
-	doc.Title = truncateRunes(doc.Title, 1024)
-	return doc
+	return "", ""
+}
+
+func newFTSDoc(e *metadata.Entity, id uuid.UUID, title, body string) FTSDoc {
+	return FTSDoc{Kind: string(e.Kind), Name: e.Name, ID: id, Title: truncateRunes(title, 1024), Body: body}
 }
 
 // fieldTextValue достаёт текст реквизита из map значений формы/записи.
@@ -590,6 +605,10 @@ func fieldTextValue(f metadata.Field, fields map[string]any) string {
 	if !ok || v == nil {
 		v = fields[strings.ToLower(f.Name)]
 	}
+	return ftsValueText(f, v)
+}
+
+func ftsValueText(f metadata.Field, v any) string {
 	if v == nil {
 		return ""
 	}

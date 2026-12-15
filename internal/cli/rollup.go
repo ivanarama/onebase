@@ -94,13 +94,9 @@ func runRollup(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("нет регистров для свёртки")
 	}
 
-	if aux, _ := cmd.Flags().GetString("aux-account"); strings.TrimSpace(aux) != "" {
-		if err := db.SaveRollupAuxAccount(ctx, aux); err != nil {
-			return fmt.Errorf("сохранение вспомогательного счёта: %w", err)
-		}
-	}
-
+	aux, _ := cmd.Flags().GetString("aux-account")
 	opts := storage.RollupOptions{
+		AuxAccount:       strings.TrimSpace(aux),
 		Date:             date,
 		Registers:        regNames,
 		AccountRegisters: accNames,
@@ -131,7 +127,7 @@ func runRollup(cmd *cobra.Command, _ []string) error {
 		// пустым, и необратимая свёртка отменяется. Это и есть нужное
 		// поведение — сомнение трактуется как отказ.
 		var ans string
-		if _, serr := fmt.Scanln(&ans); serr != nil {
+		if _, serr := fmt.Fscanln(cmd.InOrStdin(), &ans); serr != nil {
 			ans = ""
 		}
 		if strings.ToLower(strings.TrimSpace(ans)) != "y" {
