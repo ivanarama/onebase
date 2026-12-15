@@ -1029,6 +1029,11 @@ jobs:
           # Гоним весь пакет, чтобы новый матричный тест нельзя было добавить
           # рядом с checks_matrix_test.go и случайно оставить вне PG-гейта.
           go test -race -count=1 -timeout 15m ./internal/dbcheck
+          # Deploy refuses a configuration the server would not start with
+          # (#2874). The deploy command is PostgreSQL-only, so the unit job
+          # skips these; verbose output confirms the PostgreSQL subtests run.
+          go test -race -count=1 -v -timeout 5m ./internal/cli \
+            -run '^(TestDeployTransactionRejectsConfigurationThatStopsServerStartup|TestDeployRejectsConfigurationThatStopsServerStartup)$'
           # Fresh migrate/test databases must initialize auth before creating
           # reference:_users foreign keys; run both dialects and dry-run here.
           # Include procrun row indexing; verbose output confirms the PostgreSQL
