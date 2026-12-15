@@ -1638,5 +1638,6 @@
   "Результаты поиска по всему справочнику": "Search results across the whole catalog",
   "Открыть в полном размере": "Open full size",
   "Нет изображения": "No image",
-  "сначала подготовьте другого администратора, который сможет войти при действующей политике двухфакторной аутентификации": "First set up another administrator who can sign in under the current two-factor authentication policy"
+  "сначала подготовьте другого администратора, который сможет войти при действующей политике двухфакторной аутентификации": "First set up another administrator who can sign in under the current two-factor authentication policy",
+  "form.compact_width должна быть от 0 до 4000 пикселей": "form.compact_width must be between 0 and 4,000 pixels"
 }
