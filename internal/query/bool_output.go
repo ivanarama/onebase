@@ -3,9 +3,9 @@ package query
 import "github.com/ivantit66/onebase/internal/metadata"
 
 // scopedBoolOutputColumns proves each direct output field against its own
-// SELECT sources. A nested filter does not invalidate the outer projection;
-// derived tables export only proven types, while UNION and expressions remain
-// untyped. Normalization uses the actual SQL key, preserving explicit aliases.
+// SELECT sources. Derived tables export only proven types. A UNION or an
+// expression of unknown type remains untyped. Normalization uses the actual
+// SQL key, preserving explicit aliases.
 func scopedBoolOutputColumns(tokens []tok, opts CompileOpts, ctx sourceContext,
 	scoped map[int]map[string]metadata.FieldType,
 	qualified map[int]map[string]map[string]metadata.FieldType,
@@ -58,18 +58,21 @@ func scopedBoolOutputColumns(tokens []tok, opts CompileOpts, ctx sourceContext,
 		if output == "" {
 			return
 		}
-		fieldEnd := from + 2*len(col.Path) - 1
 		counts[metadata.SQLIdent(output)]++
-		// Prove the expression independently: two logical names can emit
+		// Prove each expression independently: two logical names can emit
 		// distinct SQL keys and must not erase each other's source types.
+		typ := metadata.FieldType("")
 		if len(col.Path) > 0 {
-			typ := scalarProjectionFieldTypeAt(tokens, ctx, from, fieldEnd, scoped[scopeID], qualified[scopeID])
+			fieldEnd := from + 2*len(col.Path) - 1
+			typ = scalarProjectionFieldTypeAt(tokens, ctx, from, fieldEnd, scoped[scopeID], qualified[scopeID])
 			if typ == "" {
 				typ = referenceProjectionFieldType(tokens, opts, ctx, scopeID, col.Path)
 			}
-			if typ == metadata.FieldTypeBool {
-				candidates = append(candidates, output)
-			}
+		} else if col.Output != "" {
+			typ = scalarProjectionFieldTypeAt(tokens, ctx, from, to-2, scoped[scopeID], qualified[scopeID])
+		}
+		if typ == metadata.FieldTypeBool {
+			candidates = append(candidates, output)
 		}
 	}
 	depth, from := 0, selectProjectionStart(tokens, start)
@@ -158,4 +161,75 @@ func referenceProjectionFieldType(tokens []tok, opts CompileOpts, ctx sourceCont
 		return ""
 	}
 	return ""
+}
+
+// boolProjectionAlternatives returns the result arms of a complete CASE or
+// COALESCE expression. The type of a condition never proves the type of a result.
+func boolProjectionAlternatives(expr []tok) [][]tok {
+	if len(expr) < 4 || expr[0].kind != tIdent {
+		return nil
+	}
+	switch lowerFast(expr[0].val) {
+	case "естьnull", "coalesce":
+		if start, _ := trimProjectionParentheses(expr, 1, len(expr)); start > 1 {
+			return splitProjectionItems(expr[2 : len(expr)-1])
+		}
+		return nil
+	}
+	if kw, _ := sqlKW(expr[0].val); kw != "CASE" {
+		return nil
+	}
+	var alternatives [][]tok
+	depth, start := 1, -1
+	for i, token := range expr[1:] {
+		pos := i + 1
+		if token.kind != tIdent {
+			continue
+		}
+		kw, _ := sqlKW(token.val)
+		if kw == "CASE" {
+			depth++
+			continue
+		}
+		if kw == "END" {
+			depth--
+			if depth == 0 {
+				if pos == len(expr)-1 && start >= 0 {
+					return append(alternatives, expr[start:pos])
+				}
+				return nil
+			}
+		}
+		if depth != 1 || (kw != "WHEN" && kw != "THEN" && kw != "ELSE") {
+			continue
+		}
+		if start >= 0 {
+			alternatives = append(alternatives, expr[start:pos])
+		}
+		start = -1
+		if kw == "THEN" || kw == "ELSE" {
+			start = pos + 1
+		}
+	}
+	return nil
+}
+
+func boolAlternatives(alternatives [][]tok, fields map[string]metadata.FieldType,
+	qualified map[string]map[string]metadata.FieldType,
+) bool {
+	proved := false
+	for _, expression := range alternatives {
+		start, end := trimProjectionParentheses(expression, 0, len(expression))
+		arm := expression[start:end]
+		if len(arm) == 1 && arm[0].kind == tIdent {
+			if kw, _ := sqlKW(arm[0].val); kw == "NULL" {
+				continue
+			}
+		}
+		if scalarProjectionExpressionType(arm, fields, qualified) != metadata.FieldTypeBool {
+			return false
+		}
+		proved = true
+	}
+	return proved
 }

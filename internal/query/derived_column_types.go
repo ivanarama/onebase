@@ -252,8 +252,8 @@ func scalarProjectionFieldTypeAt(tokens []tok, ctx sourceContext, from, to int,
 	return scalarProjectionExpressionType(expr, fields, qualified)
 }
 
-// Only a direct field and MIN/MAX of a proven field preserve its type here.
-// Calendar results, casts, strings and arbitrary expressions are not moments.
+// Infer types only for known shapes such as direct fields, date functions
+// and expressions whose possible results are all boolean.
 func scalarProjectionExpressionType(expr []tok, fields map[string]metadata.FieldType,
 	qualified map[string]map[string]metadata.FieldType,
 ) metadata.FieldType {
@@ -265,10 +265,16 @@ func scalarProjectionExpressionType(expr []tok, fields map[string]metadata.Field
 		}
 	}
 	if len(expr) == 1 && expr[0].kind == tIdent {
+		if _, literal := boolLiteralSQL(lowerFast(expr[0].val), "postgres"); literal {
+			return metadata.FieldTypeBool
+		}
 		return fields[projectionInputSQLKey(expr[0].val)]
 	}
 	if len(expr) == 3 && expr[0].kind == tIdent && expr[1].kind == tDot && expr[2].kind == tIdent {
 		return qualified[lowerFast(expr[0].val)][projectionInputSQLKey(expr[2].val)]
+	}
+	if boolAlternatives(boolProjectionAlternatives(expr), fields, qualified) {
+		return metadata.FieldTypeBool
 	}
 	return ""
 }
