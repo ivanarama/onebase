@@ -143,6 +143,8 @@ func choicePreviewTexts(result any) (map[string]string, error) {
 // choicePreviewPageBody — тело POST /ui/_ref-options/{entity}/page.
 type choicePreviewPageBody struct {
 	Q      string `json:"q"`
+	View   string `json:"picker_view"`
+	Parent string `json:"picker_parent"`
 	Limit  int    `json:"limit"`
 	Offset int    `json:"offset"`
 	Source struct {
@@ -258,6 +260,11 @@ func (s *Server) choicePreviewPage(w http.ResponseWriter, r *http.Request, ent *
 	// field mask → _label (инварианты 2 и 11). Только затем вызывается функция.
 	filterJSON, _ := json.Marshal(body.Filters)
 	params, filterOK := refOptionsFilters(ent, string(filterJSON), storage.ListParams{IncludeFolders: element.ChoiceFolders})
+	pickerTree := newRefPickerTree(ent, body.View, body.Parent)
+	if err := pickerTree.prepare(&params, body.Q); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	items := []map[string]any{}
 	total := 0
 	var err error
@@ -283,15 +290,27 @@ func (s *Server) choicePreviewPage(w http.ResponseWriter, r *http.Request, ent *
 		s.serverError(w, r, err)
 		return
 	}
+	treeItems, err := s.refPickerTreeResponse(r.Context(), ent, pickerTree, body.Q, items)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	response := map[string]any{
 		"items":   items,
 		"total":   total,
 		"limit":   limit,
 		"offset":  body.Offset,
 		"preview": choicePreviewKey,
 		"canPick": true,
-	})
+	}
+	if pickerTree.requested {
+		response["picker_hierarchy"] = pickerTree.available
+		if pickerTree.active {
+			response["picker_tree"] = treeItems
+		}
+	}
+	_ = json.NewEncoder(w).Encode(response)
 }
 
 // findPreviewElementByName — элемент с choice_context по имени среди ВСЕХ форм
