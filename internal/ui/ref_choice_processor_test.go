@@ -306,3 +306,70 @@ func TestProcessorFormChoiceFilterRefOptions(t *testing.T) {
 		})
 	})
 }
+
+func TestProcessorFormChoiceFilterOptionalSource(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		f := newProcessorChoiceFixture(t, db)
+		proc := f.server.reg.GetProcessor(processorChoiceName)
+		proc.Forms[0].Elements[1].ChoiceFilter = []metadata.FormChoiceCondition{{
+			Field: "Направление", Op: metadata.FormChoiceOpEqual,
+			From: "Объект.Направление", SkipWhenEmpty: true,
+		}}
+
+		rendered := f.serve(t, f.operator, "/ui/processor/"+url.PathEscape(processorChoiceName))
+		if rendered.Code != http.StatusOK {
+			t.Fatalf("GET processor form: status=%d body=%s", rendered.Code, rendered.Body.String())
+		}
+		document, err := html.Parse(strings.NewReader(rendered.Body.String()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		selectNode := findSelectByName(document, "Неисправность")
+		if selectNode == nil {
+			t.Fatal("choice field missing from processor form")
+		}
+		raw, ok := htmlAttribute(selectNode, "data-ref-choice-context")
+		if !ok {
+			t.Fatal("choice context missing from processor form")
+		}
+		var choice managedChoiceContext
+		if err := json.Unmarshal([]byte(raw), &choice); err != nil {
+			t.Fatal(err)
+		}
+		var initial []string
+		for option := selectNode.FirstChild; option != nil; option = option.NextSibling {
+			if option.Type == html.ElementNode && option.Data == "option" {
+				if value, _ := htmlAttribute(option, "value"); value != "" {
+					initial = append(initial, f.names[value])
+				}
+			}
+		}
+		if strings.Join(initial, "|") != "fault A" {
+			t.Fatalf("default source: %v", initial)
+		}
+
+		// Replay the picker context emitted by the actual form. The same
+		// RLS policy applies when clearing and when choosing a different source.
+		for _, test := range []struct {
+			name, sources, want string
+		}{
+			{"branch A", fmt.Sprintf("{%q:%q}", "Объект.Направление", f.rootA.String()), "fault A"},
+			{"branch B", fmt.Sprintf("{%q:%q}", "Объект.Направление", f.rootB.String()), "fault B"},
+			{"explicit clear", "{\"Объект.Направление\":\"\"}", "fault A|fault A.1|fault B"},
+			{"missing source", "{}", ""},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				query := url.Values{
+					"form_entity": {choice.FormEntity},
+					"form_kind":   {choice.FormKind},
+					"form":        {choice.Form},
+					"element":     {choice.Element},
+					"sources":     {test.sources},
+				}
+				if got := strings.Join(f.labels(t, f.refOptions(t, f.operator, query)), "|"); got != test.want {
+					t.Fatalf("choices: got %q, want %q", got, test.want)
+				}
+			})
+		}
+	})
+}
