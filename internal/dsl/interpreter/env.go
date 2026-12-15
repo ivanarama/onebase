@@ -44,6 +44,20 @@ type MethodLister interface {
 	KnownMethods() (typeName string, methods []string)
 }
 
+// MethodFailure — отказ метода, который MethodCallable возвращает значением.
+//
+// Объект пакета ниже интерпретатора (runtime) не может поднять исключение DSL
+// сам: импорт интерпретатора замкнул бы зависимости. Вернув из CallMethod
+// значение с этим интерфейсом, он получает обычное исключение с текстом
+// Error() — его ловит Попытка. Маркер-метод нужен, чтобы исключением не стала
+// любая ошибка, оказавшаяся значением. Первый пользователь — «Итог»
+// табличной части с числом вне безопасного диапазона (coltotal.Failure,
+// #2873).
+type MethodFailure interface {
+	error
+	MethodFailure()
+}
+
 // MapThis wraps map[string]any as a This (used for tablepart rows and register movement records).
 // Read/Write are optional metadata-aware hooks; retaining the concrete wrapper
 // keeps compatibility for callers that inspect M directly.

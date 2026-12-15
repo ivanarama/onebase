@@ -3,6 +3,10 @@ package runtime
 import (
 	"fmt"
 	"strings"
+
+	"github.com/shopspring/decimal"
+
+	"github.com/ivantit66/onebase/internal/dsl/coltotal"
 )
 
 // Табличная часть внутри обработчика (issue #842).
@@ -112,7 +116,7 @@ func (t *TablePart) CallMethod(method string, args []any) any {
 	return nil
 }
 
-func (t *TablePart) total(column string) float64 {
+func (t *TablePart) total(column string) any {
 	return SumRowsColumn(t.rows(), column)
 }
 
@@ -120,22 +124,29 @@ func (t *TablePart) total(column string) float64 {
 // потому что реализаций доступа к ТЧ три (обработчик, запись через
 // Документы.X.Создать(), события формы), и «Итог» у них обязан считаться
 // одинаково: разошедшиеся копии одной формулы — это то, что план 117C вычищал
-// из автонумерации.
-func SumRowsColumn(rows []map[string]any, column string) float64 {
+// из автонумерации. Слагаемые и результат — по общему с таблицей значений
+// правилу пакета coltotal (#2873).
+//
+// Число вне безопасного диапазона возвращается отказом coltotal.Failure: его
+// поднимает интерпретатор (interpreter.MethodFailure), потому что CallMethod
+// отдаёт результат значением.
+func SumRowsColumn(rows []map[string]any, column string) any {
 	low := strings.ToLower(strings.TrimSpace(column))
-	sum := 0.0
+	sum := decimal.Zero
 	for _, row := range rows {
 		for k, v := range row {
 			if strings.ToLower(k) != low {
 				continue
 			}
-			if f, ok := toFloatValue(v); ok {
-				sum += f
+			next, err := coltotal.Add(sum, v)
+			if err != nil {
+				return coltotal.Failure{Msg: "ТабличнаяЧасть: " + err.Error()}
 			}
+			sum = next
 			break
 		}
 	}
-	return sum
+	return coltotal.Result(sum)
 }
 
 // TablePartMethods — общий список методов табличной части для всех трёх точек
