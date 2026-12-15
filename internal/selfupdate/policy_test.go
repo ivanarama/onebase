@@ -121,3 +121,12 @@ func TestCanWriteBinaryDir(t *testing.T) {
 		t.Fatal("в каталог без прав на запись обновляться нельзя")
 	}
 }
+
+func TestLoadPolicy_LastNativeWindowDoesNotChangeUpdates(t *testing.T) {
+	dir := t.TempDir()
+	writePolicy(t, dir, "updates:\n  ui: off\n  check: off\nlauncher:\n  exit_with_last_native_window: on\n")
+	policy := LoadPolicy(dir)
+	if !policy.ExitWithLastNativeWindow || policy.UIAllowed() || policy.CheckAllowed() {
+		t.Fatalf("unexpected launcher policy: %+v", policy)
+	}
+}

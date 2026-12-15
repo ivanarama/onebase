@@ -78,6 +78,7 @@ type Server struct {
 	quitOnce     sync.Once
 	httpSrv      *http.Server
 	scheduleQuit func(time.Duration, func())
+	nativeWindow *nativeWindowLifetime
 }
 
 // requestQuit просит лаунчер завершиться: закрывает канал Done, на котором
@@ -121,6 +122,12 @@ func NewServer(store *Store, runner *Runner) (*Server, error) {
 	h.quitFn = srv.requestQuit
 	h.scheduleQuit = srv.after
 	return srv, nil
+}
+
+// ExitWithLastNativeWindow enables the native window lifecycle before serving HTTP.
+func (s *Server) ExitWithLastNativeWindow() {
+	s.nativeWindow = &nativeWindowLifetime{requests: make(chan struct{}, 1)}
+	s.h.isoBrowser = systemBrowser{lifetime: s.nativeWindow}
 }
 
 // URL returns the browser origin of the launcher server. The listener remains

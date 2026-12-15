@@ -34,10 +34,15 @@ type Policy struct {
 	Channel string `yaml:"channel"`
 	// Repo — источник сборок для закрытых контуров (зеркало).
 	Repo string `yaml:"repo"`
+	// ExitWithLastNativeWindow is set by the launcher section of the policy file.
+	ExitWithLastNativeWindow bool `yaml:"-"`
 }
 
 type policyFile struct {
-	Updates Policy `yaml:"updates"`
+	Updates  Policy `yaml:"updates"`
+	Launcher struct {
+		ExitWithLastNativeWindow Flag `yaml:"exit_with_last_native_window"`
+	} `yaml:"launcher"`
 }
 
 // Flag — необязательный булев параметр: отличает «не задано» от «задано false».
@@ -129,6 +134,7 @@ func LoadPolicy(binDir string) Policy {
 			p = denyAll()
 		} else {
 			p = f.Updates
+			p.ExitWithLastNativeWindow = f.Launcher.ExitWithLastNativeWindow.Or(false)
 		}
 	}
 

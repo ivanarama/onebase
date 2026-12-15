@@ -11,6 +11,7 @@ package launcher
 // персистентна): повторное открытие «Окна N» вернёт пользователя без логина.
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -47,9 +48,9 @@ func NativeIsolatedSupported() bool { return nativeIsolatedSupported() }
 // webview.h в third_party/webview_go (оригинал жёстко брал %APPDATA%\<exe>,
 // а стандартная WEBVIEW2_USER_DATA_FOLDER игнорируется из-за явного параметра).
 // Браузерный путь: установленный Chromium-браузер с --user-data-dir.
-type systemBrowser struct{}
+type systemBrowser struct{ lifetime *nativeWindowLifetime }
 
-func (systemBrowser) Open(profileDir, url, mode string) error {
+func (b systemBrowser) Open(profileDir, url, mode string) error {
 	if mode == defaultBrowserMode {
 		return openDefaultBrowser(url)
 	}
@@ -61,9 +62,10 @@ func (systemBrowser) Open(profileDir, url, mode string) error {
 	}
 	if mode != isolatedModeBrowser && nativeIsolatedSupported() {
 		if cmd, ok := nativeIsolatedCommand(profileDir, url); ok {
-			err := cmd.Start()
-			if err == nil {
-				return nil
+			cmd.Env = append(environmentWithout(cmd.Environ(), launcherOwnedWindowEnv), launcherOwnedWindowEnv+"=1")
+			err := b.lifetime.start(cmd.Start, cmd.Wait)
+			if err == nil || errors.Is(err, errLauncherClosing) {
+				return err
 			}
 			if mode == isolatedModeNative {
 				return err // явный запрос нативного окна — честная ошибка
