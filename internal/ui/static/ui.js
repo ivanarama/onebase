@@ -5551,6 +5551,23 @@ function obOpenRefPickerOnce(e, selOrId) {
 window.obOpenRefPickerOnce = obOpenRefPickerOnce;
 // END onebase-ref-picker-claim
 
+document.addEventListener('change', function (event) {
+  const target = event.target;
+  const valuesID = target.getAttribute && target.getAttribute('data-ob-list-ref-op');
+  if (!valuesID) return;
+  const values = document.getElementById(valuesID);
+  if (!values) return;
+  const multiple = target.value === 'in' || target.value === 'not_in';
+  if (values.multiple === multiple) return;
+  const previous = values.value;
+  values.multiple = multiple;
+  values.size = multiple ? 5 : 1;
+  const all = values.options[0];
+  all.disabled = all.hidden = multiple;
+  if (multiple) all.selected = false;
+  else values.value = previous;
+});
+
 function openRefPicker(selOrId) {
   var sel = (typeof selOrId === 'string') ? document.getElementById(selOrId) : selOrId;
   if (!sel) return;
@@ -5743,7 +5760,11 @@ function openRefPicker(selOrId) {
       if (css) opt.setAttribute('style', css); else opt.removeAttribute('style');
       if (bg) opt.setAttribute('data-ob-bg', bg); else opt.removeAttribute('data-ob-bg');
     }
-    window._rpTarget.value = id;
+    if (opt && window._rpTarget.multiple && window._rpTarget.hasAttribute('data-ob-list-ref-values')) {
+      opt.selected = true;
+    } else {
+      window._rpTarget.value = id;
+    }
     try {
       window._rpTarget.dispatchEvent(new Event('change', { bubbles: true }));
     } catch (e) {}

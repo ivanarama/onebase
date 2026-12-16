@@ -1,4 +1,11 @@
 {
+  "Условие": "Condition",
+  "Равно": "Equals",
+  "Не равно": "Does not equal",
+  "В списке": "In list",
+  "Не в списке": "Not in list",
+  "Не заполнено": "Not set",
+  "Недоступное значение": "Unavailable value",
   "Укажите, включена ли аутентификация Windows": "Specify whether Windows authentication is enabled",
   "Доменный вход": "Domain sign-in",
   "Публичный HTTPS-адрес базы": "Public HTTPS URL of the base",

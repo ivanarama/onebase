@@ -3037,6 +3037,22 @@ func parseListParams(r *http.Request, entity *metadata.Entity, defaultLimit int)
 				params.Filters[f.Name] = storage.FilterValue{From: from, To: to}
 			}
 		default:
+			if f.RefEntity != "" {
+				operator := q.Get("f." + f.Name + ".op")
+				var selected []string
+				for _, value := range q["f."+f.Name] {
+					if value != "" {
+						selected = append(selected, value)
+					}
+				}
+				if len(selected) > 0 && (operator != "" || selected[0] == storage.EmptyListReference) {
+					if operator == "" {
+						operator = "eq"
+					}
+					params.Filters[f.Name] = storage.FilterValue{ReferenceOperator: operator, ReferenceValues: selected}
+					continue
+				}
+			}
 			val := q.Get("f." + f.Name)
 			if val != "" {
 				params.Filters[f.Name] = storage.FilterValue{Value: val}

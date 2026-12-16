@@ -412,17 +412,38 @@ func (s *Server) loadInitialRefFilterOptions(ctx context.Context, entity *metada
 		if f.RefEntity == "" {
 			continue
 		}
+		filter := params.Filters[f.Name]
+		selected := filter.ReferenceValues
+		if filter.Value != "" {
+			selected = []string{filter.Value}
+		}
+		var referenceIDs []string
+		for _, id := range selected {
+			if id != storage.EmptyListReference && len(referenceIDs) < storage.MaxListReferenceValues {
+				referenceIDs = append(referenceIDs, id)
+			}
+		}
+		var rows []map[string]any
 		if f.RefEntity == "_users" {
-			opts[f.Name] = s.usersForSelectionIncluding(ctx, []string{params.Filters[f.Name].Value})
-			continue
+			rows = s.usersForSelectionIncluding(ctx, referenceIDs)
+		} else if refEntity := s.reg.GetEntity(f.RefEntity); refEntity != nil {
+			var err error
+			rows, err = s.initialReferenceOptions(ctx, refEntity, refOptionsFilter, referenceIDs)
+			if err != nil {
+				return nil, err
+			}
 		}
-		refEntity := s.reg.GetEntity(f.RefEntity)
-		if refEntity == nil {
-			continue
-		}
-		rows, err := s.initialReferenceOptions(ctx, refEntity, refOptionsFilter, []string{params.Filters[f.Name].Value})
-		if err != nil {
-			return nil, err
+		if filter.ReferenceOperator != "" {
+			known := make(map[string]bool)
+			for _, row := range rows {
+				known[fmt.Sprint(row["id"])] = true
+			}
+			for _, id := range selected {
+				if id != storage.EmptyListReference && !known[id] {
+					rows = append(rows, map[string]any{"id": id})
+					known[id] = true
+				}
+			}
 		}
 		opts[f.Name] = rows
 	}

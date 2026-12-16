@@ -1048,6 +1048,22 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		"filterVal": func(params storage.ListParams, fieldName string) storage.FilterValue {
 			return filterValue(params, fieldName)
 		},
+		"listRefMultiple": func(filter storage.FilterValue) bool {
+			return filter.ReferenceOperator == "in" || filter.ReferenceOperator == "not_in"
+		},
+		"listRefSelected": func(filter storage.FilterValue, value any) bool {
+			id := fmt.Sprint(value)
+			if filter.Value == id {
+				return true
+			}
+			for _, selected := range filter.ReferenceValues {
+				if selected == id {
+					return true
+				}
+			}
+			return false
+		},
+		"emptyListRef": func() string { return storage.EmptyListReference },
 		"sortDir": func(params storage.ListParams, fieldName string) string {
 			if params.Sort == fieldName {
 				if strings.ToLower(params.Dir) == "desc" {
@@ -2311,13 +2327,21 @@ const tplList = `
         <input type="date" name="f.{{.Name}}.to" value="{{(filterVal $params .Name).To}}">
       </div>
     {{else if isRef (str .Type)}}
+      {{$filter := filterVal $params .Name}}{{$multiple := listRefMultiple $filter}}
       <div>
         <label>{{.DisplayName $.Lang}}</label>
+        <select name="f.{{.Name}}.op" data-ob-list-ref-op="flt-{{.Name}}" aria-label="{{.DisplayName $.Lang}} — {{t $.Lang "Условие"}}">
+          <option value="">{{t $.Lang "Равно"}}</option>
+          <option value="ne" {{if eq $filter.ReferenceOperator "ne"}}selected{{end}}>{{t $.Lang "Не равно"}}</option>
+          <option value="in" {{if eq $filter.ReferenceOperator "in"}}selected{{end}}>{{t $.Lang "В списке"}}</option>
+          <option value="not_in" {{if eq $filter.ReferenceOperator "not_in"}}selected{{end}}>{{t $.Lang "Не в списке"}}</option>
+        </select>
         <div style="display:flex;gap:4px;align-items:center">
-          <select id="flt-{{.Name}}" name="f.{{.Name}}" data-ref-entity="{{.RefEntity}}" style="flex:1;min-width:0">
-            <option value="">{{t $.Lang "— все —"}}</option>
+          <select id="flt-{{.Name}}" name="f.{{.Name}}" data-ref-entity="{{.RefEntity}}" data-ob-list-ref-values aria-label="{{.DisplayName $.Lang}}" style="flex:1;min-width:0"{{if $multiple}} multiple size="5"{{end}}>
+            <option value=""{{if $multiple}} disabled hidden{{end}}>{{t $.Lang "— все —"}}</option>
+            <option value="{{emptyListRef}}"{{if listRefSelected $filter (emptyListRef)}} selected{{end}}>{{t $.Lang "Не заполнено"}}</option>
             {{range index $refOpts .Name}}
-            <option value="{{index . "id"}}"{{refOptionStyle .}} {{if eq (index . "id") (filterVal $params $f.Name).Value}}selected{{end}}>{{index . "_label"}}</option>
+            <option value="{{index . "id"}}"{{refOptionStyle .}}{{if listRefSelected $filter (index . "id")}} selected{{end}}>{{if index . "_label"}}{{index . "_label"}}{{else}}{{t $.Lang "Недоступное значение"}}{{end}}</option>
             {{end}}
           </select>
           <button type="button" data-ob-ref-picker="flt-{{$f.Name}}" style="padding:7px 10px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px;flex-shrink:0" title="{{t $.Lang "Выбрать из списка"}}">...</button>
@@ -4657,6 +4681,13 @@ func funcsListQuerySuffix(params storage.ListParams) template.URL {
 		parts = append(parts, "q="+url.QueryEscape(params.Search))
 	}
 	for k, v := range params.Filters {
+		if v.ReferenceOperator != "" {
+			key := "f." + url.QueryEscape(k)
+			parts = append(parts, key+".op="+url.QueryEscape(v.ReferenceOperator))
+			for _, value := range v.ReferenceValues {
+				parts = append(parts, key+"="+url.QueryEscape(value))
+			}
+		}
 		if v.From != "" {
 			parts = append(parts, "f."+url.QueryEscape(k)+".from="+url.QueryEscape(v.From))
 		}
