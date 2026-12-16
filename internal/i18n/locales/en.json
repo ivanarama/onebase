@@ -1,5 +1,5 @@
 {
-  "Условие": "Condition",
+  "Настройки отбора": "Filter settings",
   "Равно": "Equals",
   "Не равно": "Does not equal",
   "В списке": "In list",
@@ -1344,6 +1344,8 @@
   "%s во вложенных запросах и ветвях ОБЪЕДИНИТЬ пока не поддерживается": "%s in nested queries and UNION branches is not supported yet",
   "ПЕРВЫЕ/TOP в запросе с ОБЪЕДИНИТЬ пока не поддерживается: ограничение относится к отдельной ветви": "TOP in a query with UNION is not supported yet: the limit applies to an individual branch",
   "Скопировать": "Copy",
+  "Расширенный отбор": "Advanced filters",
+  "Применять сразу": "Apply immediately",
   "Условие": "Condition",
   "Останавливаться, только когда выражение истинно": "Stop only when the expression is true",
   "Закрытие окна информационных баз": "Closing the information bases window",

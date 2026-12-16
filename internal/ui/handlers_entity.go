@@ -203,6 +203,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		"Rows":             rows,
 		"Params":           params,
 		"RefFilterOptions": refFilterOptions,
+		"FilterLogin": currentUserLogin(r),
 		"IsAdmin":          isAdmin,
 		"Breadcrumbs":      breadcrumbs,
 		"ParentStr":        parentStr,

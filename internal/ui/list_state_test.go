@@ -203,7 +203,7 @@ func TestListFilterFormKeepsSearch(t *testing.T) {
 		Filters: map[string]storage.FilterValue{"Цена": {Value: "10"}},
 	}, map[string]any{"TilesView": true})
 
-	filterForm := sectionBetween(t, page, `<form method="GET" action="">`, "</form>")
+	filterForm := sectionBetween(t, page, `<form method="GET" action="" data-ob-filters=`, "</form>")
 	hidden := map[string]string{}
 	for _, m := range hiddenInputRe.FindAllStringSubmatch(filterForm, -1) {
 		hidden[html.UnescapeString(m[1])] = html.UnescapeString(m[2])
@@ -331,7 +331,7 @@ func TestTreeSearchAndFilterLeaveTreeMode(t *testing.T) {
 	}, map[string]any{"TreeView": true})
 
 	searchForm := sectionBetween(t, page, `<form method="GET" style="display:flex`, "</form>")
-	filterForm := sectionBetween(t, page, `<form method="GET" action="">`, "</form>")
+	filterForm := sectionBetween(t, page, `<form method="GET" action="" data-ob-filters=`, "</form>")
 	for name, form := range map[string]string{"поиска": searchForm, "отбора": filterForm} {
 		for _, m := range hiddenInputRe.FindAllStringSubmatch(form, -1) {
 			if html.UnescapeString(m[1]) == "view" {

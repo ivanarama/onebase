@@ -32,6 +32,24 @@ func TestUIReferenceListOperators(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, tc := range []struct{ mode, apply, control string }{
+		{"", "", "hidden disabled"},
+		{"auto", "manual", "hidden disabled"},
+		{"advanced", "instant", `name="f.Person.op"`},
+	} {
+		task.ListFilterMode, task.ListFilterApply = tc.mode, tc.apply
+		req := reqWithChi(http.MethodGet, "/ui/catalog/RefTasks", nil,
+			map[string]string{"kind": "catalog", "entity": task.Name})
+		req = req.WithContext(auth.ContextWithUser(req.Context(), &auth.User{ID: "root", Login: "admin", IsAdmin: true}))
+		rec := httptest.NewRecorder()
+		s.list(rec, req)
+		page := rec.Body.String()
+		if rec.Code != http.StatusOK || !strings.Contains(page, `data-ob-filters="admin" data-mode="`+tc.mode+`" data-apply="`+tc.apply+`"`) ||
+			!strings.Contains(page, `<select `+tc.control+` data-ob-list-ref-op="flt-Person"`) {
+			t.Errorf("filter controls for %+v: %s", tc, filterPanelFragment(page, "f.Person"))
+		}
+	}
+	task.ListFilterMode, task.ListFilterApply = "", ""
 	query := url.Values{
 		"f.Person.op": {"not_in"},
 		"f.Person":    {alice.String(), storage.EmptyListReference},
