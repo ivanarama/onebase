@@ -156,3 +156,34 @@ func TestRunProcessorParameterContract(t *testing.T) {
 	_, err = run(map[string]any{"region": "A", "REGION": "B"})
 	require.ErrorContains(t, err, "несколько раз")
 }
+
+func TestExecuteJobOnceParameterOverrides(t *testing.T) {
+	db, _ := openSchedulerTestDB(t)
+	prog, err := parser.New(lexer.New("Процедура Выполнить(Region)\nСообщить(Region);\nКонецПроцедуры", "budget.proc.os")).ParseProgram()
+	require.NoError(t, err)
+	reg := runtime.NewRegistry()
+	reg.Load(runtime.LoadOptions{Programs: map[string]*ast.Program{"Budget": prog}})
+	reg.LoadProcessors([]*processor.Processor{{Name: "Budget", Params: []processor.Param{{Name: "Region", Type: "string"}}}})
+	s := New(db, reg, interpreter.New())
+	load := func(params map[string]any) {
+		t.Helper()
+		require.NoError(t, s.LoadJobs([]*metadata.ScheduledJob{{
+			Name: "Daily", Processor: "Budget", Schedule: "@every 1h", Enabled: true, Params: params,
+		}}))
+	}
+	for _, keys := range [][2]string{{"region", "Region"}, {"REGION", "region"}, {"Region", "Region"}} {
+		load(map[string]any{keys[0]: "North"})
+		out, err := s.ExecuteJobOnce(t.Context(), "Daily", map[string]any{keys[1]: "South"})
+		require.NoError(t, err, "keys %v", keys)
+		require.Equal(t, "South", out)
+		out, err = s.ExecuteJobOnce(t.Context(), "Daily", nil)
+		require.NoError(t, err)
+		require.Equal(t, "North", out)
+	}
+	duplicates := map[string]any{"Region": "A", "region": "B"}
+	_, err = s.ExecuteJobOnce(t.Context(), "Daily", duplicates)
+	require.ErrorContains(t, err, "несколько раз")
+	load(duplicates)
+	_, err = s.ExecuteJobOnce(t.Context(), "Daily", map[string]any{"region": "South"})
+	require.ErrorContains(t, err, "несколько раз")
+}

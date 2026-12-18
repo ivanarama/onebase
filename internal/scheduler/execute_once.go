@@ -12,11 +12,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"runtime/debug"
-	"strings"
 	"time"
 
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/ivantit66/onebase/internal/processor"
 )
 
 var (
@@ -57,41 +58,6 @@ func (s *Scheduler) queueableJob(jobName string) (*metadata.ScheduledJob, error)
 	return job, nil
 }
 
-// mergeTaskParams накладывает параметры задачи на params задания.
-//
-// Имена приводятся к тому виду, как параметр ОБЪЯВЛЕН у обработки. Это не
-// косметика: DSL регистронезависим и хранит поля Структуры в нижнем регистре, а
-// runProcessor сопоставляет params с объявленными параметрами точным
-// совпадением. Без нормализации «Новый Структура("Узел", …)» превращался бы в
-// ключ «узел», обработка получала бы значение по умолчанию, и потеря была бы
-// молчаливой — задача отработала бы «успешно», сделав не то.
-func (s *Scheduler) mergeTaskParams(job *metadata.ScheduledJob, params map[string]any) map[string]any {
-	merged := make(map[string]any, len(job.Params)+len(params))
-	for name, value := range job.Params {
-		merged[name] = value
-	}
-	declared := make(map[string]string)
-	if s.reg != nil {
-		if proc := s.reg.GetProcessor(job.Processor); proc != nil {
-			for _, p := range proc.Params {
-				declared[strings.ToLower(p.Name)] = p.Name
-			}
-		}
-	}
-	for name, value := range params {
-		if canonical, ok := declared[strings.ToLower(name)]; ok {
-			// Параметр задания мог прийти из YAML в другом регистре — тогда
-			// оба ключа означали бы один параметр, а победил бы случайный.
-			if canonical != name {
-				delete(merged, name)
-			}
-			name = canonical
-		}
-		merged[name] = value
-	}
-	return merged
-}
-
 // ExecuteJobOnce исполняет обработку задания один раз с параметрами задачи.
 //
 // Отличия от обычного прогона, все намеренные:
@@ -114,7 +80,16 @@ func (s *Scheduler) ExecuteJobOnce(ctx context.Context, jobName string, params m
 		return "", err
 	}
 	if len(params) > 0 {
-		job.Params = s.mergeTaskParams(job, params)
+		// Проверяем дубликаты внутри каждого набора до наложения.
+		job.Params, err = processor.FoldInputKeys(job.Params)
+		if err != nil {
+			return "", err
+		}
+		overrides, err := processor.FoldInputKeys(params)
+		if err != nil {
+			return "", err
+		}
+		maps.Copy(job.Params, overrides)
 	}
 	if job.Timeout > 0 {
 		var cancel context.CancelFunc
