@@ -1638,5 +1638,10 @@
   "Результаты поиска по всему справочнику": "Search results across the whole catalog",
   "Открыть в полном размере": "Open full size",
   "Нет изображения": "No image",
-  "сначала подготовьте другого администратора, который сможет войти при действующей политике двухфакторной аутентификации": "First set up another administrator who can sign in under the current two-factor authentication policy"
+  "сначала подготовьте другого администратора, который сможет войти при действующей политике двухфакторной аутентификации": "First set up another administrator who can sign in under the current two-factor authentication policy",
+  "Нет связи с сервером": "No connection to the server",
+  "строка состояния недоступна": "Status bar unavailable",
+  "кнопка не найдена": "Button not found",
+  "кнопка сейчас недоступна": "The button is currently unavailable",
+  "строка состояния: процедура «%s» не найдена в общих модулях": "status bar: procedure «%s» was not found in shared modules"
 }
