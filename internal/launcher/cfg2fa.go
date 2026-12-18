@@ -11,6 +11,7 @@ package launcher
 // Предприятии и только затем входит в конфигуратор.
 
 import (
+	"errors"
 	"html/template"
 	"net/http"
 	"strconv"
@@ -180,6 +181,12 @@ func (h *handler) cfg2FASubmit(w http.ResponseWriter, r *http.Request) {
 	sessionToken, err := repo.CreateSession(r.Context(), ch.UserID, auth.SessionMeta{
 		Kind: auth.SessionKindConfigurator, IP: r.RemoteAddr, UserAgent: r.UserAgent(),
 	})
+	if errors.Is(err, auth.ErrAccountUnavailable) {
+		// Учётную запись отключили, пока вводили код: этот вход закончен, а не
+		// сломан. Challenge уже погашен — вход начинается с пароля.
+		http.Redirect(w, r, "/bases/"+id+"/configurator/login", http.StatusFound)
+		return
+	}
 	if err != nil {
 		http.Error(w, tr(lang, "Внутренняя ошибка"), http.StatusInternalServerError)
 		return
