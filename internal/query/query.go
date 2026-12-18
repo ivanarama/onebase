@@ -6730,6 +6730,9 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 					tr.aliases[lower] = struct{}{}
 					tr.emit(lower)
 				} else if tr.section == sectionFrom && !prevDot {
+					if tr.mixedDateColumns[tr.pos-1] {
+						lower = "ob_utc_datetime(" + lower + ")"
+					}
 					tr.emit(lower)
 				} else if lower == "подобно" && tr.prevEndsOperand() && (tr.section == sectionWhere || tr.section == sectionHaving) {
 					// «ПОДОБНО» в позиции оператора сравнения — шаблон LIKE,

@@ -17,15 +17,17 @@ func TestDocumentAndRegisterDateColumns(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		ctx := t.Context()
 		dates := []metadata.Field{{Name: "Срок", Type: metadata.FieldTypeDate}, {Name: "Метка", Type: metadata.FieldTypeString}}
-		doc := &metadata.Entity{Kind: metadata.KindDocument, Name: "Док", Fields: dates}
-		reg := &metadata.InfoRegister{Name: "Сроки", Dimensions: []metadata.Field{{Name: "Ключ", Type: metadata.FieldTypeString}}, Resources: dates}
+		doc := &metadata.Entity{Kind: metadata.KindDocument, Name: "Док", Fields: append(dates, metadata.Field{Name: "Начало", Type: metadata.FieldTypeDate})}
+		reg := &metadata.InfoRegister{Name: "Сроки", Dimensions: []metadata.Field{{Name: "Ключ", Type: metadata.FieldTypeString}}, Resources: append(dates, metadata.Field{Name: "Момент", Type: metadata.FieldTypeDate})}
 		opts := query.CompileOpts{Dialect: db.Dialect(), Entities: []*metadata.Entity{doc}, InfoRegs: []*metadata.InfoRegister{reg}}
 		require.NoError(t, db.Migrate(ctx, opts.Entities))
 		require.NoError(t, db.MigrateInfoRegisters(ctx, opts.InfoRegs))
 		for _, hour := range []int{9, 10} {
 			stamp := time.Date(2026, 11, 1, hour, 0, 0, 0, time.UTC)
-			values := map[string]any{"Срок": stamp, "Метка": stamp.Format(time.RFC3339)}
+			values := map[string]any{"Начало": stamp, "Срок": stamp, "Метка": stamp.Format(time.RFC3339)}
 			require.NoError(t, db.Upsert(ctx, doc.Name, uuid.New(), values, doc))
+			delete(values, "Начало")
+			values["Момент"] = stamp
 			require.NoError(t, db.InfoRegSet(ctx, reg, map[string]any{"Ключ": stamp.Format("15")}, values, nil))
 		}
 		const from = "ВЫБРАТЬ Р.Ключ ИЗ Документ.Док КАК Д СОЕДИНЕНИЕ РегистрСведений.Сроки КАК Р ПО "
@@ -34,6 +36,9 @@ func TestDocumentAndRegisterDateColumns(t *testing.T) {
 			count     int
 		}{
 			{"Д.Срок = Р.Срок", 2},
+			{"Начало = Момент", 2},
+			{"1 = 1 ГДЕ ВЫБОР Д.Срок = Р.Срок КОГДА ИСТИНА ТОГДА 1 ИНАЧЕ 0 КОНЕЦ = 1", 2},
+			{"1 = 1 ГДЕ Д.Срок = Р.Срок ЕСТЬ ИСТИНА", 2},
 			{"1 = 1 ГДЕ Д.Срок < Р.Срок", 1},
 			{"1 = 1 ГДЕ (Р.Срок) > (Д.Срок)", 1},
 			{"Д.Метка = Р.Метка", 2},
@@ -42,7 +47,9 @@ func TestDocumentAndRegisterDateColumns(t *testing.T) {
 			require.NoError(t, err)
 			rows, _, err := query.Run(ctx, db, &compiled)
 			require.NoError(t, err)
-			require.Len(t, rows, tc.count, tc.predicate)
+			if len(rows) != tc.count {
+				t.Errorf("%s: got %d rows, want %d", tc.predicate, len(rows), tc.count)
+			}
 		}
 		// Both matches and mismatches survive DISTINCT when the comparison is projected.
 		compiled, err := query.Compile("ВЫБРАТЬ РАЗЛИЧНЫЕ Д.Срок = Р.Срок КАК Совпали ИЗ Документ.Док КАК Д СОЕДИНЕНИЕ РегистрСведений.Сроки КАК Р ПО 1 = 1", opts)
