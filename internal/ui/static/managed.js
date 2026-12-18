@@ -2755,13 +2755,53 @@ function obManagedPostRefSaved(decision) {
 }
 window.obManagedPostRefSaved = obManagedPostRefSaved;
 
+// On HTTP the async Clipboard API is unavailable. Handle just this copy event
+// without moving focus, selecting a field or changing the form's dirty state.
+function obManagedCopyOnHTTP(text) {
+  let copied = false;
+  function onCopy(event) {
+    if (!event.clipboardData) return;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', text);
+    copied = true;
+  }
+  document.addEventListener('copy', onCopy, true);
+  try { return document.execCommand('copy') && copied; }
+  finally { document.removeEventListener('copy', onCopy, true); }
+}
+
+async function obManagedCopyLink(btn) {
+  const {obCopyPath, obCopyField, obCopyOk, obCopyError, obCopyManual} = btn.dataset;
+  const fields = Array.from(btn.form?.elements || []).filter(el =>
+    el.name === obCopyField && el.matches('input[type=text][readonly]:enabled:not([data-ob-concealed]):not([data-ob-protected])') &&
+    el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+  const value = fields.length === 1 && fields[0].value.trim();
+  if (!value || value === '.' || value === '..' || !/^\/(?:[\p{L}\p{N}_-]+\/)+$/u.test(obCopyPath)) {
+    window.obFlash(obCopyError, 'err');
+    return;
+  }
+  const url = location.origin + obCopyPath + encodeURIComponent(value);
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+    } else if (!obManagedCopyOnHTTP(url)) {
+      window.prompt(obCopyManual, url);
+      return;
+    }
+  } catch {
+    window.prompt(obCopyManual, url);
+    return;
+  }
+  window.obFlash(obCopyOk, 'ok');
+}
+
 function obManagedInitDelegates() {
   document.addEventListener('click', function (e) {
     // data-ob-toggle-next НЕ обрабатываем здесь: managed-форма всегда грузит и
     // ui.js (из шаблона "head"), где этот же делегат уже висит на document.
     // Дублирование переключало бы display дважды (none→block→none) за один клик
     // и dropdown «Печать ▾»/«Ввести на основании» не открывался бы — issue #309.
-    var btn = e.target && e.target.closest ? e.target.closest('[data-ob-ref-picker],[data-ob-ref-current],[data-ob-file-trigger],[data-ob-fire-click],[data-ob-grid-add],[data-ob-grid-del],[data-ob-add-tp],[data-ob-add-vt],[data-ob-remove-row],[data-ob-ref-cancel],[data-ob-form-close]') : null;
+    var btn = e.target && e.target.closest ? e.target.closest('[data-ob-ref-picker],[data-ob-ref-current],[data-ob-file-trigger],[data-ob-copy-path],[data-ob-fire-click],[data-ob-grid-add],[data-ob-grid-del],[data-ob-add-tp],[data-ob-add-vt],[data-ob-remove-row],[data-ob-ref-cancel],[data-ob-form-close]') : null;
     if (!btn) return;
     if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') return;
 
@@ -2836,6 +2876,11 @@ function obManagedInitDelegates() {
       e.preventDefault();
       var file = document.getElementById(btn.getAttribute('data-ob-file-trigger') || '');
       if (file) file.click();
+      return;
+    }
+    if (btn.hasAttribute('data-ob-copy-path')) {
+      e.preventDefault();
+      obManagedCopyLink(btn);
       return;
     }
     if (btn.hasAttribute('data-ob-fire-click')) {
