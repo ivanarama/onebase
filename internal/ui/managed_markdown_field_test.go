@@ -17,11 +17,14 @@ import (
 // Только чтение — без кнопки; пустое значение — сразу textarea.
 func TestManagedMarkdownField_RendersViewAndSource(t *testing.T) {
 	ent := &metadata.Entity{Name: "ЗадачаMarkdown", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Стадия", Type: metadata.FieldTypeString},
+		{Name: "Заметка", Type: metadata.FieldTypeString},
 		{Name: "ХодРешения", Type: metadata.FieldTypeString},
 		{Name: "Анализ", Type: metadata.FieldTypeString},
 		{Name: "Черновик", Type: metadata.FieldTypeString},
 	}}
 	ent.Forms = []*metadata.FormModule{managedObjectForm(
+		&metadata.FormElement{Kind: metadata.FormElementField, Name: "ПолеЗаметка", DataPath: "Объект.Заметка", Markdown: true, ReadOnlyWhen: `Стадия = "Закрыта"`},
 		&metadata.FormElement{Kind: metadata.FormElementField, Name: "ПолеХодРешения", DataPath: "Объект.ХодРешения", Markdown: true},
 		&metadata.FormElement{Kind: metadata.FormElementField, Name: "ПолеАнализ", DataPath: "Объект.Анализ", Markdown: true, ReadOnly: true},
 		&metadata.FormElement{Kind: metadata.FormElementField, Name: "ПолеЧерновик", DataPath: "Объект.Черновик", Markdown: true},
@@ -30,6 +33,8 @@ func TestManagedMarkdownField_RendersViewAndSource(t *testing.T) {
 	id := uuid.New()
 	solution := "### Итог\n**Сделано:** колонки\n<script>alert(1)</script>"
 	if err := srv.store.Upsert(ctx, ent.Name, id, map[string]any{
+		"Стадия":     "Закрыта",
+		"Заметка":    "**текст**",
 		"ХодРешения": solution,
 		"Анализ":     "- риск",
 	}, ent); err != nil {
@@ -74,6 +79,11 @@ func TestManagedMarkdownField_RendersViewAndSource(t *testing.T) {
 	}
 	if strings.Contains(body, "<script>alert(1)") {
 		t.Error("сырой script из Markdown попал в страницу")
+	}
+
+	locked := block("ПолеЗаметка")
+	if !strings.Contains(locked, "data-ob-markdown-edit disabled") || !strings.Contains(locked, "data-ob-markdown-source hidden") {
+		t.Errorf("readonly_when: нужна отключённая кнопка и скрытый исходник:\n%s", locked)
 	}
 
 	readonly := block("ПолеАнализ")

@@ -33,6 +33,29 @@ test('показ исходника прячет просмотр и кнопк�
   assert.equal(source, b.parts['[data-ob-markdown-source]']);
 });
 
+test('readonly_when снимается без изменения текста заметки', () => {
+  const b = block();
+  const button = b.parts['[data-ob-markdown-edit]'];
+  const input = b.parts['[data-ob-markdown-source]'];
+  input.value = '**текст**';
+  input.readOnly = button.disabled = true;
+  input.closest = button.closest = sel => sel === '[data-ob-el]' ? b : null;
+  b.querySelectorAll = sel => [input, button].filter(n => sel.includes(n === input ? 'textarea' : 'button'));
+  const env = {window: {}, document: {querySelector: () => b}};
+  vm.runInNewContext(source.slice(source.indexOf('function applyElementStates('),
+    source.indexOf('// END onebase-ro-apply-states')), env);
+  env.window.applyElementStates({readonly: {Заметка: false}});
+  assert.equal(button.disabled, false);
+  assert.equal(input.readOnly, false);
+  assert.equal(input.hidden, true);
+  ctx.obMarkdownShowSource(b);
+  assert.equal(input.hidden, false);
+  assert.equal(input.value, '**текст**');
+  env.window.applyElementStates({readonly: {Заметка: true}});
+  assert.equal(input.readOnly, true);
+  assert.equal(button.disabled, true);
+});
+
 test('без блока и без просмотра функция не падает', () => {
   assert.equal(ctx.obMarkdownShowSource(null), null);
   const only = {querySelector: (sel) => (sel === '[data-ob-markdown-source]' ? {hidden: false} : null)};
