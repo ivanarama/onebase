@@ -87,11 +87,10 @@ func (db *DB) EnsurePublicFilesSchema(ctx context.Context) error {
 	}
 	// Уникальность по источнику делает публикацию идемпотентной: повторный
 	// вызов в цикле рендера не плодит токены.
-	if _, err := db.Exec(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS _public_files_att ON _public_files(attachment_id)`); err != nil {
+	if err := db.ensureIndex(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS _public_files_att ON _public_files(attachment_id)`); err != nil {
 		return err
 	}
-	_, err := db.Exec(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS _public_files_blob ON _public_files(blob_id)`)
-	return err
+	return db.ensureIndex(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS _public_files_blob ON _public_files(blob_id)`)
 }
 
 // newPublicToken выдаёт 32 случайных байта в base64url — знание токена и есть

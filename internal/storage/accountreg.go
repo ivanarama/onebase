@@ -130,7 +130,7 @@ func (db *DB) migrateAccountReg(ctx context.Context, ar *metadata.AccountRegiste
 		if err != nil {
 			return fmt.Errorf("migrate account register %s index: %w", ar.Name, err)
 		}
-		if _, err := db.Exec(ctx, fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s ON %s (%s)", name, table, ix.cols)); err != nil {
+		if err := db.ensureIndex(ctx, fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s ON %s (%s)", name, table, ix.cols)); err != nil {
 			return fmt.Errorf("migrate account register %s index: %w", ar.Name, err)
 		}
 	}
@@ -154,7 +154,7 @@ func (db *DB) migrateAccountReg(ctx context.Context, ar *metadata.AccountRegiste
 				return i18nerr.Wrapf(err, "migrate account register %s субконто index", ar.Name)
 			}
 			s := fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s ON %s (%s, %s, period)", name, table, ix.acc, sb1)
-			if _, err := db.Exec(ctx, s); err != nil {
+			if err := db.ensureIndex(ctx, s); err != nil {
 				return i18nerr.Wrapf(err, "migrate account register %s субконто index", ar.Name)
 			}
 		}

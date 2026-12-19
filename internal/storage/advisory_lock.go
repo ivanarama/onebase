@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"sort"
 	"strings"
+	"time"
 )
 
 var ErrAdvisoryLockRequiresTx = errors.New("postgres advisory transaction lock requires active storage transaction")
@@ -16,6 +17,9 @@ var ErrAdvisoryLockRequiresTx = errors.New("postgres advisory transaction lock r
 // бессрочно и без диагностики. SET LOCAL действует только на текущую
 // транзакцию и не влияет на остальные запросы соединения.
 const advisoryLockTimeout = "30s"
+
+// advisoryLockWait — тот же предел, что advisoryLockTimeout.
+const advisoryLockWait = 30 * time.Second
 
 // AdvisoryXactLock takes PostgreSQL transaction-scoped advisory locks for the
 // provided logical keys. SQLite has no equivalent and treats this as a no-op.
@@ -27,21 +31,30 @@ func (db *DB) AdvisoryXactLock(ctx context.Context, keys []string) error {
 	if !HasTx(ctx) {
 		return ErrAdvisoryLockRequiresTx
 	}
-	if _, err := db.Exec(ctx, "SET LOCAL lock_timeout = '"+advisoryLockTimeout+"'"); err != nil {
+	// Предел транзакции, если он короче, сохраняется: deploy ограничивает
+	// ожидание любой блокировки (--lock-timeout, #2867), и ключ итогов не
+	// должен ждать дольше таблицы.
+	prev, err := db.capLockTimeout(ctx, advisoryLockWait)
+	if err != nil {
 		return fmt.Errorf("advisory lock timeout: %w", err)
+	}
+	limit := advisoryLockWait
+	if prev > 0 && prev < limit {
+		limit = prev
 	}
 	for _, key := range keys {
 		if _, err := db.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", advisoryLockKey(key)); err != nil {
 			if isLockTimeoutErr(err) {
-				return fmt.Errorf("блокировка данных %q не получена за %s — её держит другое проведение: %w", key, advisoryLockTimeout, err)
+				return fmt.Errorf("блокировка данных %q не получена за %s — её держит другое проведение: %w", key, limit, err)
 			}
 			return fmt.Errorf("advisory lock %q: %w", key, err)
 		}
 	}
-	// SET LOCAL живёт до конца транзакции — возвращаем безлимит (0), чтобы
-	// таймаут advisory-ожидания не распространился на обычные row-локи
-	// последующих UPDATE в той же транзакции проведения.
-	if _, err := db.Exec(ctx, "SET LOCAL lock_timeout = '0'"); err != nil {
+	// SET LOCAL живёт до конца транзакции — возвращаем прежний предел (обычно
+	// 0, безлимит), чтобы таймаут advisory-ожидания не распространился на
+	// row-локи последующих UPDATE в той же транзакции проведения и не стёр
+	// предел, заданный самой транзакцией.
+	if err := db.setLocalLockTimeout(ctx, prev); err != nil {
 		return fmt.Errorf("advisory lock timeout reset: %w", err)
 	}
 	return nil

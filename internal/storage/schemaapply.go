@@ -43,12 +43,19 @@ func (db *DB) restructureTableWithProvenance(ctx context.Context, table string, 
 	if err != nil {
 		return err
 	}
-	for _, warning := range warnings {
-		if db.schemaOpts.Warn != nil {
-			db.schemaOpts.Warn(warning)
-		} else {
-			storageLog().Warn(warning.String())
+	warn := func() {
+		for _, warning := range warnings {
+			if db.schemaOpts.Warn != nil {
+				db.schemaOpts.Warn(warning)
+			} else {
+				storageLog().Warn(warning.String())
+			}
 		}
+	}
+	// Пробный прогон, прерванный изменением схемы, повторяется целиком —
+	// предупреждение из него прозвучало бы дважды (schema_probe.go).
+	if !deferUntilProbeKept(ctx, warn) {
+		warn()
 	}
 	if !anyFieldHasID(fields) {
 		// Ни у одного поля нет устойчивого id — реструктурировать нечего,
@@ -101,7 +108,7 @@ func (db *DB) restructureTableWithProvenance(ctx context.Context, table string, 
 		return db.saveSchemaMap(ctx, table, fields, deferred)
 	})
 	if err != nil {
-		return err
+		return tableLockError(table, err)
 	}
 	// Побочные эффекты должны выполняться после самой внешней транзакции. Обычно
 	// restructureTable владеет транзакцией и к этому месту она уже зафиксирована.

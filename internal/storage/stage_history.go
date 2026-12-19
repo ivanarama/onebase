@@ -87,21 +87,37 @@ func (db *DB) EnsureStageHistorySchema(ctx context.Context) error {
 	if _, err := db.Exec(ctx, ddl); err != nil {
 		return fmt.Errorf("stage history: create _stage_history: %w", err)
 	}
-	// Колонки, дотянутые к базам, созданным более ранней версией ветки.
-	_ = db.AddColumnIfMissing(ctx, "_stage_history", "field_id", "TEXT NOT NULL DEFAULT ''")
-	_ = db.AddColumnIfMissing(ctx, "_stage_history", "event_no", "BIGINT NOT NULL DEFAULT 1")
-	_ = db.AddColumnIfMissing(ctx, "_stage_history", "source_ref", "TEXT NOT NULL DEFAULT ''")
-	_ = db.AddColumnIfMissing(ctx, "_stage_history", "violation", d.TypeBool()+" NOT NULL DEFAULT "+boolFalseLit(d))
+	// Колонки, дотянутые к базам, созданным более ранней версией ветки. Без
+	// них запись перехода падает, поэтому их сбой — сбой схемы, а не повод
+	// промолчать. Тем более внутри транзакции (deploy вызывает это из
+	// Migrate): на PostgreSQL проглоченная ошибка переводит в aborted всю
+	// транзакцию, и следующей командой падает уже что-то постороннее (#826).
+	for _, col := range []struct{ name, typ string }{
+		{"field_id", "TEXT NOT NULL DEFAULT ''"},
+		{"event_no", "BIGINT NOT NULL DEFAULT 1"},
+		{"source_ref", "TEXT NOT NULL DEFAULT ''"},
+		{"violation", d.TypeBool() + " NOT NULL DEFAULT " + boolFalseLit(d)},
+	} {
+		if err := db.AddColumnIfMissing(ctx, "_stage_history", col.name, col.typ); err != nil {
+			return fmt.Errorf("stage history: column %s: %w", col.name, err)
+		}
+	}
 
 	// Уникальность последовательности — защита от гонки: два события с одним
 	// event_no означали бы, что «последнее» неопределимо. Индексом, а не
 	// табличным ограничением: ALTER TABLE … ADD CONSTRAINT на SQLite нет.
-	if _, err := db.Exec(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS idx_stage_history_seq
+	if err := db.ensureIndex(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS idx_stage_history_seq
 		ON _stage_history (entity_name, field_id, record_id, event_no)`); err != nil {
 		return fmt.Errorf("stage history: unique index: %w", err)
 	}
-	// «Сколько объектов на этапе и с какого момента» — без скана.
-	_, _ = db.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_stage_history_stage ON _stage_history (entity_name, field_id, to_stage, at)`)
+	// «Сколько объектов на этапе и с какого момента» — без скана. Индекс
+	// необязательный: без него отчёт медленнее, но верен. Поэтому сбой не
+	// роняет миграцию, а savepoint не даёт ему отравить чужую транзакцию.
+	if err := db.bestEffort(ctx, func(ctx context.Context) error {
+		return db.ensureIndex(ctx, `CREATE INDEX IF NOT EXISTS idx_stage_history_stage ON _stage_history (entity_name, field_id, to_stage, at)`)
+	}); err != nil {
+		storageLog().Warn("история этапов: индекс отчёта «где застряло» не создан", "ошибка", err)
+	}
 	return nil
 }
 

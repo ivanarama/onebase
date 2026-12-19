@@ -32,6 +32,9 @@ func (db *DB) withMigrationLock(ctx context.Context, fn func(context.Context) er
 		}
 		if HasTx(ctx) {
 			if _, err := db.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", key); err != nil {
+				if IsLockTimeout(err) {
+					return fmt.Errorf("миграцию этой базы сейчас выполняет другой процесс (deploy, migrate или запуск сервера): %w", err)
+				}
 				return err
 			}
 		} else {
