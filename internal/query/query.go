@@ -77,23 +77,33 @@ type Result struct {
 	// материал с сегодняшней датой оказывался «в будущем» (#1013).
 	DateColumns []string
 	// RefColumns — колонки результата (имя в нижнем регистре), значение которых
-	// является идентификатором ссылки, и имя сущности, на которую они
-	// ссылаются. Заполняются только для `Ссылка` и `Реквизит.Ссылка`: именно они
-	// доезжают до потребителя UUID'ом. Голый ссылочный реквизит (`Номенклатура`)
-	// сюда НЕ попадает — в списке выборки он разворачивается в наименование
-	// связанной сущности (см. refDimInfo.displayCol), то есть колонка несёт
-	// представление, а не ссылку.
+	// является идентификатором ссылки на одну сущность, и имя этой сущности.
+	// Формы, которые доезжают до потребителя таким UUID'ом (#2868):
+	// собственная `Ссылка` источника — главного и присоединённого,
+	// `Реквизит.Ссылка`, ссылочный реквизит через квалификатор (`П.Товар`),
+	// ссылочное субконто бухрегистра, ВЫБОР из ссылок на одну сущность. Голый
+	// ссылочный реквизит (`Номенклатура`) сюда НЕ попадает — в списке выборки
+	// он разворачивается в наименование связанной сущности (см.
+	// refDimInfo.displayCol), то есть колонка несёт представление, а не ссылку.
 	//
 	// Потребитель — DSL: без обёртки ссылочная колонка приезжала строкой, и
 	// `ТипЗнч(Выборка.Ссылка)` отвечал «Строка» там, где руководство обещает
-	// квалифицированное имя типа (#1150). Отчёты и REST читают тот же Result и
-	// оборачивание не делают — им нужно печатное значение.
+	// квалифицированное имя типа (#1150). Отчёты и виджеты подписи берут из
+	// RefTargets.
 	//
 	// Заполняется только для простой проекции (Projection.Simple): при
-	// ОБЪЕДИНИТЬ и подзапросах соответствие «элемент выборки ↔ колонка
-	// результата» неоднозначно, и молча приводить значения нельзя — то же
-	// правило, что у BoolColumns/DateColumns.
+	// ОБЪЕДИНИТЬ и подзапросах DSL колонки результата не приводит — то же
+	// правило, что у BoolColumns/DateColumns, и оно документировано.
 	RefColumns map[string]string
+	// RefTargets — все колонки результата (имя в нижнем регистре), значение
+	// которых доказуемо является идентификатором ссылки, и сущности, на которые
+	// оно может указывать. Шире RefColumns: составной тип (Регистратор; ВЫБОР и
+	// ОБЪЕДИНИТЬ из ссылок разных сущностей — несколько сущностей), колонка
+	// ОБЪЕДИНИТЬ, где ссылка стоит на её позиции во всех ветвях, и колонка
+	// производной таблицы. Потребители — подписи в отчётах и виджетах
+	// (ApplyRefLabels): подпись подставляется только сюда, строка вида UUID в
+	// прочих колонках остаётся строкой (#2690).
+	RefTargets map[string][]string
 	// TypedColumns is a fail-closed semantic descriptor for direct projections
 	// of one declared source. It is consumed only by the DSL query boundary;
 	// generic query runners keep SQL NULL unchanged.
@@ -1133,12 +1143,13 @@ type translator struct {
 	paramQualifiedTypes map[int]map[string]map[string]metadata.FieldType
 	selectStates        []selectTranslationState
 	activeSelect        int
-	textEqIndex         map[int]bool      // положительные сравнения ГДЕ с непустым литералом
-	unionDepths         map[int]bool      // глубины SELECT с UNION для compound ORDER BY
-	unionOrders         map[int]bool      // ORDER BY относится ко всему UNION, алиасы таблиц там недоступны
-	refCols             map[string]string // колонка вывода (lower) → сущность, на которую она ссылается (#1150)
-	derivedAs           map[int]string    // позиция закрывающей скобки → отложенный AS простой ссылки
-	mainRef             mainRefSource     // главный источник запроса: чья ссылка стоит за голым «Ссылка»
+	textEqIndex         map[int]bool   // положительные сравнения ГДЕ с непустым литералом
+	unionDepths         map[int]bool   // глубины SELECT с UNION для compound ORDER BY
+	unionOrders         map[int]bool   // ORDER BY относится ко всему UNION, алиасы таблиц там недоступны
+	refSpans            []refSpan      // пути выборки, эмитированные идентификатором ссылки (#1150, #2868)
+	recorders           []string       // на что может указывать Регистратор (recorderTargets)
+	derivedAs           map[int]string // позиция закрывающей скобки → отложенный AS простой ссылки
+	mainRef             mainRefSource  // главный источник запроса: чья ссылка стоит за голым «Ссылка»
 
 	joinedRefs      []joinedRefSource // ссылочные поля присоединённых источников (#1385)
 	pendingRefJoins []pendingRefJoin  // авто-JOIN присоединённых источников ждут конца ПО
@@ -4204,41 +4215,11 @@ func preScanMainRefSource(tokens []tok, opts CompileOpts) mainRefSource {
 	return mainRefSource{}
 }
 
-// noteRefOutput запоминает, что только что эмитированная колонка-идентификатор
-// попадает в результат и ссылается на entity. Имя выходной колонки — явный алиас
-// «КАК X», иначе `id`: именно так называет её SQL (Ссылка → id, Реквизит.Ссылка →
-// ref_реквизит.id).
-func (tr *translator) noteRefOutput(entity string) {
-	tr.noteRefOutputAs(entity, "id")
-}
-
-// noteRefOutputAs — то же с именем колонки результата по умолчанию (без «КАК»).
-func (tr *translator) noteRefOutputAs(entity, defaultOut string) {
-	if entity == "" || tr.section != sectionSelect || tr.parenDepth > 0 {
-		return
-	}
-	out := defaultOut
-	if p := upperFast(tr.peek(0).val); p == "КАК" || p == "AS" {
-		if n := tr.peek(1); n.kind == tIdent {
-			// `КАК Ссылка` — имя зарезервировано: SQL-алиасом становится всё тот
-			// же id (ветка prevAlias ниже), а не слово «ссылка».
-			if alias := lowerFast(n.val); isReferenceName(alias) {
-				out = "id"
-			} else {
-				out = alias
-			}
-		}
-	}
-	if tr.refCols == nil {
-		tr.refCols = map[string]string{}
-	}
-	tr.refCols[out] = entity
-}
-
 // refEntityForQualifier определяет, чью ссылку вернёт `<квалификатор>.Ссылка`.
 // pos — позиция токена-квалификатора в потоке. Ссылочный реквизит даёт сущность,
-// на которую он ссылается; имя или алиас главного источника — сам источник.
-// Всё остальное (чужой алиас, неизвестное имя) — пусто: угадывать нельзя.
+// на которую он ссылается; имя или алиас источника — сам источник, главный или
+// присоединённый (#2868). Всё остальное (производная таблица, регистр,
+// неизвестное имя) — пусто: угадывать нельзя.
 func (tr *translator) refEntityForQualifier(pos int) string {
 	if pos < 0 || pos >= len(tr.tokens) || tr.tokens[pos].kind != tIdent {
 		return ""
@@ -4251,6 +4232,11 @@ func (tr *translator) refEntityForQualifier(pos int) string {
 			}
 			return ""
 		}
+	} else if tr.sourceCtx.localQualifierAt(pos, lower) || tr.sourceCtx.isDerivedQualifierAt(pos, lower) {
+		// Квалификатор источника транслятор выбирает раньше одноимённого
+		// ссылочного реквизита (ветка localQualifierAt при эмиссии), поэтому и
+		// ссылка — собственная ссылка источника.
+		return tr.sourceEntityByQualifier(pos, lower)
 	}
 	if rd := tr.findRefDimAt(pos, lower); rd != nil {
 		return rd.refEntity
@@ -5191,23 +5177,26 @@ func (tr *translator) equalityOpAt(idx int) bool {
 // него, обязан возвращать один и тот же набор строк. Разойдись они — к потере
 // записей добавилась бы непоследовательность, а алиас в запросе с соединением
 // обязателен.
-func (tr *translator) emitQualifiedColumn(col, lower string) {
+//
+// Возвращает алиас, который получила колонка производной таблицы (см.
+// emitDerivedReferenceAlias), — под этим именем её видит внешний запрос.
+func (tr *translator) emitQualifiedColumn(col, lower string) string {
 	if len(tr.parts) >= 2 && tr.parts[len(tr.parts)-1] == "." {
 		if tr.sqliteRegisterDateComparisonAt(tr.pos - 1) {
 			tr.emit("ob_utc_datetime(" + tr.takeQualifier() + col + ")")
-			return
+			return ""
 		}
 		if tr.needsNumberCast(lower) {
 			tr.emit("CAST(" + tr.takeQualifier() + col + " AS NUMERIC)")
-			return
+			return ""
 		}
 		if tr.needsEmptyTextCoalesce(lower, tr.parts[len(tr.parts)-2]) {
 			tr.emit("COALESCE(" + tr.takeQualifier() + col + ", '')")
-			return
+			return ""
 		}
 	}
 	tr.emit(col)
-	tr.emitDerivedReferenceAlias(col, lower)
+	return tr.emitDerivedReferenceAlias(col, lower)
 }
 
 // emitDerivedReferenceAlias сохраняет логическое имя простой ссылочной
@@ -5215,16 +5204,17 @@ func (tr *translator) emitQualifiedColumn(col, lower string) {
 // *_id, тогда как внешний SELECT обращается к логическому имени поля.
 // Прозрачные скобки получают AS после всего выражения. Явные алиасы,
 // составные выражения и проекции вне FROM/JOIN-подзапросов не меняются.
-func (tr *translator) emitDerivedReferenceAlias(col, lower string) {
+// Возвращает выставленный (или отложенный до скобки) алиас, иначе пусто.
+func (tr *translator) emitDerivedReferenceAlias(col, lower string) string {
 	// Hashed reference columns no longer carry a literal _id suffix. Match
 	// the same physical name as metadata.ColumnName before exporting the alias.
 	if col == lower || (!strings.HasSuffix(col, "_id") && col != metadata.SQLIdent(lower+"_id")) {
-		return
+		return ""
 	}
 	pos := tr.pos - 1
 	scope, ok := tr.sourceCtx.scopeAt(pos)
 	if !ok || !tr.sourceCtx.scopes[scope.unionFirst].derivedProjection {
-		return
+		return ""
 	}
 	start := pos
 	for start >= 2 && tr.tokens[start-1].kind == tDot && tr.tokens[start-2].kind == tIdent {
@@ -5232,20 +5222,21 @@ func (tr *translator) emitDerivedReferenceAlias(col, lower string) {
 	}
 	_, end, whole := tr.transparentSelectItem(start, tr.pos)
 	if !whole {
-		return
+		return ""
 	}
 	if kw, ok := sqlKW(tr.tokens[end].val); ok && kw == "AS" {
-		return
+		return ""
 	}
 	if end > tr.pos {
 		if tr.derivedAs == nil {
 			tr.derivedAs = map[int]string{}
 		}
 		tr.derivedAs[end-1] = lower
-		return
+		return lower
 	}
 	tr.emit("AS")
 	tr.emit(lower)
+	return lower
 }
 
 func (tr *translator) emitRefAttrColumn(col string, fieldType metadata.FieldType) {
@@ -6600,12 +6591,12 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 				case prevDot:
 					// tr.pos-1 — сама «Ссылка», tr.pos-2 — точка, tr.pos-3 —
 					// квалификатор: ссылочный реквизит или имя/алиас источника.
-					tr.noteRefOutput(tr.refEntityForQualifier(tr.pos - 3))
+					tr.noteRefSpan(refTarget(tr.refEntityForQualifier(tr.pos-3)), "id", true)
 					tr.emit("id")
 				case tr.sourceCtx.isReferenceAliasAt(tr.pos-1, lower):
 					tr.emit("id")
 				default:
-					tr.noteRefOutput(tr.mainRef.Entity)
+					tr.noteRefSpan(refTarget(tr.mainRef.Entity), "id", true)
 					tr.emit(tr.qualifyReference("id"))
 				}
 				continue
@@ -6632,6 +6623,11 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 			if !prevAlias && !nextIsDot {
 				if col, ok := tr.systemColumnAlias(t.val, prevDot); ok {
 					tr.emit(col)
+					if col == "recorder" {
+						// Регистратор — ссылка на объект, записавший движение;
+						// какой именно, знает только строка (recorder_type).
+						tr.noteRefSpan(tr.recorderTargets(), col, false)
+					}
 					continue
 				}
 			}
@@ -6811,26 +6807,40 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 						tr.emit(jrd.joinAlias)
 					case jrd != nil:
 						tr.emit(jrd.idCol)
+						if !nextIsDot {
+							// Т.Реквизит присоединённого источника — колонка-
+							// идентификатор, а не представление.
+							tr.noteRefSpan(refTarget(jrd.refEntity), jrd.idCol, false)
+						}
 					default:
 						col := lower
 						if physical, known := tr.joinedSourceColumn(tr.pos-1, lower); known {
 							col = physical
 						}
-						tr.emitQualifiedColumn(col, lower)
+						alias := tr.emitQualifiedColumn(col, lower)
+						if !nextIsDot {
+							tr.noteRefSpan(refTarget(tr.qualifiedRefTarget(tr.pos-1, lower)), refSpanKey(alias, col), false)
+						}
 					}
 				} else if prevDot {
 					if !nextIsDot && tr.isDerivedColumnAt(tr.pos-1) {
 						tr.emitQualifiedColumn(tr.derivedColumnAt(tr.pos-1, lower), lower)
 					} else if col, fieldType, ok := tr.qualifiedSourceColumn(tr.pos-1, lower); ok && !nextIsDot {
 						tr.emitRefAttrColumn(col, fieldType)
+						if metadata.IsReference(fieldType) {
+							tr.noteRefSpan(refTarget(strings.TrimSpace(metadata.RefName(fieldType))), col, false)
+						}
 					} else if col, refEntity, fieldType := tr.refAttrColumnForPrevQualifier(tr.pos-1, lower); col != "" {
 						// После точки реквизит принадлежит сущности квалификатора,
 						// даже если у основного источника есть одноимённое поле.
 						tr.emitRefAttrColumn(col, fieldType)
-						tr.noteRefOutputAs(refEntity, col)
-						tr.emitDerivedReferenceAlias(col, lower)
+						alias := tr.emitDerivedReferenceAlias(col, lower)
+						tr.noteRefSpan(refTarget(refEntity), refSpanKey(alias, col), true)
 					} else if col, ok := tr.joinedSourceColumn(tr.pos-1, lower); ok && !nextIsDot {
-						tr.emitQualifiedColumn(col, lower)
+						// П.Товар — ссылочный реквизит через квалификатор источника:
+						// колонка-идентификатор, в отличие от голого «Товар».
+						alias := tr.emitQualifiedColumn(col, lower)
+						tr.noteRefSpan(refTarget(tr.qualifiedRefTarget(tr.pos-1, lower)), refSpanKey(alias, col), false)
 					} else if rd := tr.findRefDim(lower); rd != nil {
 						// Двухуровневая навигация: Источник.Ссылка.Реквизит.
 						// LEFT JOIN на связанную таблицу к этому моменту уже
@@ -6848,7 +6858,10 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 							tr.emit(rd.joinAlias)
 						} else {
 							tr.emit(rd.idCol)
-							tr.emitDerivedReferenceAlias(rd.idCol, lower)
+							alias := tr.emitDerivedReferenceAlias(rd.idCol, lower)
+							if !nextIsDot {
+								tr.noteRefSpan(refTarget(rd.refEntity), refSpanKey(alias, rd.idCol), false)
+							}
 						}
 					} else {
 						// Qualified unknown/absent fields keep their own name. The
@@ -6860,6 +6873,10 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 					}
 				} else {
 					tr.emitOwnColumn(lower, lower)
+				}
+				if !prevAlias && !nextIsDot {
+					// СубконтоN бухрегистра хранит идентификатор значения разреза.
+					tr.noteRefSpan(refTarget(tr.subcontoTarget(tr.pos-1, prevDot)), lower, false)
 				}
 			}
 			continue
@@ -6887,7 +6904,12 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 		dateOutputs = nil
 		dateColumns = nil
 	}
-	typedColumns, dslColumnAliases := typedProjectionColumns(projectionPlan, tokens, opts, tr.sourceCtx, tr.refCols)
+	var refOutputs map[string]refOutput
+	if !ambiguousLabels {
+		refOutputs = tr.referenceOutputs()
+	}
+	refColumns, refTargets, typedRefs := splitReferenceOutputs(projectionPlan, refOutputs)
+	typedColumns, dslColumnAliases := typedProjectionColumns(projectionPlan, tokens, opts, tr.sourceCtx, typedRefs)
 	// The descriptor path also normalizes dates. Do not let it restore a type
 	// rejected by the projection proof (duplicate or unknown SQL output names).
 	for key, desc := range typedColumns {
@@ -6905,21 +6927,44 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 		Projection:        expandProjectionRefDims(projectionPlan, tr.refDims),
 		BoolColumns:       boolColumns,
 		DateColumns:       dateColumns,
-		RefColumns:        refOutputColumns(projectionPlan, tr.refCols),
+		RefColumns:        refColumns,
+		RefTargets:        refTargets,
 		TypedColumns:      typedColumns,
 		DSLColumnAliases:  dslColumnAliases,
 	}, nil
 }
 
-// refOutputColumns отдаёт собранные транслятором колонки-ссылки, но только для
-// простой проекции: при ОБЪЕДИНИТЬ и подзапросах имя колонки результата может
-// прийти из другой ветки, и обещать по нему тип нельзя. Явный JOIN это не
-// запрещает: translator уже знает точный SQL-выход выбранной ссылки.
-func refOutputColumns(p ProjectionPlan, cols map[string]string) map[string]string {
-	if !p.Simple || len(cols) == 0 {
-		return nil
+// splitReferenceOutputs раскладывает доказанные колонки-ссылки по контрактам
+// результата. RefTargets получает все. RefColumns — только ссылку на одну
+// сущность в запросе с одним ВЫБРАТЬ: при ОБЪЕДИНИТЬ и подзапросах DSL по
+// документированному правилу не приводит колонки результата (как булево и
+// дату), а составной тип обернуть в одну *Ref нельзя. Явный JOIN это не
+// запрещает: translator знает точный SQL-выход выбранной ссылки. TypedColumns
+// (пустое значение — пустая ссылка) получает только прежние прямые формы:
+// собственную Ссылку источника и Реквизит.Ссылка.
+func splitReferenceOutputs(p ProjectionPlan, outputs map[string]refOutput) (refColumns map[string]string, refTargets map[string][]string, typedRefs map[string]string) {
+	for key, out := range outputs {
+		if refTargets == nil {
+			refTargets = map[string][]string{}
+		}
+		refTargets[key] = out.targets
+		if len(out.targets) != 1 {
+			continue
+		}
+		if p.Simple {
+			if refColumns == nil {
+				refColumns = map[string]string{}
+			}
+			refColumns[key] = out.targets[0]
+		}
+		if out.direct && out.typed {
+			if typedRefs == nil {
+				typedRefs = map[string]string{}
+			}
+			typedRefs[key] = out.targets[0]
+		}
 	}
-	return cols
+	return refColumns, refTargets, typedRefs
 }
 
 func singleProjectionSource(p ProjectionPlan, sourceCtx sourceContext) bool {
