@@ -664,6 +664,16 @@ func findEntityField(e *Entity, name string) *Field {
 // validateListFilters: поля list_filters — реквизиты сущности. Опечатка иначе
 // молча убрала бы поле из панели «Отбор».
 func validateListFilters(e *Entity) error {
+	switch e.ListFilterMode {
+	case "", "simple", "advanced", "auto":
+	default:
+		return fmt.Errorf("entity %s: list_filter_mode must be simple, advanced or auto", e.Name)
+	}
+	switch e.ListFilterApply {
+	case "", "manual", "instant":
+	default:
+		return fmt.Errorf("entity %s: list_filter_apply must be manual or instant", e.Name)
+	}
 	seen := map[string]bool{}
 	for _, name := range e.ListFilters {
 		if findEntityField(e, name) == nil {

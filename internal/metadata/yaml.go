@@ -140,11 +140,13 @@ type rawEntity struct {
 	BasedOn  []string           `yaml:"based_on"`
 	Activity *rawActivity       `yaml:"activity"`
 	// ChoiceRowStyle — choice_row_style (см. Entity.ChoiceRowStyle).
-	ChoiceRowStyle *rawChoiceRowStyle `yaml:"choice_row_style"`
-	ListMode       string             `yaml:"list_mode"`
-	ListRefreshOn  []string           `yaml:"list_refresh_on"`
-	ListFilters    []string           `yaml:"list_filters"`
-	NotifyChanges  bool               `yaml:"notify_changes"`
+	ChoiceRowStyle  *rawChoiceRowStyle `yaml:"choice_row_style"`
+	ListMode        string             `yaml:"list_mode"`
+	ListRefreshOn   []string           `yaml:"list_refresh_on"`
+	ListFilters     []string           `yaml:"list_filters"`
+	ListFilterMode  string             `yaml:"list_filter_mode,omitempty"`
+	ListFilterApply string             `yaml:"list_filter_apply,omitempty"`
+	NotifyChanges   bool               `yaml:"notify_changes"`
 	// InteractiveCreate — указатель: отсутствие ключа значит «можно».
 	InteractiveCreate *bool           `yaml:"interactive_create"`
 	TileView          *rawTileView    `yaml:"tile_view"`
@@ -264,6 +266,8 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 	e.NotifyChanges = raw.NotifyChanges
 	e.NoInteractiveCreate = raw.InteractiveCreate != nil && !*raw.InteractiveCreate
 	e.ListFilters = trimStringList(raw.ListFilters)
+	e.ListFilterMode = strings.TrimSpace(raw.ListFilterMode)
+	e.ListFilterApply = strings.TrimSpace(raw.ListFilterApply)
 	if raw.TileView != nil {
 		e.TileView = &TileView{
 			Image:    strings.TrimSpace(raw.TileView.Image),
