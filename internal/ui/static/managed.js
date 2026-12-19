@@ -538,6 +538,11 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
         // Зеркало значения (план 181C/#1672) — скрытый input с тем же name:
         // у запертого select-поля отправляется оно, и этот же проход держит
         // его синхронным с select при каждом применении значения.
+        // Просмотр Markdown отрисован сервером и не знает нового значения:
+        // обработчик изменил текст — показываем исходник, а не устаревший вид.
+        if (inp.hasAttribute && inp.hasAttribute('data-ob-markdown-source') && inp.value !== val) {
+          obMarkdownShowSource(inp.closest('[data-ob-markdown]'));
+        }
         if (inp.classList && inp.classList.contains('code-field') && inp._obSetCodeValue) {
           inp._obSetCodeValue(val);
         } else {
@@ -2755,15 +2760,36 @@ function obManagedPostRefSaved(decision) {
 }
 window.obManagedPostRefSaved = obManagedPostRefSaved;
 
+// obMarkdownShowSource — поле с markdown: true переключается с просмотра на
+// исходник: кнопка «Изменить» или новое значение от обработчика формы.
+// Обратно к просмотру форма возвращается после записи (перерисовка сервером).
+function obMarkdownShowSource(block) {
+  if (!block) return null;
+  var view = block.querySelector('[data-ob-markdown-view]');
+  var edit = block.querySelector('[data-ob-markdown-edit]');
+  var source = block.querySelector('[data-ob-markdown-source]');
+  if (view) view.hidden = true;
+  if (edit) edit.hidden = true;
+  if (source) source.hidden = false;
+  return source;
+}
+
 function obManagedInitDelegates() {
   document.addEventListener('click', function (e) {
     // data-ob-toggle-next НЕ обрабатываем здесь: managed-форма всегда грузит и
     // ui.js (из шаблона "head"), где этот же делегат уже висит на document.
     // Дублирование переключало бы display дважды (none→block→none) за один клик
     // и dropdown «Печать ▾»/«Ввести на основании» не открывался бы — issue #309.
-    var btn = e.target && e.target.closest ? e.target.closest('[data-ob-ref-picker],[data-ob-ref-current],[data-ob-file-trigger],[data-ob-fire-click],[data-ob-grid-add],[data-ob-grid-del],[data-ob-add-tp],[data-ob-add-vt],[data-ob-remove-row],[data-ob-ref-cancel],[data-ob-form-close]') : null;
+    var btn = e.target && e.target.closest ? e.target.closest('[data-ob-ref-picker],[data-ob-ref-current],[data-ob-file-trigger],[data-ob-fire-click],[data-ob-grid-add],[data-ob-grid-del],[data-ob-add-tp],[data-ob-add-vt],[data-ob-remove-row],[data-ob-ref-cancel],[data-ob-form-close],[data-ob-markdown-edit]') : null;
     if (!btn) return;
     if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') return;
+
+    if (btn.hasAttribute('data-ob-markdown-edit')) {
+      e.preventDefault();
+      var mdSource = obMarkdownShowSource(btn.closest('[data-ob-markdown]'));
+      if (mdSource && typeof mdSource.focus === 'function') mdSource.focus();
+      return;
+    }
 
     if (btn.hasAttribute('data-ob-form-close')) {
       e.preventDefault();
