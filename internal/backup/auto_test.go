@@ -193,7 +193,7 @@ func TestCreateAutoBackup_IndependentLimits(t *testing.T) {
 		t.Run(order, func(t *testing.T) {
 			dir := t.TempDir()
 			var preserved []string
-			for _, name := range []string{"backup_pg_2026-01-01.sql.gz", "backup_pg_2026-01-02.sql.gz", "backup_manual.db"} {
+			for _, name := range []string{"backup_trade_2026-01-01.sql.gz", "backup_trade_2026-01-02.sql.gz", "backup_manual.db"} {
 				touchBackup(t, dir, name, time.Now().Add(-time.Hour))
 				preserved = append(preserved, filepath.Join(dir, name))
 			}

@@ -74,7 +74,7 @@ func createAutoBackup(ctx context.Context, cfg *project.BackupConfig, target Aut
 	if keepLast <= 0 {
 		keepLast = defaultAutoBackupKeepLast
 	}
-	if family, _, ok := splitBackupName(filepath.Base(path)); ok {
+	if family, ok := localBackupFamily(path, true); ok {
 		if err := rotateBackups(dir, keepLast, family); err != nil {
 			return path, err
 		}
@@ -347,6 +347,20 @@ func RotateBackups(dir string, keepLast int) error {
 	return rotateBackups(dir, keepLast, "")
 }
 
+// Для автоматической ротации различаем одноимённые базы SQLite и PostgreSQL.
+func localBackupFamily(path string, byFormat bool) (string, bool) {
+	name := filepath.Base(path)
+	family, _, ok := splitBackupName(name)
+	if !ok || !byFormat {
+		return family, ok
+	}
+	lower := strings.ToLower(name)
+	if strings.HasSuffix(lower, ".sql") || strings.HasSuffix(lower, ".sql.gz") {
+		return "postgres:" + family, true
+	}
+	return "sqlite:" + family, true
+}
+
 // Пустой фильтр оставлен для явной ротации всех семейств через RotateBackups.
 func rotateBackups(dir string, keepLast int, onlyFamily string) error {
 	if keepLast <= 0 {
@@ -358,7 +372,7 @@ func rotateBackups(dir string, keepLast int, onlyFamily string) error {
 	}
 	kept := make(map[string]int, 4)
 	for _, f := range files {
-		family, _, ok := splitBackupName(filepath.Base(f.Path))
+		family, ok := localBackupFamily(f.Path, onlyFamily != "")
 		if !ok || (onlyFamily != "" && family != onlyFamily) {
 			continue
 		}
