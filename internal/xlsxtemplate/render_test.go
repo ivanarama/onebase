@@ -196,6 +196,9 @@ func TestRenderBytesWritesNumericTagsAsNumbers(t *testing.T) {
 	must(f.SetCellStr(sheet, "I1", "{{Итог.Товары.Сумма | number:2}}"))
 	must(f.SetCellStr(sheet, "J1", "{{КрупнаяСумма | currency}}"))
 	must(f.SetCellStr(sheet, "K1", "{{КрупнаяСумма}}"))
+	must(f.SetCellStr(sheet, "L1", "{{Amount}}"))
+	must(f.SetCellStr(sheet, "M1", "{{Amount | number:0}}"))
+	must(f.SetCellStr(sheet, "N1", "{{Amount | currency}}"))
 	must(f.SetCellStr(sheet, "A3", "{{Товары.Количество}}"))
 	must(f.SetCellStr(sheet, "B3", "{{Товары.Сумма | number:2}}"))
 	custom := "#,##0.00\" руб.\""
@@ -210,6 +213,7 @@ func TestRenderBytesWritesNumericTagsAsNumbers(t *testing.T) {
 	result, err := RenderBytes(input.Bytes(), &printform.RenderContext{
 		Document: map[string]any{
 			"Сумма":        decimal.RequireFromString("1250.456"),
+			"Amount":       decimal.RequireFromString("1000000000000000"),
 			"КрупнаяСумма": decimal.RequireFromString("999999999999999.99"),
 			"ИНН":          "0012345678",
 		},
@@ -235,6 +239,7 @@ func TestRenderBytesWritesNumericTagsAsNumbers(t *testing.T) {
 
 	for axis, want := range map[string]string{
 		"A1": "1250.456", "B1": "1250.46", "C1": "1250.46", "D1": "1250", "E1": "1250.46",
+		"L1": "1000000000000000", "M1": "1000000000000000", "N1": "1000000000000000",
 		"I1": "300.75", "A3": "2", "B3": "100.5", "A4": "3", "B4": "200.25",
 	} {
 		assertNumberCell(t, out, sheet, axis, want)
