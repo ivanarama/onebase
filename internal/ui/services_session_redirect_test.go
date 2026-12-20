@@ -78,6 +78,9 @@ func TestServiceSessionAuth_BrowserRedirectsToLogin(t *testing.T) {
 		{"navigate mode but image destination", http.MethodGet, browserAccept, "", http.StatusUnauthorized, "", "требуется аутентификация", "navigate", "image"},
 		{"browser HEAD without session", http.MethodHead, browserAccept, "", http.StatusFound, wantLocation, "", "", ""},
 		{"browser with stale session", http.MethodGet, browserAccept, "stale-token", http.StatusFound, wantLocation, "", "", ""},
+		{"no HTML", http.MethodGet, "application/json,text/html;q=0", "", http.StatusUnauthorized, "", "требуется аутентификация", "", ""},
+		{"similar subtype", http.MethodGet, "text/html-extra", "", http.StatusUnauthorized, "", "требуется аутентификация", "", ""},
+		{"mixed case", http.MethodGet, "Text/HTML;q=0.8", "", http.StatusFound, wantLocation, "", "", ""},
 		{"fetch without session", http.MethodGet, "*/*", "", http.StatusUnauthorized, "", "требуется аутентификация", "", ""},
 		{"api client without Accept", http.MethodGet, "", "", http.StatusUnauthorized, "", "требуется аутентификация", "", ""},
 		{"api client with stale session", http.MethodGet, "application/json", "stale-token", http.StatusUnauthorized, "", "недействительная сессия", "", ""},
@@ -97,6 +100,48 @@ func TestServiceSessionAuth_BrowserRedirectsToLogin(t *testing.T) {
 			}
 		})
 	}
+
+	for name, value := range map[string]string{"Authorization": "Bearer test", "X-Requested-With": "XMLHttpRequest"} {
+		t.Run(name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, target, nil)
+			r.Header.Set("Accept", browserAccept)
+			r.Header.Set(name, value)
+			w := httptest.NewRecorder()
+			s.serviceDispatch(w, r)
+			if w.Code != http.StatusUnauthorized || w.Header().Get("Location") != "" ||
+				!strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
+				t.Fatalf("status=%d headers=%v", w.Code, w.Header())
+			}
+		})
+	}
+
+	t.Run("login returns to the original service", func(t *testing.T) {
+		first := send(http.MethodGet, browserAccept, "expired")
+		if first.Code != http.StatusFound || first.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("unexpected login redirect: %d %v", first.Code, first.Header())
+		}
+		form := url.Values{"login": {"ivan"}, "password": {"password"}}
+		req := httptest.NewRequest(http.MethodPost, first.Header().Get("Location"), strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		login := httptest.NewRecorder()
+		handlers := auth.Handlers{Repo: s.authRepo}
+		handlers.LoginSubmit(login, req)
+		if login.Code != http.StatusFound || login.Header().Get("Location") != target {
+			t.Fatalf("after login: status=%d location=%q", login.Code, login.Header().Get("Location"))
+		}
+		back := httptest.NewRequest(http.MethodGet, target, nil)
+		back.Header.Set("Accept", browserAccept)
+		resp := login.Result()
+		defer resp.Body.Close()
+		for _, cookie := range resp.Cookies() {
+			back.AddCookie(cookie)
+		}
+		final := httptest.NewRecorder()
+		s.serviceDispatch(final, back)
+		if final.Code != http.StatusOK || final.Body.String() != "ivan" {
+			t.Fatalf("service after login: status=%d body=%q", final.Code, final.Body.String())
+		}
+	})
 
 	// Действующая сессия доходит до обработчика, и он видит пользователя.
 	w := send(http.MethodGet, browserAccept, token)

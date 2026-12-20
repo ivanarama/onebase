@@ -11,6 +11,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -514,7 +515,10 @@ func redirectServiceToLogin(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
-	if !strings.Contains(r.Header.Get("Accept"), "text/html") {
+	if r.Header.Get("Authorization") != "" || r.Header.Get("X-Requested-With") != "" {
+		return false
+	}
+	if !serviceAcceptsHTML(r.Header.Values("Accept")) {
 		return false
 	}
 	if mode := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Mode"))); mode != "" && mode != "navigate" {
@@ -528,6 +532,26 @@ func redirectServiceToLogin(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, "/login?return="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
 	return true
+}
+
+// Требуется явное согласие на HTML. Маски */* и text/* часто присылают API-клиенты.
+func serviceAcceptsHTML(values []string) bool {
+	for _, value := range values {
+		for item := range strings.SplitSeq(value, ",") {
+			mediaType, params, err := mime.ParseMediaType(item)
+			if err != nil || mediaType != "text/html" {
+				continue
+			}
+			if q, ok := params["q"]; ok {
+				weight, err := strconv.ParseFloat(q, 64)
+				if err != nil || !(weight > 0 && weight <= 1) {
+					continue
+				}
+			}
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) denyBasic(w http.ResponseWriter) (context.Context, bool) {
