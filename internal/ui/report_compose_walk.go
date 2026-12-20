@@ -22,7 +22,7 @@ type composeSink interface {
 	group(g *compose.Group, level int, path string)
 	detail(d compose.DetailRow, level int, path string)
 	subtotal(g *compose.Group, level int, path string)
-	grand(grand map[string]any)
+	grand(grand map[string]any, values []any)
 }
 
 // walkComposed обходит дерево групп результата компоновки и вызывает методы sink
@@ -49,6 +49,14 @@ func walkComposed(res *compose.Result, spec *report.Composition, s composeSink) 
 		walk(g, 0, "")
 	}
 	if spec.Totals.Grand {
-		s.grand(res.Grand)
+		s.grand(res.Grand, res.GrandValues)
 	}
+}
+
+// composedCell reads an aggregate by its position; detail rows use the source field.
+func composedCell(fields map[string]any, values []any, index int, field string) any {
+	if index < len(values) {
+		return values[index]
+	}
+	return fields[field]
 }
