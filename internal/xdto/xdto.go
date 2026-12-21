@@ -101,27 +101,27 @@ func Write(ent *metadata.Entity, obj *runtime.Object, opts Options) (string, err
 		return "", fmt.Errorf("xdto: DeletionMark: %w", err)
 	}
 	if ent.Kind == metadata.KindDocument {
-		if err := writeElem(&b, 1, "Date", dateText(objValue(obj, ent, stdDate, opts)), ""); err != nil {
+		if err := writeElem(&b, 1, "Date", dateText(objValue(obj, ent, "Date", opts)), ""); err != nil {
 			return "", fmt.Errorf("xdto: Date: %w", err)
 		}
-		if err := writeElem(&b, 1, "Number", plainText(objValue(obj, ent, stdNumber, opts)), ""); err != nil {
+		if err := writeElem(&b, 1, "Number", plainText(objValue(obj, ent, "Number", opts)), ""); err != nil {
 			return "", fmt.Errorf("xdto: Number: %w", err)
 		}
 		if err := writeElem(&b, 1, "Posted", boolText(opts.Posted), ""); err != nil {
 			return "", fmt.Errorf("xdto: Posted: %w", err)
 		}
 	} else {
-		if err := writeElem(&b, 1, "Description", plainText(objValue(obj, ent, stdDescription, opts)), ""); err != nil {
+		if err := writeElem(&b, 1, "Description", plainText(objValue(obj, ent, "Description", opts)), ""); err != nil {
 			return "", fmt.Errorf("xdto: Description: %w", err)
 		}
-		if err := writeElem(&b, 1, "Code", plainText(objValue(obj, ent, stdCode, opts)), ""); err != nil {
+		if err := writeElem(&b, 1, "Code", plainText(objValue(obj, ent, "Code", opts)), ""); err != nil {
 			return "", fmt.Errorf("xdto: Code: %w", err)
 		}
 	}
 
 	for i := range ent.Fields {
 		f := &ent.Fields[i]
-		if standardName(ent.Kind, f.Name) != "" {
+		if name := standardName(ent.Kind, f.Name); name != "" && fieldForXMLName(ent, name) == f {
 			continue // уже выведен выше под своим английским именем
 		}
 		if err := writeElem(&b, 1, f.Name, fieldText(f, opts.value(f.Name, obj.Get(f.Name))), ""); err != nil {
@@ -374,18 +374,11 @@ func standardName(kind metadata.Kind, field string) string {
 	return ""
 }
 
-// objValue достаёт значение стандартного реквизита по любому из его имён.
-// objValue отдаёт значение стандартного реквизита через полевую политику:
-// Наименование, Код, Дата и Номер — такие же реквизиты объекта, и роль вправе
-// закрыть любой из них.
-func objValue(obj *runtime.Object, ent *metadata.Entity, k stdKind, opts Options) any {
-	for i := range ent.Fields {
-		low := strings.ToLower(ent.Fields[i].Name)
-		for _, a := range stdAliases[k] {
-			if low == a {
-				return opts.value(ent.Fields[i].Name, obj.Get(ent.Fields[i].Name))
-			}
-		}
+// Для записи и чтения стандартного элемента выбираем одно и то же поле.
+// Если оба синонима объявлены явно, второй пишется под собственным именем.
+func objValue(obj *runtime.Object, ent *metadata.Entity, xmlName string, opts Options) any {
+	if f := fieldForXMLName(ent, xmlName); f != nil {
+		return opts.value(f.Name, obj.Get(f.Name))
 	}
 	return nil
 }

@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
+
+	"github.com/shopspring/decimal"
 )
 
 // ValueTable — in-memory таблица значений (ТаблицаЗначений), аналог типа 1С.
@@ -92,13 +95,11 @@ func (t *ValueTable) CallMethod(name string, args []any) any {
 		t.rows = nil
 	case "итог", "total":
 		col := strings.ToLower(strArg(args, 0))
-		var sum float64
+		sum := decimal.Zero
 		for _, r := range t.rows {
-			if f, ok := toFloat(r[col]); ok {
-				sum += f
-			}
+			sum = addTableNumber(sum, r[col])
 		}
-		return sum
+		return tableNumberResult(sum)
 	case "выгрузитьколонку", "unloadcolumn":
 		col := strings.ToLower(strArg(args, 0))
 		arr := &Array{}
@@ -234,6 +235,27 @@ func (t *ValueTable) sortRows(spec string) {
 	})
 }
 
+// addTableNumber сохраняет прежнее правило пропуска нечисловых ячеек.
+func addTableNumber(sum decimal.Decimal, value any) decimal.Decimal {
+	d, ok := toDecimal(value)
+	if !ok {
+		return sum
+	}
+	requireSafeBuiltinDecimal("ТаблицаЗначений", d, maxDecimalQuotientExponent, 0)
+	return sum.Add(d)
+}
+
+// A whole total fits the same JSON number contract as other DSL int64 values.
+func tableNumberResult(sum decimal.Decimal) any {
+	if sum.IsInteger() {
+		n := sum.BigInt()
+		if n.IsInt64() {
+			return n.Int64()
+		}
+	}
+	return sum
+}
+
 // collapse — Свернуть("КолонкиГруппировки", "КолонкиСуммирования"): группирует
 // строки по группировочным колонкам, суммируя числовые колонки суммирования.
 func (t *ValueTable) collapse(groupSpec, sumSpec string) {
@@ -247,12 +269,16 @@ func (t *ValueTable) collapse(groupSpec, sumSpec string) {
 		for _, gc := range groupCols {
 			value := r[strings.ToLower(gc)]
 			kind := byte('v')
-			if _, ok := unwrapReadOnly(value).(UUIDValue); ok {
+			text := fmt.Sprint(value)
+			switch v := unwrapReadOnly(value).(type) {
+			case UUIDValue:
 				kind = 'u'
+			case time.Time:
+				kind = 'd'
+				text = v.UTC().Format(time.RFC3339Nano)
 			}
 			// UUID и его строковое представление — разные ключи. Длина
 			// не даёт строке подделать тег или границу следующей колонки.
-			text := fmt.Sprint(value)
 			fmt.Fprintf(&kb, "%c%d:%s", kind, len(text), text)
 		}
 		gk := kb.String()
@@ -263,22 +289,27 @@ func (t *ValueTable) collapse(groupSpec, sumSpec string) {
 				g[strings.ToLower(gc)] = r[strings.ToLower(gc)]
 			}
 			for _, sc := range sumCols {
-				g[strings.ToLower(sc)] = float64(0)
+				g[strings.ToLower(sc)] = decimal.Zero
 			}
 			groups[gk] = g
 			order = append(order, gk)
 		}
 		for _, sc := range sumCols {
 			low := strings.ToLower(sc)
-			cur, _ := toFloat(g[low])
-			add, _ := toFloat(r[low])
-			g[low] = cur + add
+			g[low] = addTableNumber(g[low].(decimal.Decimal), r[low])
 		}
 	}
 
 	t.rows = t.rows[:0]
 	for _, gk := range order {
-		t.rows = append(t.rows, groups[gk])
+		row := groups[gk]
+		for _, sc := range sumCols {
+			key := strings.ToLower(sc)
+			if total, ok := row[key].(decimal.Decimal); ok {
+				row[key] = tableNumberResult(total)
+			}
+		}
+		t.rows = append(t.rows, row)
 	}
 	t.columns = append(append([]string{}, groupCols...), sumCols...)
 }
@@ -304,7 +335,11 @@ func (c *vtColumns) CallMethod(name string, args []any) any {
 		return nil
 	case "удалить", "delete":
 		if idx := c.vt.colIndex(strArg(args, 0)); idx >= 0 {
+			key := strings.ToLower(c.vt.columns[idx])
 			c.vt.columns = append(c.vt.columns[:idx], c.vt.columns[idx+1:]...)
+			for _, row := range c.vt.rows {
+				delete(row, key)
+			}
 		}
 	}
 	return nil
