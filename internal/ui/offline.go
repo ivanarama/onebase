@@ -145,6 +145,12 @@ func (s *Server) RunProcessor(ctx context.Context, reg *runtime.Registry, procNa
 		if !ok {
 			continue
 		}
+		// В CLI пустое значение задано явно. Не превращаем его в false
+		// как снятый флажок формы и не подставляем default.
+		if p.Required && p.Type == "bool" && strings.TrimSpace(raw) == "" {
+			paramValues[p.Name] = nil
+			continue
+		}
 		paramValues[p.Name] = parseParamValue(raw, p.Type)
 	}
 

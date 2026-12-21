@@ -365,3 +365,24 @@ func TestProcrunParameterContract(t *testing.T) {
 		t.Fatalf("procrun with default: %q, %v", out, err)
 	}
 }
+
+func TestProcrunRequiredBool(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(t.TempDir(), "params.db")
+	writeProcrunFixture(t, dir, "config/app.yaml", "name: Params\n")
+	writeProcrunFixture(t, dir, "processors/budget.yaml", "name: Budget\nparams:\n  - {name: Flag, type: bool, required: true, default: true}\n")
+	writeProcrunFixture(t, dir, "src/budget.proc.os", "Процедура Выполнить(Flag)\nСообщить(Flag);\nКонецПроцедуры")
+	run := func(value string) (string, error) {
+		cmd := procrunCommandFor(t, dir, db, "Budget")
+		if err := cmd.Flags().Set("set", "Flag="+value); err != nil {
+			t.Fatal(err)
+		}
+		return captureStdout(t, func() error { return runProcrun(cmd, nil) })
+	}
+	if out, err := run(""); err == nil || !strings.Contains(err.Error(), "«Flag»") {
+		t.Errorf("empty Flag: %q, %v", out, err)
+	}
+	if out, err := run("false"); err != nil || !strings.Contains(out, "false") {
+		t.Errorf("explicit false: %q, %v", out, err)
+	}
+}
