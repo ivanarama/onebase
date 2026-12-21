@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"golang.org/x/net/html"
 
 	"github.com/ivantit66/onebase/internal/metadata"
 )
@@ -20,23 +21,30 @@ func TestManagedMarkdownField_RendersViewAndSource(t *testing.T) {
 		{Name: "Стадия", Type: metadata.FieldTypeString},
 		{Name: "Заметка", Type: metadata.FieldTypeString},
 		{Name: "ХодРешения", Type: metadata.FieldTypeString},
+		{Name: "Комментарий", Type: metadata.FieldTypeString},
 		{Name: "Анализ", Type: metadata.FieldTypeString},
 		{Name: "Черновик", Type: metadata.FieldTypeString},
 	}}
 	ent.Forms = []*metadata.FormModule{managedObjectForm(
 		&metadata.FormElement{Kind: metadata.FormElementField, Name: "ПолеЗаметка", DataPath: "Объект.Заметка", Markdown: true, ReadOnlyWhen: `Стадия = "Закрыта"`},
 		&metadata.FormElement{Kind: metadata.FormElementField, Name: "ПолеХодРешения", DataPath: "Объект.ХодРешения", Markdown: true},
-		&metadata.FormElement{Kind: metadata.FormElementField, Name: "ПолеАнализ", DataPath: "Объект.Анализ", Markdown: true, ReadOnly: true},
+		&metadata.FormElement{Kind: metadata.FormElementGroupBox, Name: "Подробности", ReadOnlyWhen: "Стадия = \"Закрыта\"",
+			Children: []*metadata.FormElement{
+				{Kind: metadata.FormElementField, Name: "ПолеКомментарий", DataPath: "Объект.Комментарий", Markdown: true,
+					Handlers: map[metadata.FormEventType]string{metadata.FormEventOnChange: "КомментарийПриИзменении"}},
+				{Kind: metadata.FormElementField, Name: "ПолеАнализ", DataPath: "Объект.Анализ", Markdown: true, ReadOnly: true},
+			}},
 		&metadata.FormElement{Kind: metadata.FormElementField, Name: "ПолеЧерновик", DataPath: "Объект.Черновик", Markdown: true},
 	)}
 	srv, ctx := newSubmitTestServer(t, []*metadata.Entity{ent})
 	id := uuid.New()
-	solution := "### Итог\n**Сделано:** колонки\n<script>alert(1)</script>"
+	solution := "\n### Итог\n**Сделано:** колонки\n<script>alert(1)</script>"
 	if err := srv.store.Upsert(ctx, ent.Name, id, map[string]any{
-		"Стадия":     "Закрыта",
-		"Заметка":    "**текст**",
-		"ХодРешения": solution,
-		"Анализ":     "- риск",
+		"Стадия":      "Закрыта",
+		"Заметка":     "**текст**",
+		"ХодРешения":  solution,
+		"Комментарий": "**ответ**",
+		"Анализ":      "- риск",
 	}, ent); err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +92,33 @@ func TestManagedMarkdownField_RendersViewAndSource(t *testing.T) {
 	locked := block("ПолеЗаметка")
 	if !strings.Contains(locked, "data-ob-markdown-edit disabled") || !strings.Contains(locked, "data-ob-markdown-source hidden") {
 		t.Errorf("readonly_when: нужна отключённая кнопка и скрытый исходник:\n%s", locked)
+	}
+
+	grouped := block("ПолеКомментарий")
+	for _, want := range []string{"data-ob-markdown-edit disabled", "data-ob-markdown-source hidden", "data-ob-fire-change=\"ПолеКомментарий\""} {
+		if !strings.Contains(grouped, want) {
+			t.Errorf("после разблокировки группы понадобится %q в %s", want, grouped)
+		}
+	}
+
+	// HTML-парсер поглощает первый LF после открывающего тега textarea.
+	doc, err := html.Parse(strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var source string
+	for n := range doc.Descendants() {
+		if n.Type != html.ElementNode || n.Data != "textarea" {
+			continue
+		}
+		for _, attr := range n.Attr {
+			if attr.Key == "name" && attr.Val == "ХодРешения" && n.FirstChild != nil {
+				source = n.FirstChild.Data
+			}
+		}
+	}
+	if source != solution {
+		t.Errorf("исходник после разбора HTML = %q, ожидали %q", source, solution)
 	}
 
 	readonly := block("ПолеАнализ")

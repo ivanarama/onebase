@@ -178,11 +178,15 @@ const tplManagedForm = `
         {{/* markdown: true — отформатированный просмотр и исходник по кнопке
              «Изменить» (managed.js, obMarkdownShowSource). Пустое значение
              сразу показывает textarea: смотреть нечего. */}}
+        {{/* readonly_when группы тоже снимается без перезагрузки. Только
+             постоянные запреты исключают кнопку и обработчик изменения. */}}
+        {{$mdEditable := not (or (effectiveFormElementReadOnly $ctx.Form $el) (adminOnlyLocked $ctx $el))}}
         {{$md := str (index $ctx.Values $fn)}}
         <div class="ob-markdown" data-ob-markdown>
           {{if $md}}<div class="ob-markdown-view" data-ob-markdown-view>{{markdownHTML $md}}</div>{{end}}
-          {{if and $md $roUnlockable}}<button type="button" class="btn btn-sm btn-secondary ob-markdown-edit" data-ob-markdown-edit{{if $ro}} disabled{{end}}>{{t $ctx.Lang "Изменить"}}</button>{{end}}
-          <textarea name="{{$fn}}" autocomplete="off" rows="10" style="width:100%" data-ob-markdown-source{{if $md}} hidden{{end}}{{if and $req (not $ro)}} required{{end}}{{if $el.AccessKey}} accesskey="{{$el.AccessKey}}"{{end}}{{if $ro}} readonly{{end}}{{if and $roUnlockable $hChg}} data-ob-fire-change="{{$el.Name}}"{{end}}>{{index $ctx.Values $fn}}</textarea>
+          {{if and $md $mdEditable}}<button type="button" class="btn btn-sm btn-secondary ob-markdown-edit" data-ob-markdown-edit{{if $ro}} disabled{{end}}>{{t $ctx.Lang "Изменить"}}</button>{{end}}
+          <textarea name="{{$fn}}" autocomplete="off" rows="10" style="width:100%" data-ob-markdown-source{{if $md}} hidden{{end}}{{if and $req (not $ro)}} required{{end}}{{if $el.AccessKey}} accesskey="{{$el.AccessKey}}"{{end}}{{if $ro}} readonly{{end}}{{if and $mdEditable $hChg}} data-ob-fire-change="{{$el.Name}}"{{end}}>
+{{index $ctx.Values $fn}}</textarea>
         </div>
       {{else if $el.Multiline}}
         <textarea name="{{$fn}}" autocomplete="off" rows="5" style="width:100%"{{if $el.Conceal}} disabled data-ob-concealed{{end}}{{if and $req (not $ro)}} required{{end}}{{if $el.AccessKey}} accesskey="{{$el.AccessKey}}"{{end}}{{if $ro}} readonly{{end}}{{if and $roUnlockable $hChg}} data-ob-fire-change="{{$el.Name}}"{{end}}>{{index $ctx.Values $fn}}</textarea>
