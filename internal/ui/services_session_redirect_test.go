@@ -132,7 +132,7 @@ func TestServiceSessionAuth_BrowserRedirectsToLogin(t *testing.T) {
 		back := httptest.NewRequest(http.MethodGet, target, nil)
 		back.Header.Set("Accept", browserAccept)
 		resp := login.Result()
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		for _, cookie := range resp.Cookies() {
 			back.AddCookie(cookie)
 		}
