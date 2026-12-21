@@ -46,6 +46,9 @@ tableparts:
         type: number
       - name: НДСВручную
         type: bool
+      - name: БылРучнойНДС
+        title: Ручной НДС при прошлом расчёте
+        type: bool
       - name: РасчётныйНДС
         title: НДС по формуле
         type: number
