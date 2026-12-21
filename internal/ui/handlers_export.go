@@ -5,11 +5,29 @@ package ui
 
 import (
 	"fmt"
+	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/shopspring/decimal"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/ivantit66/onebase/internal/excel"
 )
+
+// excelNumberValue keeps values outside Excel's 15-digit precision as text.
+func excelNumberValue(value any) any {
+	if value == nil {
+		return nil
+	}
+	text := fmt.Sprint(value)
+	if number, err := decimal.NewFromString(text); err == nil && number.Exponent() >= -308 && number.Exponent() <= 308 {
+		if f, err := strconv.ParseFloat(text, 64); err == nil &&
+			len(number.Abs().Coefficient().String()) <= 15 && decimal.NewFromFloat(f).Equal(number) {
+			return f
+		}
+	}
+	return text
+}
 
 // listExcel exports an entity list (with current filters) as XLSX.
 func (s *Server) listExcel(w http.ResponseWriter, r *http.Request) {
@@ -46,8 +64,12 @@ func (s *Server) listExcel(w http.ResponseWriter, r *http.Request) {
 	xlsRows := make([][]any, len(rows))
 	for i, row := range rows {
 		cells := make([]any, len(cols))
-		for j, col := range cols {
-			cells[j] = row[col]
+		for j, field := range entity.Fields {
+			value := row[field.Name]
+			if field.Type == metadata.FieldTypeNumber {
+				value = excelNumberValue(value)
+			}
+			cells[j] = value
 		}
 		xlsRows[i] = cells
 	}

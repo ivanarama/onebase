@@ -21,12 +21,12 @@ import (
 // Σ Кт по месяцам. Месяц-ключ совпадает по формату с time.Format("2006-01"),
 // поэтому границу момента можно вычислять в Go (общий helper monthKeyExpr).
 
-// accountTotalsDebitCol / accountTotalsCreditCol — колонки оборота ресурса по
+// AccountTotalsDebitCol / AccountTotalsCreditCol — колонки оборота ресурса по
 // дебету и кредиту в таблице итогов бухрегистра.
-func accountTotalsDebitCol(r metadata.Field) string {
+func AccountTotalsDebitCol(r metadata.Field) string {
 	return metadata.SQLIdent(accountTotalsDebitLogical(r))
 }
-func accountTotalsCreditCol(r metadata.Field) string {
+func AccountTotalsCreditCol(r metadata.Field) string {
 	return metadata.SQLIdent(accountTotalsCreditLogical(r))
 }
 
@@ -57,7 +57,7 @@ func CreateAccountTotalsSQL(d Dialect, ar *metadata.AccountRegister) string {
 	}
 	cols = append(cols, totalsMonthCol+" TEXT NOT NULL")
 	for _, r := range ar.Resources {
-		cols = append(cols, accountTotalsDebitCol(r)+" NUMERIC", accountTotalsCreditCol(r)+" NUMERIC")
+		cols = append(cols, AccountTotalsDebitCol(r)+" NUMERIC", AccountTotalsCreditCol(r)+" NUMERIC")
 	}
 	var sb strings.Builder
 	sb.WriteString("CREATE TABLE IF NOT EXISTS ")
@@ -94,7 +94,7 @@ func insertAccountTotalsSelectSQL(d Dialect, ar *metadata.AccountRegister, where
 	groupCols := append([]string{"счёт"}, subCols...)
 	groupCols = append(groupCols, totalsMonthCol)
 	for _, r := range ar.Resources {
-		dc, cc := accountTotalsDebitCol(r), accountTotalsCreditCol(r)
+		dc, cc := AccountTotalsDebitCol(r), AccountTotalsCreditCol(r)
 		insertCols = append(insertCols, dc, cc)
 		outerSel = append(outerSel, "SUM("+dc+") AS "+dc, "SUM("+cc+") AS "+cc)
 	}
@@ -104,7 +104,7 @@ func insertAccountTotalsSelectSQL(d Dialect, ar *metadata.AccountRegister, where
 		sel = append(sel, monthExpr+" AS "+totalsMonthCol)
 		for _, r := range ar.Resources {
 			col := metadata.ColumnName(r)
-			dc, cc := accountTotalsDebitCol(r), accountTotalsCreditCol(r)
+			dc, cc := AccountTotalsDebitCol(r), AccountTotalsCreditCol(r)
 			if debit {
 				sel = append(sel, col+" AS "+dc, "0 AS "+cc)
 			} else {

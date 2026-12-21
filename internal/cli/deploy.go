@@ -100,52 +100,9 @@ func runDeploy(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("configdb schema: %w", err)
 	}
 
-	outf("→ Загрузка конфигурации из %s...\n", dir)
-	if err := cfgRepo.ImportFromDir(ctx, dir); err != nil {
-		return fmt.Errorf("импорт конфигурации: %w", err)
-	}
-
-	outln("→ Загрузка метаданных...")
-	if err := cfgRepo.MigrateContent(ctx); err != nil {
-		return fmt.Errorf("configdb migrate content: %w", err)
-	}
-	proj, err := project.LoadFromDB(ctx, cfgRepo)
+	version, err := deployRelease(ctx, db, cfgRepo, dir, deployVersionMessage(dir, messageFlag, appCfg))
 	if err != nil {
-		return fmt.Errorf("load project: %w", err)
-	}
-	defer proj.Close()
-
-	outln("→ Применение DDL-миграций...")
-	// Check all object kinds before the first application-table ALTER.
-	if err := db.CheckLongIdents(ctx, proj.Entities, proj.Registers, proj.InfoRegisters, proj.AccountRegisters); err != nil {
-		return fmt.Errorf("long identifiers: %w", err)
-	}
-
-	if err := db.Migrate(ctx, proj.Entities); err != nil {
-		return fmt.Errorf("migrate entities: %w", err)
-	}
-	if err := db.MigrateRegisters(ctx, proj.Registers); err != nil {
-		return fmt.Errorf("migrate registers: %w", err)
-	}
-	if err := db.MigrateInfoRegisters(ctx, proj.InfoRegisters); err != nil {
-		return fmt.Errorf("migrate inforegs: %w", err)
-	}
-	if err := db.MigrateConstants(ctx, proj.Constants); err != nil {
-		return fmt.Errorf("migrate constants: %w", err)
-	}
-	if err := db.SyncAccounts(ctx, proj.ChartsOfAccounts); err != nil {
-		return fmt.Errorf("sync accounts: %w", err)
-	}
-	if err := db.MigrateAccountRegisters(ctx, proj.AccountRegisters); err != nil {
-		return fmt.Errorf("migrate account registers: %w", err)
-	}
-	if err := db.SyncAllPredefined(ctx, proj.Entities); err != nil {
-		return fmt.Errorf("sync predefined: %w", err)
-	}
-	versionMessage := deployVersionMessage(dir, messageFlag, appCfg)
-	version, err := cfgRepo.CreateVersion(ctx, configdb.VersionOptions{Message: versionMessage})
-	if err != nil {
-		return fmt.Errorf("config version: %w", err)
+		return err
 	}
 
 	appName := "myapp"
@@ -163,6 +120,77 @@ func runDeploy(cmd *cobra.Command, _ []string) error {
 	outln("Запустите сервер командой:")
 	outf("  onebase run --config-source database --db \"%s\" --port 8080\n", dsn)
 	return nil
+}
+
+func deployRelease(ctx context.Context, db *storage.DB, cfgRepo *configdb.Repo, dir, versionMessage string) (*configdb.Version, error) {
+	var version *configdb.Version
+	err := db.WithTx(ctx, func(txCtx context.Context) error {
+		// Serialize replacements even when the previous configuration is empty.
+		// Ordinary readers continue to see the last committed release.
+		if db.IsPostgres() {
+			if _, lockErr := db.Exec(txCtx, "LOCK TABLE _onebase_config IN EXCLUSIVE MODE"); lockErr != nil {
+				return lockErr
+			}
+		}
+		var deployErr error
+		version, deployErr = applyDeployment(txCtx, db, cfgRepo, dir, versionMessage)
+		return deployErr
+	})
+	if err != nil {
+		return nil, err
+	}
+	return version, nil
+}
+
+// applyDeployment imports, validates and migrates the same staged files in the caller's transaction.
+func applyDeployment(ctx context.Context, db *storage.DB, cfgRepo *configdb.Repo, dir, versionMessage string) (*configdb.Version, error) {
+	outf("→ Загрузка конфигурации из %s...\n", dir)
+	if err := cfgRepo.ImportFromDir(ctx, dir); err != nil {
+		return nil, fmt.Errorf("импорт конфигурации: %w", err)
+	}
+
+	outln("→ Загрузка метаданных...")
+	if err := cfgRepo.MigrateContent(ctx); err != nil {
+		return nil, fmt.Errorf("configdb migrate content: %w", err)
+	}
+	proj, err := project.LoadFromDB(ctx, cfgRepo)
+	if err != nil {
+		return nil, fmt.Errorf("load project: %w", err)
+	}
+	defer proj.Close()
+
+	outln("→ Применение DDL-миграций...")
+	// Check all object kinds before the first application-table ALTER.
+	if err := db.CheckLongIdents(ctx, proj.Entities, proj.Registers, proj.InfoRegisters, proj.AccountRegisters); err != nil {
+		return nil, fmt.Errorf("long identifiers: %w", err)
+	}
+
+	if err := db.Migrate(ctx, proj.Entities); err != nil {
+		return nil, fmt.Errorf("migrate entities: %w", err)
+	}
+	if err := db.MigrateRegisters(ctx, proj.Registers); err != nil {
+		return nil, fmt.Errorf("migrate registers: %w", err)
+	}
+	if err := db.MigrateInfoRegisters(ctx, proj.InfoRegisters); err != nil {
+		return nil, fmt.Errorf("migrate inforegs: %w", err)
+	}
+	if err := db.MigrateConstants(ctx, proj.Constants); err != nil {
+		return nil, fmt.Errorf("migrate constants: %w", err)
+	}
+	if err := db.SyncAccounts(ctx, proj.ChartsOfAccounts); err != nil {
+		return nil, fmt.Errorf("sync accounts: %w", err)
+	}
+	if err := db.MigrateAccountRegisters(ctx, proj.AccountRegisters); err != nil {
+		return nil, fmt.Errorf("migrate account registers: %w", err)
+	}
+	if err := db.SyncAllPredefined(ctx, proj.Entities); err != nil {
+		return nil, fmt.Errorf("sync predefined: %w", err)
+	}
+	version, err := cfgRepo.CreateVersion(ctx, configdb.VersionOptions{Message: versionMessage})
+	if err != nil {
+		return nil, fmt.Errorf("config version: %w", err)
+	}
+	return version, nil
 }
 
 func deployVersionMessage(dir, explicit string, cfg *project.AppConfig) string {

@@ -98,6 +98,37 @@ test('скрытая вкладка — реже; вернулись — про�
   await c.advance(0); assert.equal(fired.length, 2, 'вернулись на вкладку — тик сразу');
 });
 
+for (const {days, hidden} of [{days: 30, hidden: false}, {days: 7, hidden: true}]) {
+  test(`длинный интервал: ${days} суток, скрытая вкладка: ${hidden}`, async () => {
+    const c = clock(), delays = [], ticks = [];
+    const window = {
+      setTimeout(fn, ms) {
+        assert.ok(ms <= 2147483647, 'браузер переполняет 32-битную задержку: ' + ms);
+        delays.push(ms);
+        return c.setTimeout(fn, ms);
+      },
+      clearTimeout: c.clearTimeout,
+      obFire(element, event, args) { ticks.push([c.now(), event, args._idle_proc]); },
+    };
+    // Install the same listener that receives idle commands from a form event.
+    const installEnd = source.indexOf('function obManagedTabKey', end);
+    assert.ok(installEnd > end);
+    vm.runInNewContext(source.slice(start, installEnd), {
+      Promise, Date: { now: c.now }, window,
+      document: { hidden, getElementById: () => null, addEventListener() {} },
+      obManagedReady: cb => cb(), obManagedConfig: () => ({ url: '/form/event' }),
+    });
+    const interval = days * 86400;
+    const duration = interval * 1000 * (hidden ? 5 : 1);
+    window.obManagedApplyIdle([{ proc: 'Опрос', interval, once: true, token: 't' }]);
+    await c.advance(duration - 1);
+    assert.deepEqual(ticks, []);
+    await c.advance(1);
+    assert.deepEqual(ticks, [[duration, 'ОбработкаОжидания', 'Опрос']]);
+    assert.equal(delays.length, 2);
+  });
+}
+
 test('повторное подключение той же процедуры заменяет таймер', async () => {
   const c = clock(), { e, fired } = env(c), m = ctx.make(e);
   m.apply([{ proc: 'Опрос', interval: 5, token: 'a' }]);
