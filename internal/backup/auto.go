@@ -74,8 +74,10 @@ func createAutoBackup(ctx context.Context, cfg *project.BackupConfig, target Aut
 	if keepLast <= 0 {
 		keepLast = defaultAutoBackupKeepLast
 	}
-	if err := RotateBackups(dir, keepLast); err != nil {
-		return path, err
+	if family, ok := localBackupFamily(path, true); ok {
+		if err := rotateBackups(dir, keepLast, family); err != nil {
+			return path, err
+		}
 	}
 	// Опциональная off-site выгрузка. Локальная копия уже создана — ошибка S3
 	// возвращается наверх (планировщик её залогирует), но path остаётся валидным.
@@ -342,6 +344,25 @@ func dumpAutoTarget(ctx context.Context, target AutoTarget, dir string) (string,
 // надёжнее метки в имени. Файлы backup_*, чьё имя не разбирается на
 // backup_<БД>_<дата>, не трогаются вовсе — чьи они, неизвестно.
 func RotateBackups(dir string, keepLast int) error {
+	return rotateBackups(dir, keepLast, "")
+}
+
+// Для автоматической ротации различаем одноимённые базы SQLite и PostgreSQL.
+func localBackupFamily(path string, byFormat bool) (string, bool) {
+	name := filepath.Base(path)
+	family, _, ok := splitBackupName(name)
+	if !ok || !byFormat {
+		return family, ok
+	}
+	lower := strings.ToLower(name)
+	if strings.HasSuffix(lower, ".sql") || strings.HasSuffix(lower, ".sql.gz") {
+		return "postgres:" + family, true
+	}
+	return "sqlite:" + family, true
+}
+
+// Пустой фильтр оставлен для явной ротации всех семейств через RotateBackups.
+func rotateBackups(dir string, keepLast int, onlyFamily string) error {
 	if keepLast <= 0 {
 		return nil
 	}
@@ -351,8 +372,8 @@ func RotateBackups(dir string, keepLast int) error {
 	}
 	kept := make(map[string]int, 4)
 	for _, f := range files {
-		family, _, ok := splitBackupName(filepath.Base(f.Path))
-		if !ok {
+		family, ok := localBackupFamily(f.Path, onlyFamily != "")
+		if !ok || (onlyFamily != "" && family != onlyFamily) {
 			continue
 		}
 		kept[family]++

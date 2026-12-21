@@ -12,6 +12,7 @@ import (
 
 	"github.com/boffik/onebase/internal/project"
 	"github.com/boffik/onebase/internal/scheduler"
+  "github.com/boffik/onebase/internal/storage"
 )
 
 func TestRegisterAutoBackup_Defaults(t *testing.T) {
@@ -170,4 +171,58 @@ func touchBackup(t *testing.T, dir, name string, ts time.Time) string {
 		t.Fatalf("chtimes %s: %v", name, err)
 	}
 	return path
+}
+
+func TestCreateAutoBackup_IndependentLimits(t *testing.T) {
+	ctx := context.Background()
+	targets := map[string]AutoTarget{}
+	for _, name := range []string{"trade_main", "trade"} {
+		path := filepath.Join(t.TempDir(), name+".db")
+		db, err := storage.ConnectSQLite(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = db.Exec(ctx, "CREATE TABLE t (id INTEGER PRIMARY KEY)")
+		db.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		targets[name] = AutoTarget{DBType: "sqlite", SQLitePath: path}
+	}
+	for _, order := range []string{"AAABB", "BAAAB"} {
+		t.Run(order, func(t *testing.T) {
+			dir := t.TempDir()
+			var preserved []string
+			for _, name := range []string{"backup_trade_2026-01-01.sql.gz", "backup_trade_2026-01-02.sql.gz", "backup_manual.db"} {
+				touchBackup(t, dir, name, time.Now().Add(-time.Hour))
+				preserved = append(preserved, filepath.Join(dir, name))
+			}
+			var lastB string
+			for _, job := range order {
+				name, limit := "trade_main", 3
+				if job == 'B' {
+					name, limit = "trade", 1
+				}
+				path, err := CreateAutoBackup(ctx, &project.BackupConfig{Directory: dir, KeepLast: limit}, targets[name])
+				if err != nil {
+					t.Fatal(err)
+				}
+				if job == 'A' {
+					preserved = append(preserved, path)
+				} else {
+					if lastB != "" {
+						if _, err := os.Stat(lastB); !os.IsNotExist(err) {
+							t.Fatalf("old B backup %s: %v", lastB, err)
+						}
+					}
+					lastB = path
+				}
+			}
+			for _, path := range append(preserved, lastB) {
+				if _, err := os.Stat(path); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
 }
