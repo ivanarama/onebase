@@ -13,6 +13,13 @@ import (
 
 type sqliteHeaderMaintenance struct{}
 
+// Import owns FK suspension on its pinned connection. It may migrate headers
+// in its transaction, but cannot start a nested table rebuild.
+func (db *DB) sqliteImportTx(ctx context.Context) bool {
+	s := durableSessionFromContext(ctx, db)
+	return HasTx(ctx) && s != nil && s.sqliteConn != nil && s.sqliteImportFKDisabled.Load()
+}
+
 // Both the stable-ID planner and the legacy additive pass add nullable columns.
 func (db *DB) headerColumnType(ctx context.Context, table string, f metadata.Field) string {
 	typ := fieldType(db.dialect, f)
@@ -51,7 +58,7 @@ func (db *DB) sqliteHeaderRebuildTable(ctx context.Context, refs []UsersReferenc
 	if err := db.QueryRow(ctx, "PRAGMA foreign_keys").Scan(&enabled); err != nil {
 		return "", err
 	}
-	if enabled != 1 {
+	if enabled != 1 && !db.sqliteImportTx(ctx) {
 		return "", errors.New("SQLite: foreign_keys выключен перед миграцией ссылок на _users")
 	}
 	// This unlocked read selects the scope only. Recheck under the writer lock.
