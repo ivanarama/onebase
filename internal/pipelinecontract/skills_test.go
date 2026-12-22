@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -148,6 +149,22 @@ func TestMergeMechanicalConflictAllowlist(t *testing.T) {
 		"`docs/features.md`, `CHANGELOG.md`, `Plans/README.md` и `internal/i18n/locales/*.json`",
 		"обязан проверить целые добавленные блоки с контекстом, порядком строк и числом вхождений",
 		"менять можно только первый числовой столбец, сохраняя содержание, ссылки, порядок и повторы",
+	)
+}
+
+func TestMergeChecksPreparedConflictBeforeIntentAndPush(t *testing.T) {
+	merge := skill(t, "merge-shepherd")
+	requireCompactInOrder(t, merge,
+		"**DIRTY (конфликт)**",
+		"`prepared_tree_check_command` из того же envelope **до первого intent**",
+		"`tree` из `git write-tree`",
+		"Код 0 и JSON `state=verified`",
+		"Код 1 и JSON `state=needs-resolution`",
+		"Код 2 с `action=error`",
+		"выбери либо создай `pp:base-sync-intent`",
+		"`git rev-parse HEAD^{tree}`",
+		"git -C \"<абсолютный путь подготовленного worktree>\" push",
+		"<отправленный SHA>:refs/heads/<headRefName>",
 	)
 }
 
@@ -682,6 +699,20 @@ func TestIntegrationReviewReusesContentProofAndChecksOnlyBaseSyncDelta(t *testin
 		"разрешение конфликтов",
 		"обязательные проверки CI",
 		"Если между доказанным `from` и `to` есть что-либо кроме валидного base-sync либо собственный код PR изменён, carry недействителен",
+	)
+}
+
+func TestFixContinuationRequiresCompleteLocalEvidenceAndFreshAdmission(t *testing.T) {
+	text := repositoryFile(t, ".claude", "skills", "fix-approved", "SKILL.md")
+	requireAllCompact(t, text,
+		"только опубликованный снимок, без повторного запуска сканирования",
+		"команда Source вернула окончательный `state=wait` или отказ, заверши попытку",
+		"получи штатный допуск FIX к тому же PR и актуальному решению",
+		"исходный HEAD PR, SHA базы, коммит и дерево кандидата, действующее решение и эпоху ревью",
+		"команду и флаги, окружение, версии инструментов, зависимости и входные данные",
+		"По исходным журналам инструмент должен подтвердить целостность, успешное завершение и полноту",
+		"неполном журнале, внешнем изменяемом входе или требовании свежего запуска выполни проверку заново",
+		"Перед каждым внешним изменением заново проверь действующие допуски Source, бюджета, точной цели и владельца",
 	)
 }
 
@@ -1523,7 +1554,8 @@ func TestMergeRechecksHumanGateUntilMerge(t *testing.T) {
 		"исключи `hold` и `needs-decision`",
 		"Перед **каждым внешним изменением PR**",
 		"push разрешённого конфликта",
-		"на каждом\n   опросе CI",
+		"при возвращении к PR после ожидания CI",
+		"на каждом опросе CI",
 		"непосредственно перед compare-and-merge REST",
 		"issues/<N> --jq '[.labels[].name]'",
 		"`ship` присутствует",
@@ -1537,7 +1569,7 @@ func TestMergeRechecksHumanGateUntilMerge(t *testing.T) {
 		"После подтверждённого done метку `ship` **не\n     снимай**",
 		"Подтверждённый push меняет HEAD",
 		"Ждать CI и мержить новый SHA без\n     интеграционного REVIEW нельзя",
-		"непосредственно перед мутацией ещё раз выполни полный label+SHA-гейт",
+		"Перед мутацией повтори полный label+SHA-гейт",
 		"последний полный гейт",
 		"timeline?per_page=100",
 		"{id,node_id,created_at,updated_at,author:.user.login,body}",
@@ -1825,8 +1857,9 @@ func TestFixAndMergeCheckoutExactlyReviewedHead(t *testing.T) {
 		"`git worktree remove --force`",
 		"durable recovery живёт на remote, а не в worktree",
 		"следующий запуск сначала безопасно разбирает только доказанный orphan",
-		"git push --force-with-lease=refs/heads/<headRefName>:<SHA completion>",
-		"<origin-or-exact-fork-URL> HEAD:refs/heads/<headRefName>",
+		"git -C \"<абсолютный путь подготовленного worktree>\" push",
+		"--force-with-lease=refs/heads/<headRefName>:<SHA completion>",
+		"<origin-or-exact-fork-URL> <отправленный SHA>:refs/heads/<headRefName>",
 		"Lease failure означает чужой push",
 		"выполни cleanup-инвариант",
 	)
@@ -1847,11 +1880,13 @@ func TestFixAndMergeCheckoutExactlyReviewedHead(t *testing.T) {
 		"git diff --name-only --diff-filter=U",
 		"ненулевой exit code без unmerged-файлов — это ошибка команды, а не конфликт",
 		"Не классифицируй результат только по неизменившемуся HEAD",
-		"git push --force-with-lease=refs/heads/<headRefName>:<сохранённый SHA>",
-		"<origin-or-exact-fork-URL> HEAD:refs/heads/<headRefName>",
+		"git -C \"<абсолютный путь подготовленного worktree>\" push",
+		"--force-with-lease=refs/heads/<headRefName>:<исходный SHA>",
+		"<точный URL репозитория ветки> <отправленный SHA>:refs/heads/<headRefName>",
 		"Lease failure означает гонку",
 		"обычный label+proof gate не заменяет identity head-репозитория",
-		"Непосредственно до push сохрани `<отправленный SHA> = git rev-parse HEAD`",
+		"Непосредственно до push сохрани полный SHA проверенного двухродительского коммита из подготовленного worktree",
+		"Символические ссылки вроде `HEAD` в refspec запрещены",
 		"обязан вернуть ровно exact ref с SHA, равным `<отправленный SHA>`",
 		"`.head.sha == <отправленный SHA>`",
 		"первую попытку сразу и максимум 5 повторов с ожиданием 5 секунд между ними",
@@ -1903,6 +1938,86 @@ func TestFixAndMergeCheckoutExactlyReviewedHead(t *testing.T) {
 		"git push --force-with-lease=refs/heads/<ветка-PR>:<проверенный SHA> origin HEAD:refs/heads/<ветка-PR>",
 		"Если HEAD уже другой, устаревший `changes-requested` снимается",
 	)
+}
+
+// FIX, как и MERGE после #2858, отправляет в ветку PR полный SHA проверенного
+// коммита из подготовленного worktree. Символический HEAD в refspec запрещён во
+// всех текстах обоих скилов и в памятке: если текущий каталог не сохранился
+// между вызовами, команда видит HEAD основной копии, а lease сверяет только
+// удалённую сторону. Так при восстановлении #2803 в ветку PR попал коммит main.
+func TestFixAndMergePushRefspecNamesVerifiedSHA(t *testing.T) {
+	fixer := skill(t, "fix-approved")
+	requireAllCompact(t, fixer,
+		"Подготовленный worktree здесь — `../pp-fix-<N>`",
+		"Подготовленный worktree здесь — `../pp-rework-<M>`",
+		"`git -C \"<абсолютный путь подготовленного worktree>\" rev-parse HEAD`",
+		"--force-with-lease=refs/heads/fix/<N>:<base SHA>",
+		"origin <отправленный SHA>:refs/heads/fix/<N>",
+		"Символические ссылки вроде `HEAD` в refspec запрещены",
+		"Тот же `<отправленный SHA>` — фактически отправленный SHA для readback ниже",
+	)
+	worktreePush := strings.Join(strings.Fields("git -C \"<абсолютный путь подготовленного worktree>\" push"), " ")
+	if got := strings.Count(strings.Join(strings.Fields(fixer), " "), worktreePush); got != 2 {
+		t.Errorf("FIX must push the new issue branch and the reworked PR from the prepared worktree; got %d such pushes", got)
+	}
+	requireAllCompact(t, repositoryFile(t, "docs", "maintenance-pipeline.md"),
+		"точным refspec `<отправленный SHA>:refs/heads/<headRefName>`",
+		"`git -C \"<абсолютный путь подготовленного worktree>\" push`",
+		"Символический `HEAD` в refspec запрещён",
+	)
+
+	texts := pipelineTexts(t, "fix-approved", "merge-shepherd")
+	for _, scanned := range []string{
+		"docs/maintenance-pipeline.md",
+		".claude/skills/fix-approved/SKILL.md",
+		".claude/skills/merge-shepherd/SKILL.md",
+		".claude/skills/merge-shepherd/references/legacy-protocol.md",
+	} {
+		if _, ok := texts[scanned]; !ok {
+			t.Fatalf("%s was not scanned", scanned)
+		}
+	}
+	for path, text := range texts {
+		if strings.Contains(text, "HEAD:refs/heads/") {
+			t.Errorf("%s pushes symbolic HEAD; the refspec must name the verified full SHA", path)
+		}
+	}
+}
+
+// pipelineTexts возвращает памятку сопровождения и все Markdown-файлы скилов,
+// включая references.
+func pipelineTexts(t *testing.T, skills ...string) map[string]string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	root := filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
+	texts := map[string]string{"docs/maintenance-pipeline.md": repositoryFile(t, "docs", "maintenance-pipeline.md")}
+	for _, name := range skills {
+		dir, err := os.OpenRoot(filepath.Join(root, ".claude", "skills", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = fs.WalkDir(dir.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".md") {
+				return err
+			}
+			data, err := dir.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			texts[".claude/skills/"+name+"/"+path] = string(data)
+			return nil
+		})
+		if closeErr := dir.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return texts
 }
 
 func TestReviewUsesSupportedDiffCommands(t *testing.T) {
@@ -2030,7 +2145,8 @@ func TestTailUsesCanonicalPaginatedCommittedReview(t *testing.T) {
 		"orphan `pp-tail-dedupe/<hash>` ref без найденной issue",
 		"Создание exact-source issue — точка невозврата",
 		"не запрещает **только** восстановительный item-done",
-		"единственное исключение из повторного proof-гейта после точки невозврата",
+		"единственное исключение из политики паузы после точки невозврата",
+		"Перед восстановлением заново докажи текущую версию и точный источник issue",
 		"**никогда не\n   повторяй create автоматически**",
 		"параллельный worker не\n   может выдать чужой claim за собственное владение",
 		"refs/heads/pp-tail-dedupe/<dedupe-sha256>",
@@ -2057,6 +2173,57 @@ func TestTailMergedWindowUsesNativeDateArithmeticOnEveryWorkerOS(t *testing.T) {
 	rejectAll(t, tail,
 		"--search \"merged:>=$(date -d '14 days ago' +%F)\"",
 		"на другой системе подставь дату руками",
+	)
+}
+
+func TestTailDurableQueueUsesThePairedCLIAndTheExistingItemProtocol(t *testing.T) {
+	var config map[string]any
+	if err := json.Unmarshal([]byte(repositoryFile(t, "pipelinectl.json")), &config); err != nil {
+		t.Fatal(err)
+	}
+	if enabled, exists := config["tail_durable_drain"]; exists && enabled != false {
+		t.Fatal("the repository default must leave durable drain disabled until paired rollout")
+	}
+
+	tail := skill(t, "tail-issues")
+	requireCompactInOrder(t, tail,
+		"`\"tail_durable_drain\": true`",
+		"pp pipelinectl --config <absolute-config> tail-discover --max-pages 5",
+		"pp pipelinectl --config <absolute-config> tail-reconcile",
+		"Переход к поиску за 14 дней при ошибке запрещён",
+		"На восстановление и обычную обработку доступно пять уникальных номеров",
+		"Сверку чтением выполняй и после заполнения списка",
+		"из `observations[].recovery[]` только записи с `state=existing-issue`, `exact_source=true` и `restore_ready=true` для PR без ошибки сверки",
+		"Перед вызовом добавь номер PR в общий список, если его там ещё нет",
+		"Если все пять мест заняты, отложи новый номер до следующего прогона",
+		"После попытки `tail-restore` место остаётся занятым до конца прогона, в том числе при ошибке, тайм-ауте или неполном ответе",
+		"pp pipelinectl --config <absolute-config> tail-restore --number M --version <version> --item N --issue J",
+		"`action=tail-restore`, `state=item-done` с теми же PR, пунктом и issue, и `completion_id`",
+		"pp pipelinectl --config <absolute-config> tail-next",
+		"В ответе `action=tail-next` допускай из `ready` номера, уже внесённые в общий список, и новые номера в пределах свободных мест",
+		"Добавь новые номера в общий список перед обработкой по пп. 3–7",
+		"**Окно совместимости.**",
+		"gh pr list --state merged --base main",
+		"**Общее чтение proof для обоих источников.**",
+		"pp pipelinectl --config <absolute-config> tail-gate --number M --version <version>",
+		"Для новой записи требуй `state=ready`. Ответ `state=resolved` подтверждает завершение текущей версии",
+		"актуальность находки на свежем `main`",
+		"pp pipelinectl --config <absolute-config> tail-create --number M --version <version> --item N --context-file <absolute-path>",
+		"отдельный `gh issue create` запрещён",
+		"При `hold` или `no-tail` оставь общий комментарий до снятия паузы",
+		"pp:tail-done review-comment=<id> review-updated=<RFC3339>",
+		"повтори `tail-gate --number M --version <version>`",
+		"Подтверждение общего маркера — `state=resolved` и `completion_kind=versioned`",
+	)
+	requireAllCompact(t, tail,
+		"`tail-reconcile` сверяет до пяти ранее обнаруженных PR",
+		"Под `hold` и `no-tail` команда может подтвердить существующую задачу чтением",
+		"Она не создаёт issues, комментарии или refs",
+		"Неполное чтение и неоднозначный результат не дают права повторять создание задачи",
+		"Под `hold`, `no-tail` или `tail-drop` действует тот же точный отбор",
+		"Создание issue, claim, lease, intent, ref и общего `pp:tail-done` в этом вызове запрещено",
+		"Если `restore_ready=false` или команда вернула `active-elsewhere`, отложи пункт до следующей сверки",
+		"Обычный `tail-create` или ручной POST для восстановления недопустим",
 	)
 }
 
@@ -2092,6 +2259,26 @@ func TestMaintenanceGuideDocumentsEquivalentWindowsAndMacOSPreparation(t *testin
 	)
 }
 
+func TestMergeYieldsWorkerOnlyWithBoundCIWaitCommand(t *testing.T) {
+	merge := skill(t, "merge-shepherd")
+	requireCompactInOrder(t, merge,
+		"Обычное подписанное назначение Native с `ci_wait_command`",
+		"`merge-ci-wait observe`",
+		"При `waiting` или `unknown`",
+		"сразу закончи `ИТОГ: ПУСТО`",
+		"`ci_current_attempt` из нового подписанного диагностического назначения",
+		"При `success` с `reelect=true` закончи `ИТОГ: ПУСТО`",
+		"Перед мутацией повтори полный label+SHA-гейт",
+		"`merge-ci-wait claim`",
+		"`state=claimed` с `send_allowed=true`",
+		"`gh run rerun <run_id> --failed --repo ivanarama/onebase`",
+		"При `timeout` перед эскалацией перечитай точный запуск",
+		"При `success` снова проверь назначенный PR",
+		"Ручной запуск или прежнее назначение без `ci_wait_command`",
+		"один раз перезапусти весь workflow командой `gh run rerun <id>`",
+	)
+}
+
 func TestDetailedMaintenanceGuideMatchesQueueContracts(t *testing.T) {
 	docs := repositoryFile(t, "docs", "maintenance-pipeline.md")
 	requireAll(t, docs,
@@ -2109,7 +2296,8 @@ func TestDetailedMaintenanceGuideMatchesQueueContracts(t *testing.T) {
 		"пастух обычно снимает\nустаревший `ship`",
 		"`BEHIND` → перед `update-branch` создаётся неизменяемый\n  `pp:base-sync-intent`",
 		"После `422` HEAD перечитывается",
-		"полный label+SHA-гейт непосредственно перед единственным\n  перезапуском",
+		"метки и SHA, однократно резервирует повтор",
+		"gh run rerun <id> --failed",
 		"Валидна только первая completion-ссылка на\nэтот id",
 		"Перед worktree точный `git ls-remote` и затем fetch\n`refs/heads/<headRefName>` из выбранного источника обязаны вернуть сохранённый\nSHA",
 		"REST-запросом compare-and-merge с полем\n`sha=<проверенный HEAD>`",

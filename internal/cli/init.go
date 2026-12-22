@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/ivantit66/onebase/internal/fsmode"
 	"github.com/ivantit66/onebase/internal/project"
 	"github.com/ivantit66/onebase/internal/userhelp"
 	"github.com/spf13/cobra"
@@ -74,10 +73,12 @@ func writeAIGuide(dir string) {
 	if err := userhelp.Scaffold(dir); err != nil {
 		outf("warning: user documentation scaffold: %v\n", err)
 	}
-	_ = os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte(generateAIGuide(environmentNote(dir))), fsmode.File)
-	// CLAUDE.md не перезаписываем, если он уже есть (мог быть кастомизирован).
-	claudePath := filepath.Join(dir, "CLAUDE.md")
-	if _, err := os.Stat(claudePath); os.IsNotExist(err) {
-		_ = os.WriteFile(claudePath, []byte(claudePointer), fsmode.File)
+	for name, content := range map[string]string{
+		"AGENTS.md": generateAIGuide(environmentNote(dir)),
+		"CLAUDE.md": claudePointer,
+	} {
+		if err := project.WriteScaffoldFile(filepath.Join(dir, name), content); err != nil {
+			outf("warning: %s: %v\n", name, err)
+		}
 	}
 }

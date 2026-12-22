@@ -46,6 +46,8 @@ func pickManagedForm(entity *metadata.Entity, kind string) *metadata.FormModule 
 // автоматически активирует managed-рендер для выбранной сущности; без
 // .form.yaml продолжает работать существующая авто-форма без изменений.
 func (s *Server) renderEntityForm(w http.ResponseWriter, r *http.Request, kind string, data map[string]any) {
+	// formData — сборка данных управляемой формы до отрисовки шаблона.
+	endFormData := serverTimingSpan(r.Context(), "formData")
 	entity, _ := data["Entity"].(*metadata.Entity)
 	// #481: заголовок вкладки/карточки = представление записи (Наименование…),
 	// а не имя сущности. Для существующей записи кладём TabTitle (его читает
@@ -55,6 +57,12 @@ func (s *Server) renderEntityForm(w http.ResponseWriter, r *http.Request, kind s
 			data["TabTitle"] = title
 			data["RecordTitle"] = title
 		}
+	} else if entity != nil {
+		// Новая карточка — как в 1С: «Звонок (создание)». Без этого вкладка
+		// оставалась с заголовком ссылки, открывшей её, — у кнопки «Создать»
+		// это подсказка горячей клавиши «Insert».
+		lang := s.resolveLang(r)
+		data["TabTitle"] = fmt.Sprintf(s.tr(lang, "%s (создание)"), entity.DisplayName(lang))
 	}
 	// Иерархия: при создании через управляемую форму признак группы и родитель
 	// приходят query-параметрами кнопок «📁 Группа» / «＋ в группе». Автоформа
@@ -105,9 +113,11 @@ func (s *Server) renderEntityForm(w http.ResponseWriter, r *http.Request, kind s
 		// точка покрывает все пути рендера (new/edit/повторный показ с ошибкой).
 		data["ChoiceOptions"] = loadChoiceOptions(managed, s.resolveLang(r))
 		s.prepareManagedFormData(r.Context(), data, managed)
+		endFormData()
 		s.render(w, r, "page-managed-form", data)
 		return
 	}
+	endFormData()
 	s.render(w, r, "page-form", data)
 }
 
@@ -139,6 +149,7 @@ func (s *Server) prepareManagedFormData(ctx context.Context, data map[string]any
 	opKind := opFormEvent
 	if processor, _ := data["IsProcessor"].(bool); processor {
 		opKind = opProcessorRun
+		s.mergeProcessorReferencePageOptions(ctx, form, data)
 	}
 	data["FormCloseTimeoutMS"] = formCloseClientTimeoutMS(s.operationTimeout(opKind))
 	data["FormCloseEpoch"] = formCloseProcessEpoch

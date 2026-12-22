@@ -38,6 +38,8 @@ type DSLError struct {
 	// Unwrap отдаёт её, чтобы i18nerr.Localize смог локализовать сообщение по
 	// цепочке (иначе текст сплющивался бы в строку и перевод терялся).
 	Err error
+	// Set only by an explicit configuration exception, never by host failures.
+	explicitMessage *string
 }
 
 func (e *DSLError) Error() string {
@@ -71,6 +73,30 @@ func FormatUserError(err error) string {
 
 func (e *DSLError) Unwrap() error { return e.Err }
 
+// ExplicitExceptionMessage returns the original configuration message through
+// diagnostic wrappers. A DSLError alone does not make a failure safe to display.
+func ExplicitExceptionMessage(err error) (string, bool) {
+	for err != nil {
+		var dsl *DSLError
+		if !errors.As(err, &dsl) || dsl == nil {
+			break
+		}
+		if dsl.explicitMessage != nil {
+			return *dsl.explicitMessage, true
+		}
+		err = dsl.Err
+	}
+	return "", false
+}
+
+func raiseExplicitException(args []any, file string, line int) (any, error) {
+	msg := ""
+	if len(args) > 0 {
+		msg = fmt.Sprintf("%v", args[0])
+	}
+	panic(userError{Msg: msg, File: file, Line: line, explicitMessage: &msg})
+}
+
 func raiseUserException(args []any, file string, line int) (any, error) {
 	msg := ""
 	if len(args) > 0 {
@@ -81,7 +107,7 @@ func raiseUserException(args []any, file string, line int) (any, error) {
 
 func raiseWithoutCaughtException(args []any, file string, line int) (any, error) {
 	if len(args) > 0 {
-		return raiseUserException(args, file, line)
+		return raiseExplicitException(args, file, line)
 	}
 	panic(userError{
 		Msg:  "ВызватьИсключение без аргумента допустимо только внутри блока Исключение",
@@ -97,7 +123,7 @@ var builtins = map[string]func(args []any, file string, line int) (any, error){
 	"message":  func(args []any, file string, line int) (any, error) { return nil, nil },
 
 	// ─── Ошибки ───────────────────────────────────────────────────────────
-	"error":             raiseUserException,
+	"error":             raiseExplicitException,
 	"raise":             raiseWithoutCaughtException,
 	"вызватьисключение": raiseWithoutCaughtException,
 
@@ -322,8 +348,9 @@ func decimalArg(args []any, i int) decimal.Decimal {
 	return decimal.Zero
 }
 
-// builtinToString — Строка()/Стр(). Для decimal используем String() напрямую:
-// маршрут через toFloat терял бы точность на больших числах.
+// builtinToString — Строка()/Стр(). Для decimal и целых используем точное
+// представление напрямую: маршрут через toFloat терял бы точность на больших
+// числах (#2871).
 func builtinToString(args []any, file string, line int) (any, error) {
 	if len(args) == 0 || args[0] == nil {
 		return "", nil
@@ -337,11 +364,14 @@ func builtinToString(args []any, file string, line int) (any, error) {
 	if d, ok := args[0].(decimal.Decimal); ok {
 		return d.String(), nil
 	}
+	if d, ok := args[0].(*decimal.Decimal); ok && d != nil {
+		return d.String(), nil
+	}
+	if s, ok := exactIntegerString(args[0]); ok {
+		return s, nil
+	}
 	if f, ok := toFloat(args[0]); ok {
-		if f == math.Trunc(f) {
-			return strconv.FormatInt(int64(f), 10), nil
-		}
-		return strconv.FormatFloat(f, 'f', -1, 64), nil
+		return floatToDSLString(f), nil
 	}
 	if t, ok := args[0].(time.Time); ok {
 		// Пустая дата — sentinel, а не момент для перевода в историческую
@@ -364,6 +394,53 @@ func builtinToString(args []any, file string, line int) (any, error) {
 		return "", nil
 	}
 	return fmt.Sprintf("%v", args[0]), nil
+}
+
+// exactIntegerString печатает целое Go-типа без промежуточного float64.
+// Такие целые приходят из ПрочитатьJSON (int64, #2791) и из запросов (SQLite
+// и PostgreSQL отдают целое выражение как int64): через float64 разряды за
+// 2^53 терялись, а 9223372036854775807 переполнял int64(f) и менял знак.
+func exactIntegerString(v any) (string, bool) {
+	switch n := v.(type) {
+	case int:
+		return strconv.FormatInt(int64(n), 10), true
+	case int8:
+		return strconv.FormatInt(int64(n), 10), true
+	case int16:
+		return strconv.FormatInt(int64(n), 10), true
+	case int32:
+		return strconv.FormatInt(int64(n), 10), true
+	case int64:
+		return strconv.FormatInt(n, 10), true
+	case uint:
+		return strconv.FormatUint(uint64(n), 10), true
+	case uint8:
+		return strconv.FormatUint(uint64(n), 10), true
+	case uint16:
+		return strconv.FormatUint(uint64(n), 10), true
+	case uint32:
+		return strconv.FormatUint(uint64(n), 10), true
+	case uint64:
+		return strconv.FormatUint(n, 10), true
+	}
+	return "", false
+}
+
+// floatToDSLString — Строка() для float64: целое значение без дробной части
+// и экспоненты, дробное — кратчайшей записью. Целое за пределами int64
+// печатается тем же точным значением, что и внутри диапазона, но без
+// int64(f): на нём преобразование переполняется и меняет знак. Так литерал
+// 9223372036854775808, который SQLite хранит как REAL, печатается так же,
+// как numeric того же литерала на PostgreSQL.
+func floatToDSLString(f float64) string {
+	const twoPow63 = 1 << 63
+	if f == math.Trunc(f) {
+		if f >= -twoPow63 && f < twoPow63 {
+			return strconv.FormatInt(int64(f), 10)
+		}
+		return strconv.FormatFloat(f, 'f', 0, 64)
+	}
+	return strconv.FormatFloat(f, 'f', -1, 64)
 }
 
 // builtinToNumber — Число()/Number(). Возвращает decimal, запятая → точка.
@@ -598,6 +675,7 @@ func KnownBuiltinNames() map[string]struct{} {
 		"значениереквизитаобъекта", "objectattributevalue",
 		"значенияреквизитовобъектов", "objectattributevalues",
 		"выполнитькоманду", "executecommand",
+		"скачатьcsv", "downloadcsv",
 		"ссылканаобъект", "objectref",
 		"сохранитькартинку", "putimage",
 		"добавитьправилооформления", "addformattingrule",
@@ -619,6 +697,9 @@ func KnownBuiltinNames() map[string]struct{} {
 		"снятьпубликациюкартинки", "unpublishimage",
 		"ссылканафайл", "publicfileurl",
 		"снятьпубликациюфайла", "unpublishfile",
+		// обработчик ожидания управляемой формы (internal/ui/form_idle.go)
+		"подключитьобработчикожидания", "attachidlehandler",
+		"отключитьобработчикожидания", "detachidlehandler",
 	} {
 		names[k] = struct{}{}
 	}

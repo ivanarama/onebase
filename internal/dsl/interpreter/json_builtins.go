@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"strings"
 
 	"github.com/shopspring/decimal"
 )
@@ -16,8 +17,13 @@ func builtinReadJSON(args []any, file string, line int) (any, error) {
 	}
 	text := fmt.Sprintf("%v", args[0])
 	var raw any
-	if err := json.Unmarshal([]byte(text), &raw); err != nil {
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+	if err := decoder.Decode(&raw); err != nil {
 		panic(userError{Msg: "ПрочитатьJSON: " + err.Error()})
+	}
+	if strings.Trim(text[decoder.InputOffset():], " \t\r\n") != "" {
+		panic(userError{Msg: "ПрочитатьJSON: лишние данные после JSON-значения"})
 	}
 	return jsonToValue(raw), nil
 }
@@ -42,8 +48,18 @@ func jsonToValue(v any) any {
 			a.items = append(a.items, jsonToValue(item))
 		}
 		return a
+	case json.Number:
+		if n, err := x.Int64(); err == nil {
+			return n
+		}
+		if len(x) <= maxSandboxDecimalTextBytes {
+			if d, err := decimal.NewFromString(x.String()); err == nil && decimalWithinSafeBounds(d) {
+				return d
+			}
+		}
+		panic(userError{Msg: "ПрочитатьJSON: число вне поддерживаемого диапазона"})
 	case float64:
-		// json.Unmarshal returns all numbers as float64
+		// JSONValueToDSL also accepts numbers decoded by the host application.
 		if x == math.Trunc(x) && !math.IsInf(x, 0) && !math.IsNaN(x) {
 			return int64(x)
 		}
@@ -187,6 +203,9 @@ func valueToJSONSeen(v any, stack map[jsonValueVisit]bool, depth int) any {
 			return nil
 		}
 		return x.UUID
+	case UUIDValue:
+		// УникальныйИдентификатор — строкой в каноническом виде.
+		return x.String()
 	case decimal.Decimal:
 		// json.Number маршалится как число без кавычек. По умолчанию shopspring
 		// сериализует decimal строкой ("30"), что ломает совместимость с JSON-числами.

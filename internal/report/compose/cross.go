@@ -258,19 +258,12 @@ func crossAgg(rows []Row, spec report.Composition, ev Evaluator, wc *warnCollect
 	for _, k := range pathOrder {
 		sub := byPath[k]
 		// agg — field-keyed: служит для вычисления Expr и условий оформления.
-		agg := aggregate(sub, spec.Measures, ev, wc)
+		agg, values := aggregate(sub, spec.Measures, ev, wc)
 		st := evalStyles(agg, spec, ev, wc)
 		p := paths[k]
 		for mi, m := range spec.Measures {
 			ck := colKey(p, mi)
-			if m.Expr != "" {
-				// Вычисляемый показатель: значение уже посчитано в field-keyed agg.
-				cells[ck] = agg[m.Field]
-			} else {
-				// Обычный показатель — считаем независимо по индексу, чтобы
-				// показатели с одинаковым Field не затирали друг друга.
-				cells[ck] = aggMeasure(sub, m)
-			}
+			cells[ck] = values[mi]
 			if len(st) == 0 {
 				continue
 			}
