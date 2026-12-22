@@ -344,7 +344,7 @@ func (db *DB) usersReferenceFK(ctx context.Context, table, column string) (equiv
 			if key.source == "" {
 				continue
 			}
-			if key.count == 1 && strings.EqualFold(key.target, metadata.SystemUsersEntity) && (strings.EqualFold(key.to, "id") || key.to == "") && (key.delete == "NO ACTION" || key.delete == "RESTRICT") && (key.update == "NO ACTION" || key.update == "RESTRICT") && enabled == 1 && !invalid[id] {
+			if key.count == 1 && strings.EqualFold(key.target, metadata.SystemUsersEntity) && (strings.EqualFold(key.to, "id") || key.to == "") && (key.delete == "NO ACTION" || key.delete == "RESTRICT") && (key.update == "NO ACTION" || key.update == "RESTRICT") && (enabled == 1 || ctx.Value(sqliteHeaderMaintenance{}) == table) && !invalid[id] {
 				// An implicit target means its complete PK, which must be exactly id.
 				if key.to == "" {
 					var count int
