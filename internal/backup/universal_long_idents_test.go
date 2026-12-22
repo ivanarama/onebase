@@ -71,7 +71,7 @@ func TestUniversalImportMapsLegacyLongIdents_Matrix(t *testing.T) {
 	}
 
 	dbtest.ForEachDialect(t, func(t *testing.T, target *storage.DB) {
-		target.SetFilesDir(t.TempDir())
+		target.SetFilesDirForTest(t.TempDir())
 		if _, err := ImportUniversalWithOptions(ctx, target, "file", t.TempDir(), "", bytes.NewReader(archive.Bytes()), int64(archive.Len()),
 			ImportOptions{ExchangeMode: ExchangeRestoreClone}); err != nil {
 			t.Fatal("import:", err)
@@ -161,7 +161,7 @@ func TestUniversalImportRefusesTruncatedLegacyIdents_Matrix(t *testing.T) {
 				t.Fatal("export:", err)
 			}
 			dbtest.ForEachDialect(t, func(t *testing.T, target *storage.DB) {
-				target.SetFilesDir(t.TempDir())
+				target.SetFilesDirForTest(t.TempDir())
 				_, err := ImportUniversalWithOptions(ctx, target, "file", t.TempDir(), "", bytes.NewReader(archive.Bytes()), int64(archive.Len()),
 					ImportOptions{ExchangeMode: ExchangeRestoreClone})
 				if err == nil || !strings.Contains(err.Error(), "обрезанное PostgreSQL") || !strings.Contains(err.Error(), tc.want) {
@@ -207,7 +207,7 @@ func TestUniversalImportKeepsRetiredLongColumn_Matrix(t *testing.T) {
 		t.Fatal(err)
 	}
 	dbtest.ForEachDialect(t, func(t *testing.T, target *storage.DB) {
-		target.SetFilesDir(t.TempDir())
+		target.SetFilesDirForTest(t.TempDir())
 		if _, err := ImportUniversalWithOptions(ctx, target, "file", t.TempDir(), "", bytes.NewReader(archive.Bytes()), int64(archive.Len()), ImportOptions{ExchangeMode: ExchangeRestoreClone}); err != nil {
 			t.Fatal(err)
 		}

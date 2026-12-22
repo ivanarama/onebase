@@ -18,7 +18,7 @@ func newAttachmentHTTPServer(t *testing.T) (*Server, *metadata.Entity, http.Hand
 	t.Helper()
 	entity := ownerCatalog("Вложения")
 	s, ctx := newSubmitTestServer(t, []*metadata.Entity{entity})
-	s.store.SetFilesDir(t.TempDir())
+	s.store.SetFilesDirForTest(t.TempDir())
 	if err := s.store.EnsureAttachmentTable(ctx); err != nil {
 		t.Fatal(err)
 	}

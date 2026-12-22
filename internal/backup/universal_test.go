@@ -37,7 +37,7 @@ func newSQLite(t *testing.T, name string) *storage.DB {
 	if err != nil {
 		t.Fatalf("ConnectSQLite %s: %v", name, err)
 	}
-	db.SetFilesDir(filepath.Join(t.TempDir(), name+"-files"))
+	db.SetFilesDirForTest(filepath.Join(t.TempDir(), name+"-files"))
 	t.Cleanup(db.Close)
 	return db
 }
@@ -574,7 +574,7 @@ func TestAttachmentsExportRestore(t *testing.T) {
 	db := newSQLite(t, "att")
 
 	attDir := t.TempDir()
-	db.SetFilesDir(attDir)
+	db.SetFilesDirForTest(attDir)
 	if err := db.EnsureAttachmentTable(ctx); err != nil {
 		t.Fatal(err)
 	}

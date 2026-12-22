@@ -29,7 +29,7 @@ func TestDSLPublicFile_PublishAndServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	db.SetFilesDir(filepath.Join(dir, "attachment-store"))
+	db.SetFilesDirForTest(filepath.Join(dir, "attachment-store"))
 
 	cat := &metadata.Entity{
 		Name:   "Медиа",

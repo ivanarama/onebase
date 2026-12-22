@@ -49,7 +49,7 @@ func (s *filesGuardStore) OpenReadSeeker(_ context.Context, key string, _ int64)
 func filesGuardPrepare(t *testing.T, db *storage.DB) string {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "files")
-	db.SetFilesDir(root)
+	db.SetFilesDirForTest(root)
 	for _, ensure := range []func(context.Context) error{db.EnsureBlobTable, db.EnsureAttachmentTable} {
 		if err := ensure(context.Background()); err != nil {
 			t.Fatal(err)
@@ -131,6 +131,24 @@ func TestFilesGuardModesAndLocationsMatrix(t *testing.T) {
 			ar, _, err := db.OpenAttachment(ctx, att.ID)
 			filesGuardRead(t, ar, err)
 		}
+		// A disconnected volume can leave a writable parent behind.
+		offline := root + ".offline"
+		if err := os.Rename(root, offline); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.DeleteBlob(ctx, disk.ID); err == nil {
+			t.Fatal("deleted blob while disk root was missing")
+		}
+		if err := db.DeleteAttachment(ctx, att.ID); err == nil {
+			t.Fatal("deleted attachment while disk root was missing")
+		}
+		if err := os.Rename(offline, root); err != nil {
+			t.Fatal(err)
+		}
+		_, reader, err := db.OpenBlob(ctx, disk.ID)
+		filesGuardRead(t, reader, err)
+		attachment, _, err := db.OpenAttachment(ctx, att.ID)
+		filesGuardRead(t, attachment, err)
 		// Unknown loc must neither delete metadata nor touch an arbitrary disk file.
 		filesGuardExec(t, db, ctx, "UPDATE _attachments SET loc='unknown'")
 		if err := db.DeleteAttachment(ctx, att.ID); err == nil {
@@ -152,7 +170,7 @@ func TestFilesGuardModesAndLocationsMatrix(t *testing.T) {
 		cwd := t.TempDir()
 		t.Chdir(cwd)
 		for _, mode := range []string{storage.FileStorageDB, storage.FileStorageS3} {
-			db.SetFilesDir("")
+			db.SetFilesDirForTest("")
 			if err := db.SaveFileStorageMode(ctx, mode); err != nil {
 				t.Fatal(err)
 			}
@@ -204,10 +222,10 @@ func TestFilesGuardModesAndLocationsMatrix(t *testing.T) {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("materialization cleanup: %v", err)
 		}
-		db.SetFilesDir(root)
+		db.SetFilesDirForTest(root)
 		ar, _, err = db.OpenAttachment(ctx, s3att.ID)
 		filesGuardRead(t, ar, err)
-		db.SetFilesDir("")
+		db.SetFilesDirForTest("")
 		if err := db.DeleteAttachment(ctx, s3att.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -268,7 +286,7 @@ func TestFilesGuardRootFailurePreservesDataMatrix(t *testing.T) {
 		}
 		for _, bad := range invalid {
 			t.Run(fmt.Sprintf("root=%q", bad), func(t *testing.T) {
-				db.SetFilesDir(bad)
+				db.SetFilesDirForTest(bad)
 				if _, err := db.PutBlob(ctx, "image/png", strings.NewReader("payload"), 100, storage.BlobOwner{}); err == nil {
 					t.Fatal("PutBlob succeeded")
 				}
@@ -303,7 +321,7 @@ func TestFilesGuardRootFailurePreservesDataMatrix(t *testing.T) {
 				}
 			})
 		}
-		db.SetFilesDir(root)
+		db.SetFilesDirForTest(root)
 		_, r, err := db.OpenBlob(ctx, b.ID)
 		filesGuardRead(t, r, err)
 		ar, _, err := db.OpenAttachment(ctx, a.ID)
@@ -316,7 +334,7 @@ func TestFilesGuardRootFailurePreservesDataMatrix(t *testing.T) {
 		if err := db.SaveFileStorageMode(ctx, storage.FileStorageDB); err != nil {
 			t.Fatal(err)
 		}
-		db.SetFilesDir("")
+		db.SetFilesDirForTest("")
 		if err := db.SaveFileStorageMode(ctx, storage.FileStorageDisk); err == nil {
 			t.Fatal("save disk succeeded")
 		}
@@ -617,7 +635,7 @@ func TestFilesGuardCleanupUsesCapturedRootAndBackendMatrix(t *testing.T) {
 		root := filesGuardPrepare(t, db)
 		for _, mode := range []string{storage.FileStorageDisk, storage.FileStorageS3} {
 			t.Run(mode, func(t *testing.T) {
-				db.SetFilesDir(root)
+				db.SetFilesDirForTest(root)
 				oldStore := &filesGuardStore{objects: map[string][]byte{}}
 				newStore := &filesGuardStore{objects: map[string][]byte{}}
 				db.SetBlobStore(oldStore, "guard")
@@ -645,7 +663,7 @@ func TestFilesGuardCleanupUsesCapturedRootAndBackendMatrix(t *testing.T) {
 				for key := range oldStore.objects {
 					newStore.objects[key] = []byte("sentinel")
 				}
-				db.SetFilesDir(newRoot)
+				db.SetFilesDirForTest(newRoot)
 				db.SetBlobStore(newStore, "other-prefix")
 				if err := tx.Rollback(tc); err != nil {
 					t.Fatal(err)
@@ -667,7 +685,7 @@ func TestFilesGuardCleanupUsesCapturedRootAndBackendMatrix(t *testing.T) {
 					}
 				}
 				// Attachment deletion defers its captured backend until commit.
-				db.SetFilesDir(root)
+				db.SetFilesDirForTest(root)
 				db.SetBlobStore(oldStore, "guard")
 				a, err = db.UploadAttachment(ctx, "catalog", "Items", uuid.New(), "a.txt", "text/plain", "", strings.NewReader("payload"), 100)
 				if err != nil {
@@ -685,7 +703,7 @@ func TestFilesGuardCleanupUsesCapturedRootAndBackendMatrix(t *testing.T) {
 				for key := range oldStore.objects {
 					newStore.objects[key] = []byte("sentinel")
 				}
-				db.SetFilesDir(newRoot)
+				db.SetFilesDirForTest(newRoot)
 				db.SetBlobStore(newStore, "guard")
 				if err := tx.Commit(tc); err != nil {
 					t.Fatal(err)

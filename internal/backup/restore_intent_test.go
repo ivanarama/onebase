@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ivantit66/onebase/internal/dbtest"
 	"github.com/ivantit66/onebase/internal/storage"
 )
 
@@ -40,7 +41,7 @@ func TestUniversalRestoreRejectsSQLiteDatabaseInsideAttachmentTree(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db.SetFilesDir(attachmentsDir)
+	db.SetFilesDirForTest(attachmentsDir)
 	t.Cleanup(db.Close)
 
 	emptyArchive := bytes.NewReader(nil)
@@ -97,24 +98,25 @@ func TestRecoverPendingRestoreRollsBackEveryPublishedCutPoint(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			db := newSQLite(t, "pending-cut")
-			swap := prepareRestoreIntentSwap(t, tt.hadDest)
-			intent := beginRestoreIntentForTest(t, db, swap)
-			_ = intent
-			if tt.cutRestore != nil {
-				tt.cutRestore(t, swap)
-			}
+			dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+				swap := prepareRestoreIntentSwap(t, tt.hadDest)
+				intent := beginRestoreIntentForTest(t, db, swap)
+				_ = intent
+				if tt.cutRestore != nil {
+					tt.cutRestore(t, swap)
+				}
 
-			if err := RecoverPendingRestore(context.Background(), db, swap.dest); err != nil {
-				t.Fatalf("RecoverPendingRestore: %v", err)
-			}
-			assertPendingTreeRestored(t, swap, tt.hadDest)
-			assertNoRestoreIntent(t, db)
-			// A crash after file cleanup but before the next startup check must be
-			// harmless: no marker means the second pass is a no-op.
-			if err := RecoverPendingRestore(context.Background(), db, swap.dest); err != nil {
-				t.Fatalf("idempotent RecoverPendingRestore: %v", err)
-			}
+				if err := RecoverPendingRestore(context.Background(), db, swap.dest); err != nil {
+					t.Fatalf("RecoverPendingRestore: %v", err)
+				}
+				assertPendingTreeRestored(t, swap, tt.hadDest)
+				assertNoRestoreIntent(t, db)
+				// A crash after file cleanup but before the next startup check must be
+				// harmless: no marker means the second pass is a no-op.
+				if err := RecoverPendingRestore(context.Background(), db, swap.dest); err != nil {
+					t.Fatalf("idempotent RecoverPendingRestore: %v", err)
+				}
+			})
 		})
 	}
 }

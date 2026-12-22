@@ -212,9 +212,13 @@ func configureDemoRuntime(ctx context.Context, db *storage.DB, launch serverLaun
 		if !ok {
 			return errors.New("scheduled demo reset run identity is unavailable")
 		}
+		root, err := db.RequireFilesDir()
+		if err != nil {
+			return err
+		}
 		request := &scheduledDemoResetRequest{
 			dbType: launch.dbType, dsn: launch.dsn, sqlitePath: launch.sqlitePath,
-			filesDir: db.FilesDir(), backupPath: backupPath, run: runInfo,
+			filesDir: root, backupPath: backupPath, run: runInfo,
 		}
 		mu.Lock()
 		defer mu.Unlock()

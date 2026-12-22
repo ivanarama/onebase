@@ -350,9 +350,12 @@ func openDBForRestore(ctx context.Context, b *Base, allowedDestinations ...strin
 	}
 	if pending {
 		destinations := append([]string(nil), allowedDestinations...)
-		if db.FilesDir() != "" {
-			destinations = append(destinations, db.FilesDir())
+		root, err := db.RequireFilesDir()
+		if err != nil {
+			db.Close()
+			return nil, err
 		}
+		destinations = append(destinations, root)
 		if err := backup.RecoverPendingRestore(ctx, db, destinations...); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("launcher: recover interrupted restore before schema gate: %w", err)

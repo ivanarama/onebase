@@ -194,7 +194,7 @@ func TestPublicFile_HTMLAndSVGNotInline(t *testing.T) {
 // media policy and the security headers on its early ETag response.
 func TestPublicFile_MIMEPolicyAndConditionalHeaders(t *testing.T) {
 	_, r, db := newPublicFilesServer(t)
-	db.SetFilesDir(t.TempDir())
+	db.SetFilesDirForTest(t.TempDir())
 	for _, tc := range []struct {
 		mimeType string
 		inline   bool

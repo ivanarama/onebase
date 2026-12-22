@@ -12,13 +12,14 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/dbtest"
 	"github.com/ivantit66/onebase/internal/storage"
 )
 
 func createDiskAttachmentForBackup(t *testing.T, db *storage.DB, filesDir string, payload []byte) (string, int64) {
 	t.Helper()
 	ctx := context.Background()
-	db.SetFilesDir(filesDir)
+	db.SetFilesDirForTest(filesDir)
 	if err := db.EnsureAttachmentTable(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +80,7 @@ func TestValidateUniversalExportExternalObjectsHandlesBlobLocations(t *testing.T
 	ctx := context.Background()
 	db := newSQLite(t, "external-blob-locations")
 	filesDir := t.TempDir()
-	db.SetFilesDir(filesDir)
+	db.SetFilesDirForTest(filesDir)
 	if err := db.EnsureBlobTable(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -349,4 +350,35 @@ func TestUniversalJSONLRoundTripsBlobLargerThanOldScannerLimit(t *testing.T) {
 	if size != int64(len(payload)) || dataSize != int64(len(payload)) || loc != storage.FileStorageDB {
 		t.Fatalf("restored blob size/data/loc = %d/%d/%q", size, dataSize, loc)
 	}
+}
+
+func TestExportUniversalChecksHistoricalDiskAfterModeSwitch(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		root := t.TempDir()
+		path, _ := createDiskAttachmentForBackup(t, db, root, []byte("historical"))
+		ctx := t.Context()
+		if err := db.SaveFileStorageMode(ctx, storage.FileStorageS3); err != nil {
+			t.Fatal(err)
+		}
+		config := t.TempDir()
+		if err := os.WriteFile(filepath.Join(config, "app.yaml"), []byte("name: Backup\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		export := func() error { return ExportUniversal(ctx, db, "file", config, root, "test", io.Discard) }
+		if err := export(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := export(); err == nil || !strings.Contains(err.Error(), "missing") {
+			t.Fatalf("missing historical object: %v", err)
+		}
+		if _, err := db.Exec(ctx, "UPDATE _attachments SET loc='s3'"); err != nil {
+			t.Fatal(err)
+		}
+		if err := export(); err == nil || !strings.Contains(err.Error(), "S3") {
+			t.Fatalf("unsupported S3 reference: %v", err)
+		}
+	})
 }

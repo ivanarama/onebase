@@ -37,14 +37,14 @@ func navigationRestoreTarget(t *testing.T, source *storage.DB) *storage.DB {
 	if err := db.EnsureServiceSchema(ctx); err != nil {
 		t.Fatal(err)
 	}
-	db.SetFilesDir(t.TempDir())
+	db.SetFilesDirForTest(t.TempDir())
 	return db
 }
 
 func TestUniversalNavigationSettingsMatrix(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, source *storage.DB) {
 		ctx := context.Background()
-		source.SetFilesDir(t.TempDir())
+		source.SetFilesDirForTest(t.TempDir())
 		keys := []string{
 			"ui.navigation.admin.9:Education",
 			"ui.navigation.user.8:Иван.9:Education",

@@ -458,16 +458,6 @@ func (db *DB) ReadFileStorageMode(ctx context.Context) (string, error) {
 	}
 }
 
-// GetFileStorageMode is a legacy display-only wrapper. Its fallback cannot be
-// used to authorize file I/O or a setting change; use ReadFileStorageMode there.
-func (db *DB) GetFileStorageMode(ctx context.Context) string {
-	mode, err := db.ReadFileStorageMode(ctx)
-	if err != nil {
-		return FileStorageDisk
-	}
-	return mode
-}
-
 // SaveFileStorageMode validates the requested mode and disk root before any
 // change to the setting or schema. db still stores attachments on disk.
 func (db *DB) SaveFileStorageMode(ctx context.Context, mode string) error {

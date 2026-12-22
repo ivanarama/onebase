@@ -151,7 +151,7 @@ func TestTradeImageDemo_ObjectSaveFailureRollsBackBlob(t *testing.T) {
 	}
 	defer db.Close()
 	filesDir := filepath.Join(t.TempDir(), "blob-files")
-	db.SetFilesDir(filesDir)
+	db.SetFilesDirForTest(filesDir)
 	if err := db.Migrate(ctx, proj.Entities); err != nil {
 		t.Fatalf("миграция: %v", err)
 	}

@@ -349,7 +349,12 @@ func recoverServerRestoreIfPending(ctx context.Context, dbType string, sqlitePat
 	if err != nil {
 		return true, err
 	}
-	destinations := []string{recoveryDB.FilesDir()}
+	root, err := recoveryDB.RequireFilesDir()
+	if err != nil {
+		recoveryDB.Close()
+		return true, err
+	}
+	destinations := []string{root}
 	if configSource != "database" {
 		destinations = append(destinations, dir)
 	}

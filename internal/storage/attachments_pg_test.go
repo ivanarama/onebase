@@ -23,7 +23,7 @@ func TestAttachments_PostgresUUIDLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	db.SetFilesDir(filepath.Join(t.TempDir(), "files"))
+	db.SetFilesDirForTest(filepath.Join(t.TempDir(), "files"))
 	if err := db.EnsureAttachmentTable(ctx); err != nil {
 		t.Fatal(err)
 	}

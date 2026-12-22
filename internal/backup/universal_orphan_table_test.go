@@ -62,7 +62,7 @@ func TestUniversalImportSkipsTableAbsentFromConfig_Matrix(t *testing.T) {
 	}
 
 	dbtest.ForEachDialect(t, func(t *testing.T, target *storage.DB) {
-		target.SetFilesDir(t.TempDir())
+		target.SetFilesDirForTest(t.TempDir())
 		report, err := ImportUniversalWithOptions(ctx, target, "file", t.TempDir(), "", bytes.NewReader(archive.Bytes()), int64(archive.Len()),
 			ImportOptions{ExchangeMode: ExchangeRestoreClone})
 		if err != nil {

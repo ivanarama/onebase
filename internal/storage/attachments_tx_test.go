@@ -18,7 +18,7 @@ func TestAttachmentFilesFollowTransactionOutcome(t *testing.T) {
 	}
 	defer db.Close()
 	filesDir := filepath.Join(t.TempDir(), "files")
-	db.SetFilesDir(filesDir)
+	db.SetFilesDirForTest(filesDir)
 	if err := db.EnsureAttachmentTable(ctx); err != nil {
 		t.Fatal(err)
 	}

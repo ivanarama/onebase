@@ -67,7 +67,7 @@ func TestManagedPictureEventValueSurvivesSave(t *testing.T) {
 				ctx := t.Context()
 				var secondPNG []byte
 				if editor == "radio" {
-					srv.store.SetFilesDir(t.TempDir())
+					srv.store.SetFilesDirForTest(t.TempDir())
 					if err := srv.store.EnsureAttachmentTable(ctx); err != nil {
 						t.Fatal(err)
 					}

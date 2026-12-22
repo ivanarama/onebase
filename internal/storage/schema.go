@@ -5,8 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Эфемерные схемы PostgreSQL для schema-изоляции тестов (план 136, шаг 5):
@@ -42,36 +40,7 @@ func NewEphemeralSchemaName() string {
 // реструктуризацию: карта полей бралась из public, а таблица лежала в схеме
 // подключения.
 func ConnectWithSchema(ctx context.Context, dsn, schema string) (*DB, error) {
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		return nil, fmt.Errorf("storage: parse dsn: %w", err)
-	}
-	if cfg.ConnConfig.RuntimeParams == nil {
-		cfg.ConnConfig.RuntimeParams = map[string]string{}
-	}
-	filesDir, err := defaultFilesDirForConfig(cfg)
-	if err != nil {
-		return nil, err
-	}
-	// search_path применяется на старте соединения; несуществующая схема в
-	// списке не ошибка — резолв идёт при запросе, к тому времени схема создана.
-	cfg.ConnConfig.RuntimeParams["search_path"] = schema + ",public"
-	applyPostgresApplicationTimeZone(cfg)
-
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		return nil, fmt.Errorf("storage: connect: %w", err)
-	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("storage: ping: %w", err)
-	}
-	// Тот же implicit uuid→text cast, что и в обычном Connect (каст глобальный,
-	// не привязан к схеме) — чтобы запросы для SQLite работали и на PG.
-	_, _ = pool.Exec(ctx, `DROP CAST IF EXISTS (uuid AS text)`)
-	_, _ = pool.Exec(ctx, `CREATE CAST (uuid AS text) WITH INOUT AS IMPLICIT`)
-
-	return &DB{pool: pool, filesDir: filesDir, dialect: PgDialect{}}, nil
+	return connectPostgres(ctx, dsn, ConnectOptions{Schema: schema}, true, true)
 }
 
 // CreateSchema создаёт схему (идемпотентно). Только PostgreSQL.

@@ -40,7 +40,11 @@ func DemoReset(ctx context.Context, db *storage.DB, backupPath string) (report *
 	}
 	restoreOperationMu.Lock()
 	defer restoreOperationMu.Unlock()
-	if err := rejectSQLiteInsideRestoreTree(db, db.FilesDir(), "attachment"); err != nil {
+	root, err := db.RequireFilesDir()
+	if err != nil {
+		return report, err
+	}
+	if err := rejectSQLiteInsideRestoreTree(db, root, "attachment"); err != nil {
 		return report, fmt.Errorf("demo reset: %w", err)
 	}
 
@@ -124,7 +128,7 @@ func DemoReset(ctx context.Context, db *storage.DB, backupPath string) (report *
 	}()
 	// Recovery must run before inspecting or staging the current destination:
 	// a previous pending operation may have temporarily changed whether it exists.
-	if err := recoverPendingRestoreLocked(opCtx, db, db.FilesDir()); err != nil {
+	if err := recoverPendingRestoreLocked(opCtx, db, root); err != nil {
 		return report, fmt.Errorf("demo reset: recover previous restore: %w", err)
 	}
 
@@ -134,7 +138,7 @@ func DemoReset(ctx context.Context, db *storage.DB, backupPath string) (report *
 	} else if statErr != nil {
 		return report, fmt.Errorf("demo reset: inspect attachments: %w", statErr)
 	}
-	fileSwap, err := prepareDirectorySwap(ctx, attachmentsSrc, db.FilesDir(), fsmode.SecretFile, nil)
+	fileSwap, err := prepareDirectorySwap(ctx, attachmentsSrc, root, fsmode.SecretFile, nil)
 	if err != nil {
 		return report, fmt.Errorf("demo reset: prepare attachment snapshot: %w", err)
 	}

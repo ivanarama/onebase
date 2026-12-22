@@ -55,7 +55,7 @@ func attachTestHandler(t *testing.T) (*handler, *metadata.Entity) {
 		},
 	}
 	h, ctx := newAPITestHandler(t, []*metadata.Entity{cat}, nil)
-	h.store.SetFilesDir(t.TempDir())
+	h.store.SetFilesDirForTest(t.TempDir())
 	if err := h.store.EnsureAttachmentTable(ctx); err != nil {
 		t.Fatalf("EnsureAttachmentTable: %v", err)
 	}

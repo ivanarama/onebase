@@ -508,7 +508,7 @@ func (db *DB) DeleteAttachment(ctx context.Context, id uuid.UUID) error {
 		key := db.attachmentObjectKey(a.OwnerName, id)
 		remove = func() { _ = store.DeleteObject(context.Background(), key) }
 	case "", FileStorageDisk:
-		root, err := db.RequireFilesDir()
+		root, err := db.existingFilesDir()
 		if err != nil {
 			return err
 		}

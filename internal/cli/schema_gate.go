@@ -136,18 +136,20 @@ func openExclusiveRecoveryStorage(ctx context.Context, dbType, sqlitePath, dsn, 
 
 	var db *storage.DB
 	if dbType == "sqlite" {
-		db, err = storage.ConnectSQLite(ctx, sqlitePath)
+		db, err = storage.ConnectSQLiteWithFilesDir(ctx, sqlitePath, filesDir)
 	} else {
-		db, err = storage.Connect(ctx, dsn)
+		db, err = storage.ConnectWithOptions(ctx, dsn, storage.ConnectOptions{FilesDir: filesDir})
 	}
 	if err != nil {
 		return nil, err
 	}
-	if filesDir != "" {
-		db.SetFilesDir(filesDir)
+	root, err := db.RequireFilesDir()
+	if err != nil {
+		db.Close()
+		return nil, err
 	}
 	if pending {
-		if err := backup.RecoverPendingRestore(ctx, db, db.FilesDir()); err != nil {
+		if err := backup.RecoverPendingRestore(ctx, db, root); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("recover pending restore before schema gate: %w", err)
 		}

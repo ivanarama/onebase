@@ -103,7 +103,7 @@ func TestS3AttachmentTempIndependentRoot(t *testing.T) {
 	if err := os.WriteFile(root, []byte("durable"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	db.SetFilesDir(root)
+	db.SetFilesDirForTest(root)
 	a := attachmentTempUpload(t, db)
 	path, cleanup, _, err := db.MaterializeAttachment(context.Background(), a.ID)
 	if err != nil {
@@ -172,8 +172,8 @@ func TestS3AttachmentTempHandleLifetime(t *testing.T) {
 	if err := os.WriteFile(legacy, []byte("sentinel"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	db1.SetFilesDir(root)
-	db2.SetFilesDir(root)
+	db1.SetFilesDirForTest(root)
+	db2.SetFilesDirForTest(root)
 	a1, a2 := attachmentTempUpload(t, db1), attachmentTempUpload(t, db2)
 	p1, cleanup1, _, err := db1.MaterializeAttachment(context.Background(), a1.ID)
 	if err != nil {

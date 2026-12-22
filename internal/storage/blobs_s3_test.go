@@ -92,7 +92,7 @@ func newS3TestDB(t *testing.T) (*DB, *memBlobStore) {
 	if err := db.SaveFileStorageMode(ctx, FileStorageS3); err != nil {
 		t.Fatalf("SaveFileStorageMode: %v", err)
 	}
-	if got := db.GetFileStorageMode(ctx); got != FileStorageS3 {
+	if got, err := db.ReadFileStorageMode(ctx); err != nil || got != FileStorageS3 {
 		t.Fatalf("режим = %q, ожидался s3", got)
 	}
 	return db, store

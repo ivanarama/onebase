@@ -962,10 +962,14 @@ func (h *handler) backupFullExport(w http.ResponseWriter, r *http.Request) {
 				return fmt.Errorf("подключиться к БД для полной выгрузки: %w", err)
 			}
 			defer db.Close()
+			root, err := db.RequireFilesDir()
+			if err != nil {
+				return err
+			}
 			return backup.ExportUniversal(
 				snapshotCtx, db,
 				configSource, b.Path,
-				db.FilesDir(),
+				root,
 				b.Name,
 				tmp,
 			)
@@ -1233,6 +1237,13 @@ func (h *handler) backupFullImport(w http.ResponseWriter, r *http.Request) {
 			recoveryDestinations = append(recoveryDestinations, b.Path)
 		}
 		db, cerr := openDBForRestore(restoreCtx, b, recoveryDestinations...)
+		var root string
+		if cerr == nil {
+			root, cerr = db.RequireFilesDir()
+			if cerr != nil {
+				db.Close()
+			}
+		}
 		if cerr != nil {
 			// Never rename an unreadable SQLite file here. ImportUniversal cannot
 			// persist its restore intent inside a database it cannot open, so a
@@ -1253,7 +1264,7 @@ func (h *handler) backupFullImport(w http.ResponseWriter, r *http.Request) {
 		report, importErr := backup.ImportUniversalWithOptions(
 			restoreCtx, db,
 			configDest, cfgFileDir,
-			db.FilesDir(),
+			root,
 			file, archiveSize,
 			backup.ImportOptions{ExchangeMode: exchangeRestoreMode},
 		)

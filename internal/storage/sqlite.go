@@ -127,6 +127,14 @@ func ConnectSQLiteReadOnly(ctx context.Context, path string) (*DB, error) {
 //
 // filesDir defaults to <home>/.onebase/files/<basename-without-ext>.
 func ConnectSQLite(ctx context.Context, dbPath string) (*DB, error) {
+	return ConnectSQLiteWithFilesDir(ctx, dbPath, "")
+}
+
+// ConnectSQLiteWithFilesDir preserves the running server's root on recovery.
+func ConnectSQLiteWithFilesDir(ctx context.Context, dbPath, root string) (*DB, error) {
+	if root != "" && !filepath.IsAbs(root) {
+		return nil, fmt.Errorf("storage: SQLite files root must be absolute")
+	}
 	if dbPath == "" {
 		return nil, i18nerr.New("storage: sqlite: пустой путь к файлу базы данных")
 	}
@@ -140,7 +148,9 @@ func ConnectSQLite(ctx context.Context, dbPath string) (*DB, error) {
 	inMemory := isInMemorySQLite(dbPath)
 
 	var dsnPath, filesDir string
-	if inMemory {
+	if inMemory && root != "" {
+		dsnPath = dbPath
+	} else if inMemory {
 		tmp, terr := os.MkdirTemp("", "onebase-mem-files-")
 		if terr != nil {
 			return nil, i18nerr.Wrapf(terr, "storage: sqlite: не удалось создать временную папку файлов")
@@ -214,6 +224,9 @@ func ConnectSQLite(ctx context.Context, dbPath string) (*DB, error) {
 		}
 	}
 
+	if root != "" {
+		filesDir = filepath.Clean(root)
+	}
 	return &DB{
 		sqlDB: conn,
 		databaseFile: func() string {

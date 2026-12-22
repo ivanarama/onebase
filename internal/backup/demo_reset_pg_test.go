@@ -38,7 +38,7 @@ func TestDemoResetPostgresRollbackKeepsPrimaryErrorAndForeignKeys(t *testing.T) 
 		}
 		db.Close()
 	})
-	db.SetFilesDir(filesDir)
+	db.SetFilesDirForTest(filesDir)
 	if err := os.MkdirAll(filesDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
