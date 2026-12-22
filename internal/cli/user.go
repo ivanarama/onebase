@@ -625,25 +625,33 @@ func generatePassword(n int) (string, error) {
 	return string(b), nil
 }
 
-var userLinkCodeCmd = &cobra.Command{Use: "link-code <login>", Short: "Выдать одноразовый код привязки рабочего места на пять минут", Args: cobra.ExactArgs(1), RunE: runUserLink}
-var userLinkRevokeCmd = &cobra.Command{Use: "link-revoke <login> <key-id>", Short: "Отозвать ключ рабочего места", Args: cobra.ExactArgs(2), RunE: runUserLink}
+var userLinkCodeCmd = &cobra.Command{Use: "link-code <login>", Short: "Выдать одноразовый код привязки рабочего места на пять минут", Args: cobra.ExactArgs(1), RunE: runUserLinkCode}
+var userLinkRevokeCmd = &cobra.Command{Use: "link-revoke <login> <key-id>", Short: "Отозвать ключ рабочего места", Args: cobra.ExactArgs(2), RunE: runUserLinkRevoke}
 
-func runUserLink(cmd *cobra.Command, args []string) error {
+func runUserLinkCode(cmd *cobra.Command, args []string) error {
+	return runUserLink(cmd, args[0], nil)
+}
+
+func runUserLinkRevoke(cmd *cobra.Command, args []string) error {
+	return runUserLink(cmd, args[0], &args[1])
+}
+
+func runUserLink(cmd *cobra.Command, login string, revokeKey *string) error {
 	env, err := openUserEnv(cmd)
 	if err != nil {
 		return err
 	}
 	defer env.Close()
 	ctx := context.Background()
-	u, err := findUserByLogin(ctx, env.repo, args[0])
+	u, err := findUserByLogin(ctx, env.repo, login)
 	if err != nil {
 		return err
 	}
 	if err = env.db.EnsureAttachmentTable(ctx); err != nil {
 		return err
 	}
-	if len(args) == 2 {
-		return env.db.RevokeLinkKey(ctx, u.ID, args[1])
+	if revokeKey != nil {
+		return env.db.RevokeLinkKey(ctx, u.ID, *revokeKey)
 	}
 	code, err := env.db.IssueLinkCode(ctx, u.ID)
 	if err != nil {

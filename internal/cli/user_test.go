@@ -441,7 +441,9 @@ func TestUserLinkCode(t *testing.T) {
 	}
 	var out strings.Builder
 	cmd.SetOut(&out)
-	if err := runUserLink(cmd, []string{"admin"}); err != nil {
+	cmd.Args, cmd.RunE = userLinkCodeCmd.Args, userLinkCodeCmd.RunE
+	cmd.SetArgs([]string{"admin"})
+	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
 	if len(strings.TrimSpace(out.String())) != 36 {
