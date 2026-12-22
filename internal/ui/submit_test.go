@@ -46,6 +46,10 @@ func newSubmitTestServer(t *testing.T, entities []*metadata.Entity) (*Server, co
 func newSubmitTestServerOn(t *testing.T, db *storage.DB, entities []*metadata.Entity) *Server {
 	t.Helper()
 	ctx := context.Background()
+	// Для полей reference:_users таблица учётных записей нужна уже при миграции.
+	if err := auth.NewRepo(db).EnsureSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Migrate(ctx, entities); err != nil {
 		t.Fatal(err)
 	}

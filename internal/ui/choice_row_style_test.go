@@ -85,9 +85,6 @@ func newRowStyleFixture(t *testing.T, style *metadata.ChoiceRowStyle, module str
 	}
 	wh, _ := db.GetPredefinedIDStr(ctx, "Подразделения", "Склад")
 	repo := auth.NewRepo(db)
-	if err := repo.EnsureSchema(ctx); err != nil {
-		t.Fatal(err)
-	}
 	account := func(login, role string) *auth.User {
 		t.Helper()
 		u, err := repo.Create(ctx, login, "password1", login, false)
