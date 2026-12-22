@@ -5,6 +5,8 @@ description: Заведение заявок по замечаниям ревь�
 
 # Хвост ревью → заявки
 
+Применяй [правило самостоятельных технических решений](../technical-decisions.md) в пределах полномочий этого этапа.
+
 <!-- pp:review-routing-v1-consumer stage=tail -->
 <!-- pp:positive-review-v1-consumer stage=tail -->
 
