@@ -106,6 +106,13 @@ func newPublicToken() (string, error) {
 
 // PublishAttachment публикует вложение и возвращает токен.
 func (db *DB) PublishAttachment(ctx context.Context, attID uuid.UUID, opts PublishOptions) (string, error) {
+	a, err := db.GetAttachment(ctx, attID)
+	if err != nil {
+		return "", err
+	}
+	if a.Loc == AttachmentLink {
+		return "", ErrAttachmentLink
+	}
 	return db.publish(ctx, "attachment_id", attID, opts)
 }
 

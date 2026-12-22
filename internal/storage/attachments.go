@@ -29,9 +29,11 @@ type Attachment struct {
 	SizeBytes  int64     `json:"size_bytes"`
 	UploadedAt time.Time `json:"uploaded_at"`
 	UploadedBy string    `json:"uploaded_by"`
-	// Loc — где лежит содержимое: 'disk' (по умолчанию/легаси) или 's3'. Пусто в
+	// Loc — где лежит содержимое: 'disk' (по умолчанию/легаси) или 's3', 'link' — только метаданные. Пусто в
 	// строке = легаси до появления колонки → трактуется как disk. План 110, этап 2b.
-	Loc string `json:"-"`
+	Loc                               string    `json:"-"`
+	LinkPath, LinkOrigin, LinkGrantID string    `json:"-"`
+	LinkCapturedAt                    time.Time `json:"-"`
 }
 
 // SanitizeAttachmentName нормализует имя загружаемого файла, пришедшее из
@@ -125,14 +127,14 @@ func (db *DB) EnsureAttachmentTable(ctx context.Context) error {
 	if err := db.AddColumnIfMissing(ctx, "_attachments", "loc", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return fmt.Errorf("attachments: loc: %w", err)
 	}
-	return nil
+	return db.ensureAttachmentLinks(ctx)
 }
 
 // ListAttachments returns all attachments for a given owner.
 func (db *DB) ListAttachments(ctx context.Context, ownerKind, ownerName string, ownerID uuid.UUID) ([]Attachment, error) {
 	d := db.dialect
 	q := fmt.Sprintf(`
-		SELECT id, owner_kind, owner_name, owner_id, filename, mime_type, size_bytes, uploaded_at, uploaded_by, loc
+		SELECT id, owner_kind, owner_name, owner_id, filename, mime_type, size_bytes, uploaded_at, uploaded_by, loc, link_path, link_origin, link_grant_id, link_captured_at
 		FROM _attachments
 		WHERE owner_kind=%s AND owner_id=%s
 		ORDER BY uploaded_at DESC
@@ -295,7 +297,7 @@ func stagePutAttachmentS3(ctx context.Context, store BlobObjectStore, key, mime 
 func (db *DB) GetAttachment(ctx context.Context, id uuid.UUID) (*Attachment, error) {
 	d := db.dialect
 	q := fmt.Sprintf(`
-		SELECT id, owner_kind, owner_name, owner_id, filename, mime_type, size_bytes, uploaded_at, uploaded_by, loc
+		SELECT id, owner_kind, owner_name, owner_id, filename, mime_type, size_bytes, uploaded_at, uploaded_by, loc, link_path, link_origin, link_grant_id, link_captured_at
 		FROM _attachments WHERE id=%s
 	`, d.Placeholder(1))
 	row := db.QueryRow(ctx, q, idArg(d, id))
@@ -310,6 +312,9 @@ func (db *DB) OpenAttachment(ctx context.Context, id uuid.UUID) (io.ReadSeekClos
 	a, err := db.GetAttachment(ctx, id)
 	if err != nil {
 		return nil, nil, err
+	}
+	if a.Loc == AttachmentLink {
+		return nil, nil, ErrAttachmentLink
 	}
 	if a.SizeBytes < 0 {
 		return nil, nil, fmt.Errorf("attachments: attachment %s has negative size %d", a.ID, a.SizeBytes)
@@ -359,6 +364,9 @@ func (db *DB) MaterializeAttachment(ctx context.Context, id uuid.UUID) (string, 
 	a, err := db.GetAttachment(ctx, id)
 	if err != nil {
 		return "", nil, nil, err
+	}
+	if a.Loc == AttachmentLink {
+		return "", nil, nil, ErrAttachmentLink
 	}
 	if a.Loc == FileStorageS3 {
 		dir, err := db.downloadAttachmentTemp(ctx, a)
@@ -500,6 +508,7 @@ func (db *DB) DeleteAttachment(ctx context.Context, id uuid.UUID) error {
 	}
 	var remove func()
 	switch a.Loc {
+	case AttachmentLink: // No server file to remove.
 	case FileStorageS3:
 		if db.blobStore == nil {
 			return fmt.Errorf("attachments: вложение %s в S3, но клиент S3 не сконфигурирован — удаление невозможно", id)
@@ -521,7 +530,7 @@ func (db *DB) DeleteAttachment(ctx context.Context, id uuid.UUID) error {
 	if _, err = db.Exec(ctx, q, idArg(d, id)); err != nil {
 		return err
 	}
-	if !DeferUntilTxCommit(ctx, remove) {
+	if remove != nil && !DeferUntilTxCommit(ctx, remove) {
 		remove()
 	}
 	return nil
@@ -532,13 +541,16 @@ type attachmentScanner interface{ Scan(dest ...any) error }
 
 func scanAttachment(row attachmentScanner) (*Attachment, error) {
 	var idStr, ownerIDStr string
-	var uploadedAtRaw any
+	var uploadedAtRaw, captured any
 	var a Attachment
-	if err := row.Scan(&idStr, &a.OwnerKind, &a.OwnerName, &ownerIDStr, &a.Filename, &a.MimeType, &a.SizeBytes, &uploadedAtRaw, &a.UploadedBy, &a.Loc); err != nil {
+	if err := row.Scan(&idStr, &a.OwnerKind, &a.OwnerName, &ownerIDStr, &a.Filename, &a.MimeType, &a.SizeBytes, &uploadedAtRaw, &a.UploadedBy, &a.Loc, &a.LinkPath, &a.LinkOrigin, &a.LinkGrantID, &captured); err != nil {
 		return nil, err
 	}
 	if err := validateAttachmentOwnerName(a.OwnerName); err != nil {
 		return nil, err
+	}
+	if captured != nil {
+		a.LinkCapturedAt = parseAuditTime(captured)
 	}
 	a.UploadedAt = parseAuditTime(uploadedAtRaw)
 	id, err := uuid.Parse(idStr)

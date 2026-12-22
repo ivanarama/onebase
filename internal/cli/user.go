@@ -164,7 +164,7 @@ func init() {
 	user2FACmd.AddCommand(user2FASelfEnrollCmd)
 	user2FAResetCmd.Flags().BoolVar(&user2FAResetForce, "force", false,
 		"снять фактор, даже если после этого войти не сможет никто")
-	userCmd.AddCommand(userListCmd, userAddCmd, userPasswdCmd, userRmCmd, userShowInListCmd, userRoleCmd, user2FACmd)
+	userCmd.AddCommand(userLinkCodeCmd, userLinkRevokeCmd, userListCmd, userAddCmd, userPasswdCmd, userRmCmd, userShowInListCmd, userRoleCmd, user2FACmd)
 	rootCmd.AddCommand(userCmd)
 }
 
@@ -623,4 +623,32 @@ func generatePassword(n int) (string, error) {
 		b[i] = passwordAlphabet[idx.Int64()]
 	}
 	return string(b), nil
+}
+
+var userLinkCodeCmd = &cobra.Command{Use: "link-code <login>", Short: "Выдать одноразовый код привязки рабочего места на пять минут", Args: cobra.ExactArgs(1), RunE: runUserLink}
+var userLinkRevokeCmd = &cobra.Command{Use: "link-revoke <login> <key-id>", Short: "Отозвать ключ рабочего места", Args: cobra.ExactArgs(2), RunE: runUserLink}
+
+func runUserLink(cmd *cobra.Command, args []string) error {
+	env, err := openUserEnv(cmd)
+	if err != nil {
+		return err
+	}
+	defer env.Close()
+	ctx := context.Background()
+	u, err := findUserByLogin(ctx, env.repo, args[0])
+	if err != nil {
+		return err
+	}
+	if err = env.db.EnsureAttachmentTable(ctx); err != nil {
+		return err
+	}
+	if len(args) == 2 {
+		return env.db.RevokeLinkKey(ctx, u.ID, args[1])
+	}
+	code, err := env.db.IssueLinkCode(ctx, u.ID)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(cmd.OutOrStdout(), code)
+	return err
 }
