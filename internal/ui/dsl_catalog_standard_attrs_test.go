@@ -15,8 +15,23 @@ func TestDSLCatalogStandardAttrs(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		dir := t.TempDir()
 		for path, body := range map[string]string{
-			"catalogs/кат.yaml":     "name: Кат\nhierarchical: true\nfields:\n  - {name: Наименование, type: string}\n",
-			"catalogs/вид.yaml":     "name: Вид\nfields:\n  - {name: ПометкаУдаления, type: string}\n",
+			"catalogs/кат.yaml":  "name: Кат\nhierarchical: true\nfields:\n  - {name: Наименование, type: string}\n",
+			"catalogs/вид.yaml":  "name: Вид\nfields:\n  - {name: ПометкаУдаления, type: string}\n",
+			"catalogs/узлы.yaml": "name: Узлы\nhierarchical: true\nfields:\n  - {name: Наименование, type: string}\n",
+			"src/узлы.posting.os": `Процедура ПриСозданииНового(Объект)
+ Объект.ЭтоГруппа = Истина;
+ Объект.Parent = Неопределено;
+КонецПроцедуры`,
+			"processors/создание.yaml": "name: Создание\n",
+			"src/создание.proc.os": `Процедура Выполнить()
+ У = Справочники.Узлы.Создать();
+ Сообщить(У.ЭтоГруппа);
+ Сообщить(У.IsFolder);
+ Сообщить(У.Родитель = Неопределено);
+ У.Наименование = "Корень";
+ У.Записать();
+ Сообщить(У.ЭтоГруппа);
+КонецПроцедуры`,
 			"processors/проба.yaml": "name: Проба\n",
 			"src/проба.proc.os": `Процедура Выполнить()
  Г = Справочники.Кат.Создать();
@@ -88,6 +103,7 @@ func TestDSLCatalogStandardAttrs(t *testing.T) {
 				t.Fatalf("%s: %v / %v, got %q want %q", proc, err, failure, got, want)
 			}
 		}
+		run("Создание", "true", "true", "true", "true")
 		run("Проба", "false", "false", "true", "true", "true", "true", "Группа", "true", "Группа", "false", "true", "false", "true", "false", "false", "поле", "false", "true")
 		if _, err := db.Exec(ctx, "UPDATE кат SET deletion_mark = TRUE"); err != nil {
 			t.Fatal(err)

@@ -99,12 +99,32 @@ func (f *catFactory) NewCatalogObject(entity *metadata.Entity) any {
 	if res.DSLError != "" {
 		interpreter.RaiseUserError("ПриСозданииНового(" + entity.Name + "): " + res.DSLError)
 	}
-	return &catWriter{
+	w := &catWriter{
 		s:      f.s,
 		ctxSrc: f.ctxSrc,
 		entity: entity,
 		obj:    res.Object,
 	}
+	if entity.Hierarchical {
+		// ПриСозданииНового выполняется до создания обёртки. Учитываем
+		// и явное Неопределено, не меняя Fields и порядок имён в storage.
+		hookField := func(ru, en string) string {
+			for _, name := range []string{ru, en} {
+				if findObjectAttributeField(entity, name) != nil {
+					continue
+				}
+				for key := range res.Object.Fields {
+					if strings.EqualFold(key, name) {
+						return key
+					}
+				}
+			}
+			return ""
+		}
+		w.standard.folderField = hookField("ЭтоГруппа", "IsFolder")
+		w.standard.parentField = hookField("Родитель", "Parent")
+	}
+	return w
 }
 
 func (f *catFactory) LoadCatalogObject(entity *metadata.Entity, uuidStr string) (any, error) {
