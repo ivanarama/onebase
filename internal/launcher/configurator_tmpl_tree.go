@@ -2,7 +2,22 @@ package launcher
 
 // ── Tree tab ──────────────────────────────────────────────────────────────────
 
-const cfgTabTree = `{{define "tab-tree"}}
+const cfgTabTree = `{{define "entity-panel"}}
+<div class="cfg-panel" id="e-{{.Item.Name}}">
+  {{if .Document}}
+    <div class="panel-title">📃 {{.Item.Name}}
+      {{if .Item.Posting}}<span style="background:#dbeafe;color:#1d4ed8;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px">{{t .Lang "проводится"}}</span>{{end}}
+    </div>
+    <div class="panel-kind">{{t .Lang "Документ"}}</div>
+  {{else}}
+    <div class="panel-title">📄 {{.Item.Name}}</div>
+    <div class="panel-kind">{{t .Lang "Справочник"}}</div>
+  {{end}}
+    {{template "entity-detail" (dict "Entity" .Item "BaseID" $.Base.ID "ConfigSource" $.Base.ConfigSource "ModuleSaved" $.ModuleSaved "ModuleSavedEntity" $.ModuleSavedEntity "AllEntityNames" $.AllEntityNames "AllEnumNames" $.AllEnumNames "FieldsSaved" $.FieldsSaved "FieldsSavedEntity" $.FieldsSavedEntity "ManagedForms" $.ManagedForms "Lang" $.Lang "AvailableLangs" $.AvailableLangs)}}
+</div>
+{{end}}
+
+{{define "tab-tree"}}
 <div class="cfg-split">
 
 {{/* ── Left panel ── */}}
@@ -218,6 +233,10 @@ const cfgTabTree = `{{define "tab-tree"}}
 
 {{/* ── Right panel ── */}}
 <div class="cfg-right">
+  <div id="cfg-panel-status" role="status" hidden>
+    <span data-error="{{t .Lang "Ошибка загрузки конфигурации"}}" data-loading="{{t .Lang "Загрузка..."}}"></span>
+    <button type="button" hidden>{{t .Lang "Повторить"}}</button>
+  </div>
 
   {{/* Admin panel (loaded via AJAX) */}}
   <div class="cfg-panel" id="panel-admin" style="overflow-y:auto"></div>
@@ -288,27 +307,6 @@ const cfgTabTree = `{{define "tab-tree"}}
   <div style="color:#aaa;padding:60px 20px;text-align:center">
     <div style="font-size:36px;margin-bottom:10px">📭</div>
     <div>{{t $.Lang "Используйте «+» слева для добавления объектов конфигурации."}}</div>
-  </div>
-  {{end}}
-
-  {{/* Catalogs */}}
-  {{range .Catalogs}}
-  <div class="cfg-panel" id="e-{{.Name}}">
-    <div class="panel-title">📄 {{.Name}}</div>
-    <div class="panel-kind">{{t $.Lang "Справочник"}}</div>
-    {{template "entity-detail" (dict "Entity" . "BaseID" $.Base.ID "ConfigSource" $.Base.ConfigSource "ModuleSaved" $.ModuleSaved "ModuleSavedEntity" $.ModuleSavedEntity "AllEntityNames" $.AllEntityNames "AllEnumNames" $.AllEnumNames "FieldsSaved" $.FieldsSaved "FieldsSavedEntity" $.FieldsSavedEntity "ManagedForms" $.ManagedForms "Lang" $.Lang "AvailableLangs" $.AvailableLangs)}}
-  </div>
-  {{end}}
-
-  {{/* Documents */}}
-  {{range .Docs}}
-  <div class="cfg-panel" id="e-{{.Name}}">
-    <div class="panel-title">
-      📃 {{.Name}}
-      {{if .Posting}}<span style="background:#dbeafe;color:#1d4ed8;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px">{{t $.Lang "проводится"}}</span>{{end}}
-    </div>
-    <div class="panel-kind">{{t $.Lang "Документ"}}</div>
-    {{template "entity-detail" (dict "Entity" . "BaseID" $.Base.ID "ConfigSource" $.Base.ConfigSource "ModuleSaved" $.ModuleSaved "ModuleSavedEntity" $.ModuleSavedEntity "AllEntityNames" $.AllEntityNames "AllEnumNames" $.AllEnumNames "FieldsSaved" $.FieldsSaved "FieldsSavedEntity" $.FieldsSavedEntity "ManagedForms" $.ManagedForms "Lang" $.Lang "AvailableLangs" $.AvailableLangs)}}
   </div>
   {{end}}
 
@@ -2001,23 +1999,7 @@ const cfgTabTree = `{{define "tab-tree"}}
   </div>{{/* end ot-modules */}}
 
 </div>{{/* end obj-editor */}}
-<script>
-// issue #132 фаза 2: «открыть в редакторе» из дерева файлов — выделить объект по
-// selectedTreeId надёжно (по готовности DOM, самодостаточно — не зависит от
-// автовыбора в configurator.js).
-(function(){
-  var id=(window.__cfg&&window.__cfg.selectedTreeId)||''; if(!id)return;
-  function go(){
-    var n=document.querySelector('.cfg-item[data-id="'+String(id).replace(/["\\]/g,'')+'"]');
-    if(!n)return;
-    var grp=n.closest('details.cfg-tree'); if(grp)grp.open=true;
-    if(typeof selItem==='function')selItem(n);
-    try{n.scrollIntoView({block:'center'});}catch(e){}
-    n.style.outline='2px solid #f59e0b'; setTimeout(function(){n.style.outline='';},1600);
-  }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go();
-})();
-</script>
+
 {{end}}`
 
 // ── Register detail (editable) ────────────────────────────────────────────────
