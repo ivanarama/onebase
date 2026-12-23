@@ -85,6 +85,8 @@ type Config struct {
 }
 
 type Server struct {
+	// Supplied only by an authenticated native transport. Nil until plan 178 B.
+	linkSession            func(*http.Request) (storage.LinkSession, bool)
 	reg                    *runtime.Registry
 	store                  *storage.DB
 	interp                 *interpreter.Interpreter
@@ -603,6 +605,8 @@ func (s *Server) Mount(r chi.Router) {
 	// Attachments
 	r.Get("/ui/{kind}/{entity}/{id}/attachments", s.attachmentsList)
 	r.Post("/ui/{kind}/{entity}/{id}/attachments", s.attachmentUpload)
+	r.Post("/ui/{kind}/{entity}/{id}/attachments/link", s.attachmentLink)
+	r.Post("/ui/attachment-links/{operation}", s.linkControl)
 	r.Get("/ui/attachments/{aid}/download", s.attachmentDownload)
 	r.Post("/ui/attachments/{aid}/delete", s.attachmentDelete)
 

@@ -2911,7 +2911,7 @@ const tplForm = `
      сохранённой записи объекта (не новая, не попап, не обработка). */}}
 {{define "ob-attachments"}}
 {{if and (not .IsNew) (not .IsPopup) (not .IsProcessor)}}
-<div class="card" style="margin-top:16px" data-ob-attachments data-attachments-url="/ui/{{lower (str .Entity.Kind)}}/{{.Entity.Name}}/{{.ID}}/attachments">
+<div class="card" style="margin-top:16px" data-ob-attachments data-snapshot="{{t $.Lang "На момент добавления"}}" data-other="{{t $.Lang "Добавлено на другом рабочем месте"}}" data-attachments-url="/ui/{{lower (str .Entity.Kind)}}/{{.Entity.Name}}/{{.ID}}/attachments">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
     <h3 style="margin:0;font-size:14px;font-weight:600;color:#374151">{{t $.Lang "Вложения"}}</h3>
     <span id="att-count" style="color:#94a3b8;font-size:12px"></span>

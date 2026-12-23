@@ -1219,3 +1219,28 @@ func TestImportUniversal_ПересобираетПолнотекстовыйИ�
 		t.Fatalf("восстановленная база не ищет по своим данным: %+v", hits)
 	}
 }
+
+func TestUniversalLinkMetadata(t *testing.T) {
+	ctx := t.Context()
+	src := newSQLite(t, "link-src")
+	if err := src.EnsureAttachmentTable(ctx); err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.New()
+	if _, err := src.Exec(ctx, `INSERT INTO _attachments(id,owner_kind,owner_name,owner_id,filename,size_bytes,loc,link_path,link_origin,link_grant_id)
+ VALUES ($1,'catalog','Товары',$2,'local.pdf',999,'link','/no/server/local.pdf',$3,$4)`, id.String(), uuid.NewString(), uuid.NewString(), uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := ExportUniversal(ctx, src, "file", testConfigDir(t), "", "links", &buf); err != nil {
+		t.Fatal(err)
+	}
+	dst := newSQLite(t, "link-dst")
+	if _, err := ImportUniversal(ctx, dst, "file", t.TempDir(), "", bytes.NewReader(buf.Bytes()), int64(buf.Len())); err != nil {
+		t.Fatal(err)
+	}
+	a, err := dst.GetAttachment(ctx, id)
+	if err != nil || a.Loc != "link" || a.LinkPath != "/no/server/local.pdf" || a.SizeBytes != 999 {
+		t.Fatalf("%+v %v", a, err)
+	}
+}

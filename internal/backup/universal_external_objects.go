@@ -140,6 +140,8 @@ func collectExportAttachmentObjects(ctx context.Context, db *storage.DB, expecte
 		source := fmt.Sprintf("_attachments row %d (%s)", rowNumber, id)
 		loc = strings.ToLower(strings.TrimSpace(loc))
 		switch loc {
+		case storage.AttachmentLink:
+			continue
 		case storage.FileStorageS3:
 			return fmt.Errorf("full export does not support S3 content: %s", source)
 		case "", storage.FileStorageDisk:
@@ -288,6 +290,8 @@ func collectUniversalArchiveExternalObjects(tmpDir string) (externalObjectSet, e
 			}
 			source := fmt.Sprintf("_attachments row %d (%s)", rowNumber, id)
 			switch strings.ToLower(strings.TrimSpace(loc)) {
+			case storage.AttachmentLink:
+				return nil
 			case storage.FileStorageS3:
 				return fmt.Errorf("import: archive contains unsupported S3 content in %s", source)
 			case "", storage.FileStorageDisk:

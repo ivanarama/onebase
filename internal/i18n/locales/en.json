@@ -1,4 +1,6 @@
 {
+  "На момент добавления": "At the time of capture",
+  "Добавлено на другом рабочем месте": "Added on another workstation",
   "Укажите, включена ли аутентификация Windows": "Specify whether Windows authentication is enabled",
   "Доменный вход": "Domain sign-in",
   "Публичный HTTPS-адрес базы": "Public HTTPS URL of the base",

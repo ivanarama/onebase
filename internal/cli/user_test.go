@@ -431,3 +431,22 @@ func TestUserCLI_2FAReset(t *testing.T) {
 		t.Fatal("сброс для несуществующего логина должен вернуть ошибку")
 	}
 }
+
+func TestUserLinkCode(t *testing.T) {
+	cmd := userTestCmd(t, t.TempDir(), filepath.Join(t.TempDir(), "user.db"))
+	mustSet(t, cmd.Flags(), "admin", "true")
+	mustSet(t, cmd.Flags(), "generate", "true")
+	if err := runUserAdd(cmd, []string{"admin"}); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	cmd.SetOut(&out)
+	cmd.Args, cmd.RunE = userLinkCodeCmd.Args, userLinkCodeCmd.RunE
+	cmd.SetArgs([]string{"admin"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if len(strings.TrimSpace(out.String())) != 36 {
+		t.Fatal("expected a single pairing code")
+	}
+}
