@@ -47,7 +47,7 @@ func (h *handler) configuratorPanel(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if panel != nil {
-				http.Error(w, http.StatusText(409), 409)
+				http.Error(w, http.StatusText(http.StatusConflict), http.StatusConflict)
 				return
 			}
 			panel = &entityPanel{data, item, kind == 1}

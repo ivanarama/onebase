@@ -70,7 +70,11 @@ func TestConfiguratorLazyPanels(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer res.Body.Close()
+		defer func() {
+			if err := res.Body.Close(); err != nil {
+				t.Errorf("close response body: %v", err)
+			}
+		}()
 		raw, err := io.ReadAll(res.Body)
 		if err != nil {
 			t.Fatal(err)
@@ -133,11 +137,10 @@ func TestConfiguratorLazyPanels(t *testing.T) {
 }
 
 func TestConfiguratorLazyPanelsNode(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
+	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node unavailable")
 	}
-	if out, err := exec.CommandContext(t.Context(), node, "testdata/configurator_panel_test.js").CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(t.Context(), "node", "testdata/configurator_panel_test.js").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 }
