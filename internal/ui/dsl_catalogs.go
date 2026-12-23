@@ -278,9 +278,28 @@ func (w *catWriter) Set(name string, v any) {
 	if w.entity.Hierarchical && findObjectAttributeField(w.entity, name) == nil {
 		switch strings.ToLower(name) {
 		case "этогруппа", "isfolder":
+			w.dropStandardAlias(name, "ЭтоГруппа", "IsFolder")
 			w.standard.folderField = name
 		case "родитель", "parent":
+			w.dropStandardAlias(name, "Родитель", "Parent")
 			w.standard.parentField = name
+		}
+	}
+}
+
+// После записи Fields сохраняется, а storage выбирает ключ по приоритету имён.
+// Убираем прежнее имя только у служебного реквизита.
+func (w *catWriter) dropStandardAlias(name, ru, en string) {
+	other := ru
+	if strings.EqualFold(name, ru) {
+		other = en
+	}
+	if findObjectAttributeField(w.entity, other) != nil {
+		return
+	}
+	for key := range w.obj.Fields {
+		if strings.EqualFold(key, other) {
+			delete(w.obj.Fields, key)
 		}
 	}
 }

@@ -38,12 +38,17 @@ func TestDSLCatalogStandardAttrs(t *testing.T) {
  Сообщить(О.Родитель = Г.Ссылка);
  Сообщить(О["Parent"].ПолучитьОбъект().Наименование);
  Сообщить(О.DeletionMark);
- Т.Родитель = Неопределено;
+ Т.Parent = Неопределено;
+ Сообщить(Т.Родитель = Неопределено);
  Т.Записать();
  Сообщить(О.УдалитьЕслиНеИзменен());
  О.Прочитать();
  Сообщить(О.Parent.Пустая());
  О.Записать();
+ Г.IsFolder = Ложь;
+ Сообщить(Г.ЭтоГруппа);
+ Г.Записать();
+ Сообщить(Г.Ссылка.ПолучитьОбъект().ЭтоГруппа);
  В = Справочники.Вид.Создать();
  В.ПометкаУдаления = "поле";
  В.Записать();
@@ -83,7 +88,7 @@ func TestDSLCatalogStandardAttrs(t *testing.T) {
 				t.Fatalf("%s: %v / %v, got %q want %q", proc, err, failure, got, want)
 			}
 		}
-		run("Проба", "false", "false", "true", "true", "true", "true", "Группа", "true", "Группа", "false", "false", "true", "поле", "false", "true")
+		run("Проба", "false", "false", "true", "true", "true", "true", "Группа", "true", "Группа", "false", "true", "false", "true", "false", "false", "поле", "false", "true")
 		if _, err := db.Exec(ctx, "UPDATE кат SET deletion_mark = TRUE"); err != nil {
 			t.Fatal(err)
 		}
