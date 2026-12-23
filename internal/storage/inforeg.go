@@ -19,9 +19,13 @@ import (
 // record within the same second. Keep whole-second keys byte-compatible.
 func (db *DB) infoRegPeriodArg(p time.Time) any {
 	if db.IsSQLite() {
-		return p.UTC().Format("2006-01-02 15:04:05.999999999-07:00")
+		return sqliteInfoRegPeriod(p)
 	}
 	return p
+}
+
+func sqliteInfoRegPeriod(p time.Time) string {
+	return p.UTC().Format("2006-01-02 15:04:05.999999999-07:00")
 }
 
 // InfoRegGetExact reads the exact record by full primary key (dimensions, plus
