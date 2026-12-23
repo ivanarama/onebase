@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -290,6 +291,9 @@ func (mfl *ManagedFormLoader) parseYAML(data []byte, entityNameFallback string) 
 		el.Handlers = filtered
 		return true
 	})
+	if err := validateCopyLinks(form); err != nil {
+		return nil, err
+	}
 	// ValueTable attributes share one case-insensitive runtime namespace.
 	// Cross-collisions with entity/processor table parts are checked by the
 	// project loader once those declarations are available.
@@ -381,4 +385,39 @@ func toEventMap(in map[string]string) map[metadata.FormEventType]string {
 		}
 	}
 	return out
+}
+
+var copyLinkPath = regexp.MustCompile(`^/(?:[\p{L}\p{N}_-]+/)+$`)
+
+func validateCopyLinks(form *metadata.FormModule) error {
+	var buttons []*metadata.FormElement
+	form.Walk(func(el *metadata.FormElement) bool {
+		if el.CopyLink != nil {
+			buttons = append(buttons, el)
+		}
+		return true
+	})
+	if len(buttons) == 0 {
+		return nil
+	}
+	fields := make(map[string]bool)
+	form.Walk(func(field *metadata.FormElement) bool {
+		if field.Kind == metadata.FormElementField && field.ReadOnly && !field.Conceal && !field.Multiline {
+			fields[field.DataPath] = true
+		}
+		return true
+	})
+	for _, el := range buttons {
+		link := el.CopyLink
+		if form.Kind != "object" || el.Kind != metadata.FormElementButton || len(el.Handlers) != 0 {
+			return fmt.Errorf("copy_link: %s должен быть кнопкой формы объекта без серверных событий", el.Name)
+		}
+		if !copyLinkPath.MatchString(link.Path) || strings.TrimSpace(link.Field) == "" {
+			return fmt.Errorf("copy_link: для %s укажите field и локальный path вида /hs/requests/", el.Name)
+		}
+		if !fields["Объект."+link.Field] {
+			return fmt.Errorf("copy_link: для %s требуется однострочное поле Объект.%s с readonly: true", el.Name, link.Field)
+		}
+	}
+	return nil
 }

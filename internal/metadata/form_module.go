@@ -194,6 +194,12 @@ const (
 	FormLayoutManaged = "managed"
 )
 
+// FormCopyLink describes a same-origin URL with one field as its last path segment.
+type FormCopyLink struct {
+	Path  string `yaml:"path"`
+	Field string `yaml:"field"`
+}
+
 // FormElement represents a single form element (field, button, etc.)
 type FormElement struct {
 	ID   string          `yaml:"id,omitempty"`
@@ -291,10 +297,11 @@ type FormElement struct {
 	// `mask` — это regexp, и переиспользовать его под шаблон значило бы сломать
 	// уже написанные проверки. Заполнители: 0 — цифра, X — буква, * — цифра или
 	// буква; остальные символы литеральные.
-	InputMask string `yaml:"input_mask,omitempty"`
-	AccessKey string `yaml:"accesskey,omitempty"` // HTML accesskey для браузерной активации (Alt/Option+клавиша)
-	HotKey    string `yaml:"hotkey,omitempty"`    // runtime shortcut для кнопок формы (F2/F4/F7/F8/F9/F10)
-	Multiline bool   `yaml:"multiline,omitempty"` // обычное поле ввода рендерится как textarea
+	InputMask string        `yaml:"input_mask,omitempty"`
+	AccessKey string        `yaml:"accesskey,omitempty"` // HTML accesskey для браузерной активации (Alt/Option+клавиша)
+	CopyLink  *FormCopyLink `yaml:"copy_link,omitempty"`
+	HotKey    string        `yaml:"hotkey,omitempty"`    // runtime shortcut для кнопок формы (F2/F4/F7/F8/F9/F10)
+	Multiline bool          `yaml:"multiline,omitempty"` // обычное поле ввода рендерится как textarea
 	// ChoiceContext — что вызывающая форма передаёт в подбор: «имя параметра» →
 	// «путь к значению на форме» (Объект.Филиал, реквизит формы). Аналог
 	// параметров выбора в 1С: форма выбора и область просмотра в ней обязаны
