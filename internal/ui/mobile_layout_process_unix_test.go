@@ -8,7 +8,7 @@ import (
 	"syscall"
 )
 
-func startMobileBrowserProcess(cmd *exec.Cmd) (func() error, error) {
+func startMobileCommand(cmd *exec.Cmd) (func() error, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return nil, err
