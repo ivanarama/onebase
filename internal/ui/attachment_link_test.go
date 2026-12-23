@@ -2,7 +2,6 @@ package ui
 
 import (
 	"bytes"
-	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
@@ -106,7 +105,7 @@ func TestAttachmentLinkHTTP(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 	vars := map[string]any{}
-	s.registerAttachmentBuiltins(vars, func() context.Context { return auth.ContextWithUser(ctx, user) })
+	s.registerAttachmentBuiltins(vars, interpreter.NewTxState(auth.ContextWithUser(ctx, user)))
 	_, err = vars["ПутьКВложению"].(interpreter.BuiltinFunc)([]any{a.ID.String()}, "", 0)
 	if !errors.Is(err, storage.ErrAttachmentLink) {
 		t.Fatal(err)
