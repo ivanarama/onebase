@@ -195,14 +195,11 @@ func sandboxConcatValues(ec *execCtx, operation string, left, right any, line in
 		maxDecimal = ec.maxDecimalExpansion
 	}
 	requireSafeSandboxFormattingValueLimits(operation, []any{left, right}, maxDecimal, maxBytes, line)
-	format := func(value any) string {
-		if s, ok := value.(string); ok {
-			return s
-		}
-		return fmt.Sprintf("%v", value)
+	checkName := func(name any) {
+		requireSafeSandboxFormattingValueLimits(operation, []any{name}, maxDecimal, maxBytes, line)
 	}
-	leftString := format(left)
-	rightString := format(right)
+	leftString := dslString(left, checkName)
+	rightString := dslString(right, checkName)
 	if maxBytes > 0 {
 		requireSandboxStringLength(operation, len(leftString), maxBytes, line)
 		requireSandboxStringLength(operation, len(rightString), maxBytes, line)
