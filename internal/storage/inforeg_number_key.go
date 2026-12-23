@@ -245,12 +245,25 @@ func physicalDimWhere(d Dialect, ir *metadata.InfoRegister, dimKey map[string]an
 
 func (db *DB) infoRegHasEquivalentLegacyKey(ctx context.Context, ir *metadata.InfoRegister,
 	canonical map[string]any, period *time.Time) (bool, error) {
+	return db.equivalentNumberKey(ctx, ir, InfoRegEditKey{Dimensions: canonical, Period: period}, false)
+}
+
+func (db *DB) equivalentNumberKey(ctx context.Context, ir *metadata.InfoRegister, key InfoRegEditKey, edit bool) (bool, error) {
+	canonical, period := key.Dimensions, key.Period
 	var numberFields []metadata.Field
 	var selectCols []string
 	var conditions []string
 	var args []any
 	idx := 1
-	if ir.Periodic {
+	if edit && ir.Periodic {
+		w, a, err := db.infoRegEditPeriodWhere(ir, key, idx)
+		if err != nil {
+			return false, err
+		}
+		conditions = append(conditions, strings.TrimPrefix(w, " AND "))
+		args = append(args, a...)
+		idx += len(a)
+	} else if ir.Periodic {
 		conditions = append(conditions, "period = "+db.dialect.Placeholder(idx))
 		args = append(args, *period)
 		idx++
@@ -259,6 +272,13 @@ func (db *DB) infoRegHasEquivalentLegacyKey(ctx context.Context, ir *metadata.In
 		if field.Type == metadata.FieldTypeNumber {
 			numberFields = append(numberFields, field)
 			selectCols = append(selectCols, metadata.ColumnName(field))
+			continue
+		}
+		if edit && field.Type == metadata.FieldTypeDate {
+			w, a := db.infoRegEditDimWhere(&metadata.InfoRegister{Dimensions: []metadata.Field{field}}, canonical, idx)
+			conditions = append(conditions, w)
+			args = append(args, a...)
+			idx += len(a)
 			continue
 		}
 		conditions = append(conditions, fmt.Sprintf("%s = %s", metadata.ColumnName(field), db.dialect.Placeholder(idx)))
