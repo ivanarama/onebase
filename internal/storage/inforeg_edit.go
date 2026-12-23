@@ -58,7 +58,8 @@ func (db *DB) InfoRegEdit(ctx context.Context, ir *metadata.InfoRegister, e Info
 		if err := db.LockInfoRegisterForPolicyWrite(tx, ir); err != nil {
 			return err
 		}
-		src, err := db.InfoRegReadForEdit(tx, ir, e.Source, e.Read)
+		rawResources := make(map[string]any, len(ir.Resources))
+		src, err := db.infoRegReadForEdit(tx, ir, e.Source, e.Read, rawResources)
 		if err != nil {
 			return err
 		}
@@ -140,7 +141,7 @@ func (db *DB) InfoRegEdit(ctx context.Context, ir *metadata.InfoRegister, e Info
 		if err != nil {
 			return err
 		}
-		if err = db.writeEdit(tx, ir, target, src.Row, e.Resources, rev.String(), same, where, args); err != nil {
+		if err = db.writeEdit(tx, ir, target, rawResources, e.Resources, rev.String(), same, where, args); err != nil {
 			if errors.Is(err, ErrInfoRegConflict) && (e.Read != nil || e.Write != nil) {
 				return ErrInfoRegDenied
 			}
@@ -221,10 +222,10 @@ func (db *DB) writeEdit(ctx context.Context, ir *metadata.InfoRegister, key Info
 	for _, f := range ir.Resources {
 		v, ok := patch[f.Name]
 		if !ok {
-			if same {
-				continue
+			if !same {
+				add(metadata.ColumnName(f), old[f.Name])
 			}
-			v = old[f.Name]
+			continue
 		}
 		v, err := normalizeRegField(db.dialect, f, v)
 		if err != nil {

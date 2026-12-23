@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -135,5 +136,29 @@ func TestInfoRegEditTypedMatrix(t *testing.T) {
 		e.CanDelete = true
 		require.NoError(t, db.InfoRegEdit(ctx, ir, e, nil))
 		require.Equal(t, "A", readRevision(t, db, ir, e.Target).Row["Value"])
+	})
+}
+
+func TestInfoRegEditMovePreservesProtectedNumber(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := t.Context()
+		ir := revisionRegister("EditProtectedNumber")
+		ir.Resources[0] = metadata.Field{ID: "value", Name: "Value", Type: metadata.FieldTypeNumber, Length: 10, Scale: 3}
+		require.NoError(t, db.MigrateInfoRegisters(ctx, []*metadata.InfoRegister{ir}))
+		a := storage.InfoRegEditKey{Dimensions: map[string]any{"Key": "A"}}
+		b := storage.InfoRegEditKey{Dimensions: map[string]any{"Key": "B"}}
+		require.NoError(t, db.InfoRegSet(ctx, ir, a.Dimensions, map[string]any{"Value": "1.235"}, nil))
+		ir.Resources[0].Scale = 2
+		require.NoError(t, db.MigrateInfoRegisters(ctx, []*metadata.InfoRegister{ir}))
+		src := readRevision(t, db, ir, a)
+		if db.IsSQLite() {
+			require.Equal(t, "1.235", fmt.Sprint(src.Row["Value"]))
+		}
+		require.NoError(t, db.InfoRegEdit(ctx, ir, storage.InfoRegEdit{
+			Source: a, Target: b, Revision: src.Revision,
+			CanRead: true, CanWrite: true, CanDelete: true,
+			Protected: map[string]bool{"Value": true},
+		}, nil))
+		require.Equal(t, src.Row["Value"], readRevision(t, db, ir, b).Row["Value"])
 	})
 }
