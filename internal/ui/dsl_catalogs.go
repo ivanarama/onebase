@@ -126,9 +126,11 @@ func (f *catFactory) LoadCatalogObject(entity *metadata.Entity, uuidStr string) 
 	if !ok {
 		return nil, fmt.Errorf("объект %s/%s: не прочитана версия", entity.Name, id)
 	}
+	f.s.maskRecord(ctx, entity, row)
 	return &catWriter{
 		s: f.s, ctxSrc: f.ctxSrc, entity: entity, obj: obj, loaded: true,
 		expectedVersion: &version,
+		standard:        catalogAttrs(row),
 	}, nil
 }
 
@@ -156,6 +158,7 @@ type catWriter struct {
 	loaded          bool
 	saved           bool
 	expectedVersion *int64
+	standard        catalogStandardAttrs
 	// assigned — реквизиты, присвоенные модулем в этой сессии: их чтение не
 	// маскируется, значение принадлежит текущей операции (план 88E).
 	assigned map[string]bool
@@ -178,6 +181,43 @@ func (w *catWriter) refResolver() *dslRefAttrResolver {
 	return w.resolver
 }
 
+// Снимок служебных колонок не попадает в Fields: простое чтение
+// не должно превращаться в присваивание при следующей записи.
+type catalogStandardAttrs struct {
+	deletionMark, isFolder bool
+	parentID               string
+	// До записи сохраняем чтение значений, присвоенных самим модулем.
+	folderField, parentField string
+}
+
+func catalogAttrs(row map[string]any) catalogStandardAttrs {
+	parent, _ := row["parent_id"].(string)
+	return catalogStandardAttrs{deletionMark: asBool(row["deletion_mark"]), isFolder: asBool(row["is_folder"]), parentID: parent}
+}
+
+func (w *catWriter) standardAttr(name string) (any, bool) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "пометкаудаления", "deletionmark":
+		return w.standard.deletionMark, true
+	case "этогруппа", "isfolder":
+		if w.entity.Hierarchical {
+			if w.standard.folderField != "" {
+				return w.obj.Get(w.standard.folderField), true
+			}
+			return w.standard.isFolder, true
+		}
+	case "родитель", "parent":
+		if w.entity.Hierarchical {
+			if w.standard.parentField != "" {
+				return w.obj.Get(w.standard.parentField), true
+			}
+			field := &metadata.Field{RefEntity: w.entity.Name}
+			return w.s.declaredEntityFieldValue(field, w.standard.parentID, w.refResolver()), true
+		}
+	}
+	return nil, false
+}
+
 // Get: имя табличной части → tpProxy, иначе значение поля шапки. Реквизит
 // прочитанного из БД объекта отдаётся по полевой политике роли (план 88E) —
 // значение, присвоенное самим модулем, возвращается как есть.
@@ -191,6 +231,9 @@ func (w *catWriter) Get(name string) any {
 	v := w.obj.Get(name)
 	field := findObjectAttributeField(w.entity, name)
 	if field == nil {
+		if std, ok := w.standardAttr(name); ok {
+			return std
+		}
 		if isSelfRefName(name) {
 			return w.selfRef(v)
 		}
@@ -232,11 +275,22 @@ func (w *catWriter) Set(name string, v any) {
 	}
 	w.assigned[strings.ToLower(strings.TrimSpace(name))] = true
 	w.obj.Set(name, v)
+	if w.entity.Hierarchical && findObjectAttributeField(w.entity, name) == nil {
+		switch strings.ToLower(name) {
+		case "этогруппа", "isfolder":
+			w.standard.folderField = name
+		case "родитель", "parent":
+			w.standard.parentField = name
+		}
+	}
 }
 
 func (w *catWriter) GetDynamicField(name string) (any, bool) {
-	if w == nil || w.entity == nil || w.obj == nil || findObjectAttributeField(w.entity, name) == nil {
+	if w == nil || w.entity == nil || w.obj == nil {
 		return nil, false
+	}
+	if findObjectAttributeField(w.entity, name) == nil {
+		return w.standardAttr(name)
 	}
 	return w.Get(name), true
 }
@@ -357,6 +411,8 @@ func (w *catWriter) write() error {
 		entity: w.entity.Name, id: w.obj.ID,
 		state: &entityHookXDTOState{loaded: w.loaded, assigned: w.assigned},
 	})
+	standard := w.standard
+	var savedVersion *int64
 	result, err := w.s.entitySvc.Save(hookCtx, entityservice.SaveRequest{
 		Entity:          w.entity,
 		ID:              w.obj.ID,
@@ -364,6 +420,28 @@ func (w *catWriter) write() error {
 		Fields:          w.obj.Fields,
 		TablePartRows:   w.obj.TablePartRows,
 		ExpectedVersion: w.expectedVersion,
+		// Читаем итог записи под блокировкой той же транзакции.
+		FinalPreflight: func(txCtx context.Context, obj *runtime.Object) error {
+			// Право записи не даёт права читать результат после смены владельца.
+			if err := w.s.checkDSLRowAccess(txCtx, w.entity, "read", obj.ID, nil); err != nil {
+				if errors.Is(err, interpreter.ErrRowAccessDenied) {
+					return nil
+				}
+				return err
+			}
+			row, err := w.s.store.GetByID(txCtx, w.entity.Name, obj.ID, w.entity)
+			if err != nil {
+				return err
+			}
+			version, ok := row["_version"].(int64)
+			if !ok {
+				return fmt.Errorf("объект %s/%s: не прочитана версия", w.entity.Name, obj.ID)
+			}
+			savedVersion = &version
+			w.s.maskRecord(txCtx, w.entity, row)
+			standard = catalogAttrs(row)
+			return nil
+		},
 		Preflight: func(txCtx context.Context, obj *runtime.Object) error {
 			if !isNew {
 				return nil
@@ -380,15 +458,18 @@ func (w *catWriter) write() error {
 	if result.DSLError != "" {
 		return fmt.Errorf("%s", result.DSLError)
 	}
-	// SaveResult carries the exact token read inside the write transaction.
-	// A post-commit reread could observe an unrelated concurrent writer and
-	// launder that newer token into this stale object wrapper.
-	version := result.Version
+	// Без права чтения доступен только токен самой записи.
+	if savedVersion == nil {
+		savedVersion = &result.Version
+	}
+	previousStandard := w.standard
+	w.standard = standard
 	wasSaved, previousVersion := w.saved, w.expectedVersion
 	w.saved = true
-	w.expectedVersion = &version
+	w.expectedVersion = savedVersion
 	storage.DeferUntilTxRollback(ctx, func() {
 		w.saved = wasSaved
+		w.standard = previousStandard
 		w.expectedVersion = previousVersion
 	})
 	return nil
@@ -412,6 +493,8 @@ func (w *catWriter) read() error {
 	}
 	fresh := loaded.(*catWriter)
 	w.obj = fresh.obj
+	w.standard = fresh.standard
+	w.resolver = nil
 	// Прочитанный объект целиком приехал из БД: присвоенного модулем в нём
 	// больше нет, а сохранённый признак снимал бы маску с реальных значений
 	// («Об.Телефон = ""; Об.Прочитать(); Сообщить(Об.Телефон)» отдавал реальный).
