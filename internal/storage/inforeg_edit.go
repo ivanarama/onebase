@@ -205,12 +205,9 @@ func (db *DB) writeEdit(ctx context.Context, ir *metadata.InfoRegister, key Info
 	}
 	if !same {
 		if ir.Periodic {
-			var value any = *key.Period
-			if db.IsSQLite() {
-				value = key.Period.UTC().Format("2006-01-02 15:04:05.999999999-07:00")
-				if key.PeriodText != "" {
-					value = key.PeriodText
-				}
+			value := db.infoRegPeriodArg(*key.Period)
+			if db.IsSQLite() && key.PeriodText != "" {
+				value = key.PeriodText
 			}
 			add("period", value)
 		}

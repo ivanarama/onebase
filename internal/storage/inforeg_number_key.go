@@ -53,7 +53,7 @@ func (db *DB) resolveInfoRegLastLookupKey(ctx context.Context, ir *metadata.Info
 		return raw, nil
 	}
 	where, args := physicalDimWhere(db.dialect, ir, raw, 1)
-	args = append(args, onDate)
+	args = append(args, db.infoRegPeriodArg(onDate))
 	query := fmt.Sprintf("SELECT 1 FROM %s WHERE %s AND period <= %s LIMIT 1",
 		metadata.InfoRegTableName(ir.Name), where, db.dialect.Placeholder(len(args)))
 	var one int
@@ -212,7 +212,7 @@ func (db *DB) infoRegPhysicalKeyExists(ctx context.Context, ir *metadata.InfoReg
 			return false, fmt.Errorf("info register %s is periodic: period is required", ir.Name)
 		}
 		where += " AND period = " + db.dialect.Placeholder(len(args)+1)
-		args = append(args, *period)
+		args = append(args, db.infoRegPeriodArg(*period))
 	} else if period != nil {
 		return false, fmt.Errorf("info register %s is non-periodic: period is not allowed", ir.Name)
 	}
@@ -265,7 +265,7 @@ func (db *DB) equivalentNumberKey(ctx context.Context, ir *metadata.InfoRegister
 		idx += len(a)
 	} else if ir.Periodic {
 		conditions = append(conditions, "period = "+db.dialect.Placeholder(idx))
-		args = append(args, *period)
+		args = append(args, db.infoRegPeriodArg(*period))
 		idx++
 	}
 	for _, field := range ir.Dimensions {

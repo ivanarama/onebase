@@ -422,7 +422,7 @@ func (db *DB) infoRegEditPeriodWhere(ir *metadata.InfoRegister, key InfoRegEditK
 		return " AND period = " + db.dialect.Placeholder(start), []any{*key.Period}, nil
 	}
 	p := key.Period.UTC()
-	return " AND period IN (" + db.dialect.Placeholder(start) + ", " + db.dialect.Placeholder(start+1) + ")", []any{p.Format(time.RFC3339Nano), p.Format("2006-01-02 15:04:05.999999999-07:00")}, nil
+	return " AND period IN (" + db.dialect.Placeholder(start) + ", " + db.dialect.Placeholder(start+1) + ")", []any{p.Format(time.RFC3339Nano), db.infoRegPeriodArg(p)}, nil
 }
 
 // DATE dimensions need the same lossless SQLite bind path as the period.

@@ -136,6 +136,23 @@ func TestInfoRegEditTypedMatrix(t *testing.T) {
 		e.CanDelete = true
 		require.NoError(t, db.InfoRegEdit(ctx, ir, e, nil))
 		require.Equal(t, "A", readRevision(t, db, ir, e.Target).Row["Value"])
+		dims := e.Target.Dimensions
+		check := func(period time.Time, want string) {
+			t.Helper()
+			row, err := db.InfoRegGetExact(ctx, ir, dims, &period)
+			require.NoError(t, err)
+			require.Equal(t, want, row["Value"])
+		}
+		check(next, "A")
+		require.NoError(t, db.InfoRegSet(ctx, ir, dims, map[string]any{"Value": "sibling"}, &p))
+		require.NoError(t, db.InfoRegSet(ctx, ir, dims, map[string]any{"Value": "updated"}, &next))
+		check(next, "updated")
+		check(p, "sibling")
+		require.NoError(t, db.InfoRegDelete(ctx, ir, dims, &next))
+		row, err := db.InfoRegGetExact(ctx, ir, dims, &next)
+		require.NoError(t, err)
+		require.Nil(t, row)
+		check(p, "sibling")
 	})
 }
 
