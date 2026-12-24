@@ -173,7 +173,8 @@ func TestManagedTableRowActionsBrowser(t *testing.T) {
 	s, ent, id := tpColumnsFixture(t, &metadata.FormElement{
 		Kind: metadata.FormElementGroupBox, Name: "Группа", ReadOnlyWhen: "Истина",
 		Children: []*metadata.FormElement{
-			{Kind: metadata.FormElementTablePart, Name: "Сетка", DataPath: "Объект.Строки"},
+			{Kind: metadata.FormElementTablePart, Name: "Сетка", DataPath: "Объект.Строки",
+				Handlers: map[metadata.FormEventType]string{metadata.FormEventOnRowActivated: "СеткаПриАктивизацииСтроки"}},
 			{Kind: metadata.FormElementTablePart, Name: "Простая", DataPath: "Объект.Строки", NoGrid: true},
 			{Kind: metadata.FormElementTablePart, Name: "Сводка", DataPath: "Форма.Итоги"},
 			{Kind: metadata.FormElementTablePart, Name: "Архив", DataPath: "Форма.Итоги", ReadOnly: true},
@@ -182,7 +183,7 @@ func TestManagedTableRowActionsBrowser(t *testing.T) {
 	ent.Forms[0].Attributes = []*metadata.FormAttribute{{Name: "Итоги", TypeRef: "ValueTable",
 		Columns: []*metadata.FormAttributeColumn{{Name: "Текст", TypeRef: "string"}}}}
 	data := measureManagedTables(t, browser, s, ent, id.String(), `<script>
-window.addEventListener('load', function() {
+window.addEventListener('load', async function() {
   const result = document.createElement('pre');
   try {
     const tables = Array.from(document.querySelectorAll('[data-ob-row-lock]'));
@@ -201,6 +202,30 @@ window.addEventListener('load', function() {
       check(!document.querySelector('[data-ob-tp="Архив"] .del-btn'), 'static summary unlocked');
     }
     verify(true);
+    const wait = () => new Promise(resolve => setTimeout(resolve, 450));
+    const lock = value => window.applyElementStates({readonly:{[tables[0].dataset.obElPath]:value}});
+    let activations = 0;
+    window.obFire = (name, event) => {
+      if (name === 'Сетка' && event === 'ПриАктивизацииСтроки') activations++;
+    };
+    window.applyTableParts({Строки:[{Количество:1},{Количество:2}]});
+    grid.grid.setActiveCell(0, 0);
+    await wait();
+    check(activations === 0, 'activation while locked');
+    lock(false);
+    grid.grid.resetActiveCell();
+    grid.grid.setActiveCell(0, 0);
+    await wait();
+    check(activations === 1, 'activation after unlock');
+    grid.grid.setActiveCell(1, 0);
+    lock(true);
+    lock(false);
+    await wait();
+    check(activations === 1, 'pending activation survived lock');
+    grid.grid.resetActiveCell();
+    grid.grid.setActiveCell(1, 0);
+    await wait();
+    check(activations === 2, 'cancelled row cannot be activated again');
     for (const locked of [false,true,false]) {
       const readonly = {};
       tables.forEach(t => readonly[t.dataset.obElPath] = locked);

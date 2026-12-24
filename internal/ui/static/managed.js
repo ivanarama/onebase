@@ -772,6 +772,7 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
           var view = host._obGridState;
           if (view && view.readOnly !== on) {
             view.readOnly = on;
+            if (on && view.cancelRowActivation) view.cancelRowActivation();
             view.grid.setOptions({editable: !on});
             window._obGrids[view.tpName] = window._obGridViews.find(function (v) {
               return v.tpName === view.tpName && !v.readOnly;
@@ -4954,7 +4955,13 @@ function obGridColumnIds(columns) {
       var actElName = div.getAttribute("data-sg-el") || tpName;
       var actTimer = null;
       var actLastRow = -1;
+      gridState.cancelRowActivation = function() {
+        clearTimeout(actTimer);
+        actTimer = null;
+        actLastRow = -1;
+      };
       var fireRowActivated = function(args) {
+        if (gridState.readOnly) return;
         var row = (args && typeof args.row === "number") ? args.row : -1;
         if (row < 0 || row === actLastRow) return;
         actLastRow = row;
@@ -4963,6 +4970,8 @@ function obGridColumnIds(columns) {
         var params = gridCellEventParams(tpName, {row: row, cell: (args && args.cell), item: item}, columns, dataView);
         if (actTimer) clearTimeout(actTimer);
         actTimer = setTimeout(function() {
+          actTimer = null;
+          if (gridState.readOnly) return;
           if (window.obFire) window.obFire(actElName, "ПриАктивизацииСтроки", params);
         }, 250);
       };
