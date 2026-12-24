@@ -134,6 +134,21 @@ func (e *env) GetAllVariables() map[string]any {
 // getTypeName returns the DSL type name for a value
 func getTypeName(v any) string {
 	v = unwrapReadOnly(v)
+	if name := knownTypeName(v); name != "" {
+		return name
+	}
+	return fmt.Sprintf("%T", v)
+}
+
+// DiagnosticTypeName возвращает имя типа DSL без подстановки внутреннего типа Go.
+func DiagnosticTypeName(v any) string {
+	if name := knownTypeName(unwrapReadOnly(v)); name != "" {
+		return name
+	}
+	return "неизвестный тип"
+}
+
+func knownTypeName(v any) string {
 	if IsUndefined(v) {
 		return "Неопределено"
 	}
@@ -166,7 +181,7 @@ func getTypeName(v any) string {
 			return name
 		}
 	}
-	return fmt.Sprintf("%T", v)
+	return ""
 }
 
 // dslTypeNamer реализуют значения, знающие своё имя типа в терминах DSL.

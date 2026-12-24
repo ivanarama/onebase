@@ -886,7 +886,7 @@ func (w *docWriter) fill(src any) error {
 		srcType = obj.Type
 		srcID = obj.ID
 	default:
-		return fmt.Errorf("ожидается ссылка или объект, получено %T", src)
+		return fmt.Errorf("ожидается ссылка или записанный объект документа или справочника, получено %s", interpreter.DiagnosticTypeName(src))
 	}
 	// UUID is allocated before the first write. The authoritative existence
 	// check is Fill's database read, using the caller's live transaction.
