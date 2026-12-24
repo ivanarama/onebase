@@ -289,7 +289,7 @@ func walkRoleMappings(root *yaml.Node, index *roleYAMLIndex, visit func(*yaml.No
 // с комментариями), отсутствующая добавляется в первое; неизвестные матрице
 // операции остаются на своих местах.
 func mergeRoleSectionEntries(sections []*yaml.Node, edit roleSectionEdit, index *roleYAMLIndex) error {
-	want, err := normalizedRoleWants(edit.perms)
+	want, err := normalizedRoleWants(edit)
 	if err != nil {
 		return err
 	}
@@ -305,7 +305,7 @@ func mergeRoleSectionEntries(sections []*yaml.Node, edit roleSectionEdit, index 
 			if keyNode.Kind != yaml.ScalarNode {
 				continue
 			}
-			folded := strings.ToLower(keyNode.Value)
+			folded := edit.spellingKey(keyNode.Value)
 			if previous, ok := spellings[folded]; ok && previous != keyNode.Value {
 				return fmt.Errorf("role YAML has case-ambiguous entities %q and %q", previous, keyNode.Value)
 			}
@@ -384,7 +384,7 @@ func mergeRoleSectionEntries(sections []*yaml.Node, edit roleSectionEdit, index 
 		}
 	}
 	sort.Slice(added, func(i, j int) bool {
-		return strings.ToLower(added[i].entity) < strings.ToLower(added[j].entity)
+		return edit.spellingKey(added[i].entity) < edit.spellingKey(added[j].entity)
 	})
 	for _, desired := range added {
 		sections[0].Content = append(sections[0].Content,
@@ -393,7 +393,16 @@ func mergeRoleSectionEntries(sections []*yaml.Node, edit roleSectionEdit, index 
 	return nil
 }
 
-func normalizedRoleWants(perms map[string][]string) (map[string]roleWanted, error) {
+// Для обработок auth различает имена даже при совпадении без учёта регистра.
+func (edit roleSectionEdit) spellingKey(name string) string {
+	if edit.kind == "processor" {
+		return name
+	}
+	return strings.ToLower(name)
+}
+
+func normalizedRoleWants(edit roleSectionEdit) (map[string]roleWanted, error) {
+	perms := edit.perms
 	entities := make([]string, 0, len(perms))
 	for entity := range perms {
 		if strings.TrimSpace(entity) != "" {
@@ -410,7 +419,7 @@ func normalizedRoleWants(perms map[string][]string) (map[string]roleWanted, erro
 	out := make(map[string]roleWanted, len(entities))
 	spellings := make(map[string]string, len(entities))
 	for _, entity := range entities {
-		folded := strings.ToLower(entity)
+		folded := edit.spellingKey(entity)
 		if previous, ok := spellings[folded]; ok && previous != entity {
 			return nil, fmt.Errorf("role matrix has case-ambiguous entities %q and %q", previous, entity)
 		}
@@ -813,7 +822,7 @@ func rolePermissionMapsEqual(left, right map[string][]string) bool {
 }
 
 func roleExpectedPermissionMap(current map[string][]string, edit roleSectionEdit) (map[string][]string, error) {
-	wants, err := normalizedRoleWants(edit.perms)
+	wants, err := normalizedRoleWants(edit)
 	if err != nil {
 		return nil, err
 	}
@@ -824,7 +833,7 @@ func roleExpectedPermissionMap(current map[string][]string, edit roleSectionEdit
 	spelling := map[string]string{}
 	used := map[string]bool{}
 	for entity, oldOps := range current {
-		folded := strings.ToLower(entity)
+		folded := edit.spellingKey(entity)
 		if previous, ok := spelling[folded]; ok && previous != entity {
 			return nil, fmt.Errorf("role YAML has case-ambiguous entities %q and %q", previous, entity)
 		}

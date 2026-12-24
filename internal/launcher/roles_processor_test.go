@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,12 +52,15 @@ func TestRoleProcessorEditorHTTP(t *testing.T) {
 					}
 					return files[path]
 				}
-				submit := func(mode, entity string) *httptest.ResponseRecorder {
+				submit := func(mode string, entities ...string) *httptest.ResponseRecorder {
 					form := url.Values{"name": {"Оператор"}, "orig_name": {"Оператор"}, "perm": {"catalog|Client|write"}}
 					if mode != "" {
 						form.Set("processor_mode", mode)
 					}
-					if entity != "" {
+					for _, entity := range entities {
+						if entity == "" {
+							continue
+						}
 						form.Add("perm", "processor|"+entity+"|run")
 					}
 					req := httptest.NewRequest("POST", "/bases/roles-editor/configurator/admin/roles/save", strings.NewReader(form.Encode()))
@@ -112,6 +116,37 @@ func TestRoleProcessorEditorHTTP(t *testing.T) {
 						}
 					})
 				}
+				t.Run("case-sensitive processor grants", func(t *testing.T) {
+					original := []byte("name: Оператор\npermissions: {processors: {Import: [run], import: [run]}}\n")
+					if err := h.saveRoleConfigFile(ctx, b, path, original, nil, "test", "Оператор"); err != nil {
+						t.Fatal(err)
+					}
+					for _, step := range []struct {
+						mode  string
+						names []string
+					}{
+						{"map", []string{"Import", "import"}},
+						{"map", []string{"import"}},
+						{"map", []string{"Import", "import"}},
+						{"deny", nil},
+					} {
+						if rec := submit(step.mode, step.names...); rec.Code != 200 {
+							t.Fatalf("%s %v: %d %s", step.mode, step.names, rec.Code, rec.Body.String())
+						}
+						data := read()
+						role, err := auth.ParseRole(data)
+						if err != nil {
+							t.Fatal(err)
+						}
+						for _, p := range []auth.Permission{role.Permissions, liveRole(t, h, "Оператор").Permissions} {
+							if processorEditorMode(p) != step.mode || len(p.Processors) != len(step.names) ||
+								auth.PermissionHas(p, "processor", "Import", "run") != slices.Contains(step.names, "Import") ||
+								auth.PermissionHas(p, "processor", "import", "run") != slices.Contains(step.names, "import") {
+								t.Fatalf("%s %v: %+v\n%s", step.mode, step.names, p, data)
+							}
+						}
+					}
+				})
 				t.Run("ambiguous YAML", func(t *testing.T) {
 					invalid := []byte("name: Оператор\npermissions: {processors: {}, processors_default: allow}\n")
 					if err := h.saveRoleConfigFile(ctx, b, path, invalid, nil, "test", "Оператор"); err != nil {
