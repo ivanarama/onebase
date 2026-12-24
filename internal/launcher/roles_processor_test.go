@@ -51,19 +51,66 @@ func TestRoleProcessorEditorHTTP(t *testing.T) {
 					}
 					return files[path]
 				}
-				save := func(mode string, selected bool) *httptest.ResponseRecorder {
+				submit := func(mode, entity string) *httptest.ResponseRecorder {
 					form := url.Values{"name": {"Оператор"}, "orig_name": {"Оператор"}, "perm": {"catalog|Client|write"}}
 					if mode != "" {
 						form.Set("processor_mode", mode)
 					}
-					if selected {
-						form.Add("perm", "processor|Import|run")
+					if entity != "" {
+						form.Add("perm", "processor|"+entity+"|run")
 					}
 					req := httptest.NewRequest("POST", "/bases/roles-editor/configurator/admin/roles/save", strings.NewReader(form.Encode()))
 					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 					rec := httptest.NewRecorder()
 					h.cfgAdminRoleSave(rec, requestWithBaseID(req, b.ID))
 					return rec
+				}
+				save := func(mode string, selected bool) *httptest.ResponseRecorder {
+					if selected {
+						return submit(mode, "Import")
+					}
+					return submit(mode, "")
+				}
+				for _, tc := range []struct{ rules, mode, entity string }{
+					{"processors_default: allow", "deny", ""},
+					{"processors: {Import: [run]}", "explicit-allow-all", ""},
+					{"права: {обработки: {Import: [run]}}", "explicit-allow-all", ""},
+					{"processors: {import: [run]}", "map", "import"},
+				} {
+					t.Run(tc.rules, func(t *testing.T) {
+						original := "name: Оператор\npermissions:\n  policies: {reports: {Daily: [read]}, " + tc.rules + "} # keep\n"
+						if err := h.saveRoleConfigFile(ctx, b, path, []byte(original), nil, "test", "Оператор"); err != nil {
+							t.Fatal(err)
+						}
+						if tc.entity != "" && source == "file" {
+							// GET читает действующие роли из БД. Синхронизируем роль без изменения прав обработок.
+							if rec := saveRoleFromMatrix(t, h, "Оператор", "Оператор", "report|Daily|read"); rec.Code != 200 {
+								t.Fatal(rec.Body.String())
+							}
+							writeCfgFileRv(t, b.Path, "processors", "import.yaml", "name: Import\n")
+							page := httptest.NewRecorder()
+							h.cfgAdminRoles(page, requestWithBaseID(httptest.NewRequest("GET", "/bases/roles-editor/configurator/admin/roles", nil), b.ID))
+							for _, name := range []string{"Import", "import"} {
+								if !strings.Contains(page.Body.String(), `value="processor|`+name+`|run"`) {
+									t.Errorf("missing %s", name)
+								}
+							}
+						}
+						if rec := submit(tc.mode, tc.entity); rec.Code != 200 {
+							t.Fatalf("%d %s", rec.Code, rec.Body.String())
+						}
+						data := read()
+						role, err := auth.ParseRole(data)
+						if err != nil || !bytes.Contains(data, []byte("# keep")) {
+							t.Fatalf("%v: %s", err, data)
+						}
+						for _, p := range []auth.Permission{role.Permissions, liveRole(t, h, "Оператор").Permissions} {
+							all := tc.mode == "explicit-allow-all"
+							if processorEditorMode(p) != tc.mode || !auth.PermissionHas(p, "catalog", "Client", "write") || !auth.PermissionHas(p, "report", "Daily", "read") || auth.PermissionHas(p, "processor", "Import", "run") != all || auth.PermissionHas(p, "processor", "import", "run") != (all || tc.entity != "") {
+								t.Fatalf("%+v: %s", p, data)
+							}
+						}
+					})
 				}
 				t.Run("ambiguous YAML", func(t *testing.T) {
 					invalid := []byte("name: Оператор\npermissions: {processors: {}, processors_default: allow}\n")

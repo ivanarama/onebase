@@ -253,10 +253,10 @@ function cfgRoleEdit(name){
   document.getElementById('cfg-processor-mode').value=cfgProcessorModes[name];
   cfgProcessorMode();
   var triplets=cfgRolesPerm[name]||[];
-	var set={};
-	triplets.forEach(function(t){set[String(t).toLowerCase()]=true});
+	function permKey(t){return t.startsWith('processor|') ? t : t.toLowerCase()}
+	var set=new Set(triplets.map(permKey));
 	document.querySelectorAll('#cfg-role-form input[name=perm]').forEach(function(i){
-	  if(set[String(i.value).toLowerCase()])i.checked=true;
+	  if(set.has(permKey(i.value)))i.checked=true;
   });
   document.getElementById('cfg-role-err').textContent='';
   document.getElementById('cfg-role-editor').style.display='block';
@@ -329,7 +329,8 @@ func roleObjectsByKind(data *configuratorData) map[string][]string {
 // осталась. «Проверка конфигурации» такие ссылки показывает (CheckCrossRefs), а
 // в матрице строки для них не было: снять право через интерфейс было нечем.
 //
-// Сравнение регистронезависимое — как в проверке конфигурации; в матрицу имя
+// Для обработок auth требует точное имя. Для остальных видов сравнение
+// регистронезависимое — как в проверке конфигурации; в матрицу имя
 // попадает в том написании, в каком лежит в роли, иначе чекбокс не совпадёт с
 // триплетом роли и право осталось бы неснимаемым.
 //
@@ -341,11 +342,17 @@ func staleRolePerms(roles []*auth.Role, data *configuratorData) map[string][]str
 	if data == nil || data.Error != "" {
 		return nil
 	}
+	objectKey := func(kind, name string) string {
+		if kind == "processor" {
+			return name
+		}
+		return strings.ToLower(name)
+	}
 	known := map[string]map[string]bool{}
 	for kind, list := range roleObjectsByKind(data) {
 		set := make(map[string]bool, len(list))
 		for _, name := range list {
-			set[strings.ToLower(name)] = true
+			set[objectKey(kind, name)] = true
 		}
 		known[kind] = set
 	}
@@ -355,7 +362,7 @@ func staleRolePerms(roles []*auth.Role, data *configuratorData) map[string][]str
 	for _, role := range roles {
 		for kind, m := range rolePermMaps(role.Permissions) {
 			for entity, ops := range m {
-				if entity == "" || known[kind][strings.ToLower(entity)] {
+				if entity == "" || known[kind][objectKey(kind, entity)] {
 					continue
 				}
 				if !roleHasManagedOp(kind, ops) {

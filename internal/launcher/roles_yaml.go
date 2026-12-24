@@ -178,20 +178,28 @@ func applyProcessorMode(perms *yaml.Node, before auth.Permission, edit roleSecti
 	if edit.processorMode != auth.ProcessorModeMap && len(want) > 0 {
 		return fmt.Errorf("cannot discard unmanaged processor operations")
 	}
-	if edit.processorMode == auth.ProcessorModeExplicitAllowAll {
-		if err := roleDeleteKey(perms, "processors", index); err != nil {
-			return err
+	allow := edit.processorMode == auth.ProcessorModeExplicitAllowAll
+	// Удаляем несовместимые ключи там, где их читает auth, включая
+	// null-секции перед созданием явной карты. Остальные права сохраняем.
+	err = walkRoleMappings(perms, index, func(mapping *yaml.Node, active map[*yaml.Node]bool) error {
+		for i := len(mapping.Content) - 2; i >= 0; i -= 2 {
+			key := mapping.Content[i].Value
+			if strings.EqualFold(strings.TrimSpace(key), "processors_default") ||
+				(auth.PermissionKindFromKey(key) == "processor" && (allow || before.Processors == nil)) {
+				if err := roleDeleteKey(mapping, key, index); err != nil {
+					return err
+				}
+			}
 		}
-		return roleSetScalar(perms, "processors_default", "allow", index)
-	}
-	if err := roleDeleteKey(perms, "processors_default", index); err != nil {
+		return nil
+	})
+	if err != nil {
 		return err
 	}
+	if allow {
+		return roleSetScalar(perms, "processors_default", "allow", index)
+	}
 	if before.Processors == nil {
-		old := roleMappingValue(perms, "processors")
-		if old != nil && roleSharedAnchor(old, index) != "" {
-			return fmt.Errorf("cannot replace shared processor anchor")
-		}
 		roleSetValue(perms, "processors", &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"})
 	}
 	return applyRoleSection(perms, edit, index)
@@ -221,27 +229,13 @@ func applyRoleSection(perms *yaml.Node, edit roleSectionEdit, index *roleYAMLInd
 // локально, а active-стек блокирует циклы без изменения общего anchor-target.
 func collectRoleSections(root *yaml.Node, kind string, index *roleYAMLIndex) ([]*yaml.Node, error) {
 	var sections []*yaml.Node
-	active := map[*yaml.Node]bool{}
-	var walk func(*yaml.Node) error
-	walk = func(node *yaml.Node) error {
-		mapping, identity, err := roleOwnMapping(node, "permission wrapper", index, active)
-		if err != nil {
-			return err
-		}
-		active[identity] = true
-		defer delete(active, identity)
+	err := walkRoleMappings(root, index, func(mapping *yaml.Node, active map[*yaml.Node]bool) error {
 		for i := 0; i+1 < len(mapping.Content); i += 2 {
 			keyNode, value := mapping.Content[i], mapping.Content[i+1]
 			if keyNode.Kind != yaml.ScalarNode {
 				continue
 			}
 			key := keyNode.Value
-			if auth.IsPermissionWrapperKey(key) {
-				if err := walk(value); err != nil {
-					return fmt.Errorf("role YAML wrapper %q: %w", key, err)
-				}
-				continue
-			}
 			if auth.PermissionKindFromKey(key) != kind {
 				continue
 			}
@@ -255,11 +249,39 @@ func collectRoleSections(root *yaml.Node, kind string, index *roleYAMLIndex) ([]
 			sections = append(sections, section)
 		}
 		return nil
+	})
+	return sections, err
+}
+
+func walkRoleMappings(root *yaml.Node, index *roleYAMLIndex, visit func(*yaml.Node, map[*yaml.Node]bool) error) error {
+	active := map[*yaml.Node]bool{}
+	var walk func(*yaml.Node) error
+	walk = func(node *yaml.Node) error {
+		mapping, identity, err := roleOwnMapping(node, "permission wrapper", index, active)
+		if err != nil {
+			return err
+		}
+		active[identity] = true
+		defer delete(active, identity)
+		if err := visit(mapping, active); err != nil {
+			return err
+		}
+		for i := 0; i+1 < len(mapping.Content); i += 2 {
+			keyNode, value := mapping.Content[i], mapping.Content[i+1]
+			if keyNode.Kind != yaml.ScalarNode {
+				continue
+			}
+			key := keyNode.Value
+			if auth.IsPermissionWrapperKey(key) {
+				if err := walk(value); err != nil {
+					return fmt.Errorf("role YAML wrapper %q: %w", key, err)
+				}
+				continue
+			}
+		}
+		return nil
 	}
-	if err := walk(root); err != nil {
-		return nil, err
-	}
-	return sections, nil
+	return walk(root)
 }
 
 // mergeRoleSectionEntries применяет желаемое состояние ко всем синонимичным
