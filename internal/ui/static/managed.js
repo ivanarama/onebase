@@ -2011,7 +2011,7 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
 	}
     // An unknown result belongs to an already checked operation. Recover its
     // exact payload/UUID before starting any new BeforePost handler.
-    if (BEFORE_POST && options.mode === 'post' && !options.__beforePostDone && !retryableClose && !closePending) {
+    if (!formEventPending && BEFORE_POST && options.mode === 'post' && !options.__beforePostDone && !retryableClose && !closePending) {
       var nextOptions = {};
       Object.keys(options).forEach(function(key){ nextOptions[key] = options[key]; });
       nextOptions.__beforePostDone = true;
@@ -2332,7 +2332,8 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
     if (granted && obFileSubmitReentry(form) && granted.revision === formEditState.revision) return;
     // Let the native-submit controller recover an existing close intent.
     // BeforePost is only for a new operation, never for replay of an old one.
-    if (closePending || retryableClose) return;
+    // The native-submit controller also explains why a busy form cannot post.
+    if (formEventPending || closePending || retryableClose) return;
     e.preventDefault();
     if (e.stopImmediatePropagation) e.stopImmediatePropagation();
     else if (e.stopPropagation) e.stopPropagation();
