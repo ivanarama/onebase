@@ -1,7 +1,6 @@
 package i18n
 
 import (
-	"encoding/json"
 	"io/fs"
 	"testing"
 	"unicode"
@@ -33,8 +32,8 @@ func TestLocaleKeysUseSourceAlphabetOnly(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}
-		var m map[string]json.RawMessage
-		if err := json.Unmarshal(data, &m); err != nil {
+		m, err := DecodeDictionary(data)
+		if err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}
 		for key := range m {
