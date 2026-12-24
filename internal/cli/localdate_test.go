@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -196,4 +198,36 @@ func TestLocalDateProcrunRefusesBeforeExecution(t *testing.T) {
 	out, err := captureStdout(t, func() error { return runProcrun(cmd, nil) })
 	require.ErrorContains(t, err, "localdate")
 	require.NotContains(t, out, "started")
+}
+
+func TestRunWatchRejectsLocalDate(t *testing.T) {
+	dir := t.TempDir()
+	writeProcrunFixture(t, dir, "app.yaml", "name: CalendarApp\n")
+	write := func(typ string) {
+		writeProcrunFixture(t, dir, "catalogs/Calendar.yaml", "name: Calendar\nfields:\n  - {name: Birthday, type: "+typ+"}\n")
+	}
+	write("date")
+	logFile, err := os.CreateTemp(t.TempDir(), "watch")
+	require.NoError(t, err)
+	defer logFile.Close()
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logFile, nil)))
+	defer slog.SetDefault(prev)
+	watch := runCmd.Flags().Lookup("watch")
+	before := watch.Value.String()
+	require.NoError(t, watch.Value.Set("true"))
+	defer watch.Value.Set(before)
+
+	base, _, stop := bootSmokeServerProject(t, dir)
+	defer stop(t)
+	write("localdate")
+	// Дожидаемся обработки события, чтобы не проверить старый реестр до reload.
+	require.Eventually(t, func() bool {
+		b, err := os.ReadFile(logFile.Name())
+		return err == nil && strings.Contains(string(b), "Calendar.Birthday: выполнение с localdate пока не поддерживается")
+	}, 10*time.Second, 50*time.Millisecond)
+	resp, err := http.Get(base + "/catalogs/Calendar")
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
 }

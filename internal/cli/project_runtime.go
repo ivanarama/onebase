@@ -48,6 +48,9 @@ func registryFromProject(proj *project.Project) *runtime.Registry {
 // project metadata/DSL plus project scheduled jobs. Static app.yaml settings,
 // locales, roles and database migrations are deliberately handled by callers.
 func reloadProjectRuntime(reg *runtime.Registry, sched *scheduler.Scheduler, srv *api.Server, proj *project.Project) error {
+	if err := proj.CheckRuntimeDates(); err != nil {
+		return err
+	}
 	next := registryFromProject(proj)
 	if sched != nil {
 		if err := sched.ValidateProjectJobs(proj.ScheduledJobs); err != nil {
