@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -30,7 +31,7 @@ type rolePermSection struct {
 }
 
 // rolePermSections defines which operations are editable per object kind.
-// Права и операции вне этого списка (processors, row_access, field_access,
+// Права и операции вне этого списка (row_access, field_access,
 // disclose) редактор не показывает и не трогает — см. roles_yaml.go.
 var rolePermSections = []rolePermSection{
 	{"catalog", "catalogs", "Справочники", []roleOp{{"read", "Чтение"}, {"write", "Запись"}, {"delete", "Удаление"}}},
@@ -38,6 +39,7 @@ var rolePermSections = []rolePermSection{
 	{"register", "registers", "Регистры (накопления и бухгалтерии)", []roleOp{{"read", "Чтение"}, {"write", "Запись"}}},
 	{"inforeg", "inforegs", "Регистры сведений", []roleOp{{"read", "Чтение"}, {"write", "Запись"}, {"delete", "Удаление"}}},
 	{"report", "reports", "Отчёты", []roleOp{{"run", "Запуск"}}},
+	{"processor", "processors", "Обработки", []roleOp{{"run", "Запуск"}}},
 }
 
 // Role saves and deletes are read-modify-write operations over two stores. A
@@ -61,6 +63,7 @@ func permTriplets(p auth.Permission) []string {
 	add("register", p.Registers)
 	add("inforeg", p.InfoRegs)
 	add("report", p.Reports)
+	add("processor", p.Processors)
 	return out
 }
 
@@ -86,6 +89,25 @@ func permSummary(p auth.Permission) string {
 		return "—"
 	}
 	return strings.Join(parts, ", ")
+}
+
+func validProcessorSelection(mode string, selected map[string][]string) bool {
+	switch mode {
+	case "deny", auth.ProcessorModeExplicitAllowAll:
+		return len(selected) == 0
+	case auth.ProcessorModeMap:
+		return len(selected) > 0
+	default:
+		return false
+	}
+}
+
+func processorEditorMode(p auth.Permission) string {
+	mode := auth.ProcessorPermissionMode(p)
+	if mode == auth.ProcessorModeMap && len(p.Processors) == 0 {
+		return "deny"
+	}
+	return mode
 }
 
 // cfgAdminRoles renders the role list and the matrix editor.
@@ -115,12 +137,15 @@ func (h *handler) cfgAdminRoles(w http.ResponseWriter, r *http.Request) {
 
 	// JS lookup tables for the editor.
 	perms := make(map[string][]string, len(roles))
+	modes := make(map[string]string, len(roles))
 	descs := make(map[string]string, len(roles))
 	for _, role := range roles {
 		perms[role.Name] = permTriplets(role.Permissions)
+		modes[role.Name] = processorEditorMode(role.Permissions)
 		descs[role.Name] = role.Description
 	}
 	permJSON, _ := json.Marshal(perms)
+	modeJSON, _ := json.Marshal(modes)
 	descJSON, _ := json.Marshal(descs)
 
 	bid := b.ID
@@ -158,6 +183,13 @@ func (h *handler) cfgAdminRoles(w http.ResponseWriter, r *http.Request) {
 	      <div style="flex:2;min-width:200px"><label style="font-size:11px;color:#666">Описание</label><input name="description" id="cfg-role-desc" style="width:100%;padding:5px 7px;border:1px solid #ccc;border-radius:3px;font-size:12px"></div>
 	    </div>
 	    <div style="font-size:11px;color:#666;margin-bottom:6px">Права на объекты:</div>`)
+	lang := resolveLang(r)
+	fmt.Fprintf(&sb, `<label>%s <select name="processor_mode" id="cfg-processor-mode" onchange="cfgProcessorMode()">
+ <option value="implicit-deny" disabled>%s</option>
+ <option value="deny">%s</option>
+ <option value="map">%s</option>
+ <option value="explicit-allow-all">%s</option></select></label>`,
+		escHTML(tr(lang, "Обработки")), escHTML(tr(lang, "Неявный запрет (старый формат)")), escHTML(tr(lang, "Запретить все обработки")), escHTML(tr(lang, "Выбрать обработки")), escHTML(tr(lang, "Разрешить все обработки, включая будущие")))
 	sb.WriteString(roleMatrixHTML(data, staleRolePerms(roles, data)))
 	fmt.Fprintf(&sb, `<details style="margin-top:10px"><summary>%s</summary><p>%s</p><pre>read:
   field: Филиал
@@ -187,6 +219,13 @@ func (h *handler) cfgAdminRoles(w http.ResponseWriter, r *http.Request) {
 	sb.WriteString(`</div>
 <script>
 var cfgRolesPerm = ` + string(permJSON) + `;
+var cfgProcessorModes = ` + string(modeJSON) + `;
+function cfgProcessorMode(){
+  var select=document.getElementById('cfg-processor-mode');
+  document.querySelectorAll('#cfg-role-form input[data-sec="processor"], #cfg-role-form input[value^="processor|"]').forEach(function(i){
+    i.disabled=select.value!=='map';
+  });
+}
 var cfgRolesDesc = ` + string(descJSON) + `;
 var cfgRoleBase = '` + bid + `';
 function cfgRoleClearChecks(){
@@ -198,6 +237,8 @@ function cfgRoleNew(){
   document.getElementById('cfg-role-orig').value='';
   document.getElementById('cfg-role-name').value='';
   document.getElementById('cfg-role-desc').value='';
+  document.getElementById('cfg-processor-mode').value='deny';
+  cfgProcessorMode();
   cfgRoleClearChecks();
   document.getElementById('cfg-role-err').textContent='';
   document.getElementById('cfg-role-editor').style.display='block';
@@ -209,7 +250,9 @@ function cfgRoleEdit(name){
   document.getElementById('cfg-role-name').value=name;
   document.getElementById('cfg-role-desc').value=cfgRolesDesc[name]||'';
   cfgRoleClearChecks();
-	var triplets=cfgRolesPerm[name]||[];
+  document.getElementById('cfg-processor-mode').value=cfgProcessorModes[name];
+  cfgProcessorMode();
+  var triplets=cfgRolesPerm[name]||[];
 	var set={};
 	triplets.forEach(function(t){set[String(t).toLowerCase()]=true});
 	document.querySelectorAll('#cfg-role-form input[name=perm]').forEach(function(i){
@@ -230,6 +273,9 @@ function cfgRoleSave(){
   var form=document.getElementById('cfg-role-form');
   var name=document.getElementById('cfg-role-name').value.trim();
   if(!name){document.getElementById('cfg-role-err').textContent='Укажите имя роли';return}
+  if(document.getElementById('cfg-processor-mode').value==='implicit-deny'){
+    if(!confirm(` + strconv.Quote(tr(lang, "Сохранить неявный запрет обработок без изменения YAML-секции?")) + `))return;
+  }
   var body=new URLSearchParams(new FormData(form)).toString();
   fetch('/bases/'+cfgRoleBase+'/configurator/admin/roles/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body})
     .then(function(r){return r.json()}).then(function(r){
@@ -271,6 +317,9 @@ func roleObjectsByKind(data *configuratorData) map[string][]string {
 	}
 	for _, rp := range data.Reports {
 		ents["report"] = append(ents["report"], rp.Name)
+	}
+	for _, proc := range data.Processors {
+		ents["processor"] = append(ents["processor"], proc.Name)
 	}
 	return ents
 }
@@ -347,11 +396,12 @@ func roleHasManagedOp(kind string, ops []string) bool {
 // rolePermMaps раскладывает права по видам объектов, которыми управляет матрица.
 func rolePermMaps(p auth.Permission) map[string]map[string][]string {
 	return map[string]map[string][]string{
-		"catalog":  p.Catalogs,
-		"document": p.Documents,
-		"register": p.Registers,
-		"inforeg":  p.InfoRegs,
-		"report":   p.Reports,
+		"catalog":   p.Catalogs,
+		"document":  p.Documents,
+		"register":  p.Registers,
+		"inforeg":   p.InfoRegs,
+		"report":    p.Reports,
+		"processor": p.Processors,
 	}
 }
 
@@ -486,8 +536,21 @@ func (h *handler) cfgAdminRoleSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Старые клиенты без поля режима могут менять только соседние права.
+	modes := r.PostForm["processor_mode"]
+	idx := byKind["processor"]
+	proc := &edits[idx]
+	if len(modes) == 0 && len(proc.perms) == 0 {
+		edits = append(edits[:idx], edits[idx+1:]...)
+	} else if len(modes) != 1 || !validProcessorSelection(modes[0], proc.perms) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": tr(lang, "Проверьте режим и список обработок")})
+		return
+	} else {
+		proc.processorMode = modes[0]
+	}
+
 	// Матрица владеет лишь частью файла роли, поэтому правим существующий YAML,
-	// а не собираем его заново: processors, row_access (план 79), field_access
+	// а не собираем его заново: row_access (план 79), field_access
 	// (план 88) и операции вроде disclose иначе исчезали бы при первом же
 	// сохранении роли из конфигуратора — вместе с комментариями.
 	targetPath := "roles/" + nameToFilename(name) + ".yaml"

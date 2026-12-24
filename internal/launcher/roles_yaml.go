@@ -13,15 +13,16 @@ import (
 )
 
 // Матрица чекбоксов управляет лишь частью файла роли. Поэтому существующий
-// YAML правится точечно: processors, row_access, field_access, ai_data_access,
+// YAML правится точечно: row_access, field_access, ai_data_access,
 // неизвестные операции, комментарии, anchors и порядок ключей не принадлежат
 // матрице и не должны исчезать при сохранении.
 
 type roleSectionEdit struct {
-	kind    string
-	key     string
-	managed map[string]bool
-	perms   map[string][]string
+	processorMode string
+	kind          string
+	key           string
+	managed       map[string]bool
+	perms         map[string][]string
 }
 
 type roleWanted struct {
@@ -130,6 +131,12 @@ func applyRoleMatrixToYAML(existing []byte, name, desc string, edits []roleSecti
 		}
 	}
 	for _, edit := range edits {
+		if edit.processorMode != "" {
+			if err := applyProcessorMode(perms, before.Permissions, edit, index); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if err := applyRoleSection(perms, edit, index); err != nil {
 			return nil, err
 		}
@@ -156,6 +163,38 @@ func applyRoleMatrixToYAML(existing []byte, name, desc string, edits []roleSecti
 		return nil, err
 	}
 	return out, nil
+}
+
+// При неизменном выборе не материализуем alias и не переписываем null.
+// Неизвестные операции нельзя потерять даже при переходе на общий доступ.
+func applyProcessorMode(perms *yaml.Node, before auth.Permission, edit roleSectionEdit, index *roleYAMLIndex) error {
+	want, err := roleExpectedPermissionMap(before.Processors, edit)
+	if err != nil {
+		return err
+	}
+	if processorEditorMode(before) == edit.processorMode && rolePermissionMapsEqual(before.Processors, want) {
+		return nil
+	}
+	if edit.processorMode != auth.ProcessorModeMap && len(want) > 0 {
+		return fmt.Errorf("cannot discard unmanaged processor operations")
+	}
+	if edit.processorMode == auth.ProcessorModeExplicitAllowAll {
+		if err := roleDeleteKey(perms, "processors", index); err != nil {
+			return err
+		}
+		return roleSetScalar(perms, "processors_default", "allow", index)
+	}
+	if err := roleDeleteKey(perms, "processors_default", index); err != nil {
+		return err
+	}
+	if before.Processors == nil {
+		old := roleMappingValue(perms, "processors")
+		if old != nil && roleSharedAnchor(old, index) != "" {
+			return fmt.Errorf("cannot replace shared processor anchor")
+		}
+		roleSetValue(perms, "processors", &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"})
+	}
+	return applyRoleSection(perms, edit, index)
 }
 
 // applyRoleSection находит все секции одного смысла, включая синонимы внутри
@@ -703,6 +742,15 @@ func roleVerifySemanticUpdate(before, after *auth.Role, name, desc string, edits
 		if err != nil {
 			return err
 		}
+		if edit.processorMode != "" {
+			expected.ProcessorsDefault = ""
+			if edit.processorMode == auth.ProcessorModeExplicitAllowAll {
+				expected.ProcessorsDefault = "allow"
+				updated = nil
+			} else if updated == nil {
+				updated = map[string][]string{}
+			}
+		}
 		roleSetPermissionMap(&expected, edit.kind, updated)
 	}
 	if after.Name != name || after.Description != desc {
@@ -715,7 +763,7 @@ func roleVerifySemanticUpdate(before, after *auth.Role, name, desc string, edits
 }
 
 func rolePermissionsEqual(left, right auth.Permission) bool {
-	if left.AIDataAccess != right.AIDataAccess ||
+	if left.ProcessorsDefault != right.ProcessorsDefault || left.AIDataAccess != right.AIDataAccess ||
 		!reflect.DeepEqual(left.RowAccess, right.RowAccess) ||
 		!reflect.DeepEqual(left.FieldAccess, right.FieldAccess) ||
 		(left.Processors == nil) != (right.Processors == nil) {
