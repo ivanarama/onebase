@@ -34,10 +34,20 @@ import (
 // 3. i18nerr.Wrapf(err, "ключ", args...)
 // 4. tr(lang, "ключ") и s.tr(lang, "ключ") разбираются через Go AST ниже.
 //
-// Ограничение: ключи с Go-экранированием (например \n или \") не раскодируются —
-// такие строки редки в UI-ключах; при необходимости добавьте strconv.Unquote.
+// Ключи i18nerr (2, 3) — тело Go-литерала, и перед сверкой со словарём оно
+// раскодируется: Bundle.T ищет ключ таким, каким он стал после компиляции.
+// Литерал "ДОМЕН\\пользователь" — это ключ с одной обратной косой чертой, а
+// сырым он требовал от словаря ключ с двумя.
+//
+// Ограничение: в шаблонных ключах (1) Go-экранирование (например \n или \")
+// не раскодируется — такие строки редки в UI-ключах.
 var keyPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`\{\{t\s+(?:\$[.\w]*|\.[.\w]*)\s+"((?:[^"\\]|\\.)*)"\s*\}\}`),
+}
+
+// errorKeyPatterns — ключи i18nerr: группа — тело интерпретируемого
+// Go-литерала (см. keyPatterns).
+var errorKeyPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`i18nerr\.(?:New|Errorf)\(\s*"((?:[^"\\]|\\.)*)"`),
 	// (?s).*? вместо [^,]+: err-аргумент часто содержит запятые
 	// (Wrapf(load(a, b), "ключ")) — жадность до первой запятой молча
@@ -56,24 +66,30 @@ var jsKeyPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`\bT\(\s*"((?:[^"\\]|\\.)*)"\s*\)`),
 }
 
+// scannedDirs — каталоги, ключи которых сверяет гейт.
+var scannedDirs = []string{
+	"internal/ui",
+	"internal/launcher",
+	"internal/storage",
+	"internal/dsl",
+	"internal/query",
+	"internal/entityservice",
+	// internal/project — ошибки загрузки конфигурации: их читает пользователь
+	// в окне «не удалось запустить базу», а гейт сюда не заглядывал, и
+	// первый же i18nerr-ключ отсюда уехал бы в интерфейс по-русски на всех
+	// языках.
+	"internal/project",
+	// internal/auth — отказы привязки учётной записи Windows: их показывают
+	// Конфигуратор и карточка пользователя Предприятия.
+	"internal/auth",
+}
+
 func main() {
 	root, err := repoRoot()
 	if err != nil {
 		fail(err.Error())
 	}
-	keys, err := collectKeys(root, []string{
-		"internal/ui",
-		"internal/launcher",
-		"internal/storage",
-		"internal/dsl",
-		"internal/query",
-		"internal/entityservice",
-		// internal/project — ошибки загрузки конфигурации: их читает пользователь
-		// в окне «не удалось запустить базу», а гейт сюда не заглядывал, и
-		// первый же i18nerr-ключ отсюда уехал бы в интерфейс по-русски на всех
-		// языках.
-		"internal/project",
-	})
+	keys, err := collectKeys(root, scannedDirs)
 	if err != nil {
 		fail(err.Error())
 	}
@@ -248,6 +264,17 @@ func extractGoKeys(data []byte) ([]string, error) {
 	for _, p := range keyPatterns {
 		for _, m := range p.FindAllSubmatch(data, -1) {
 			seen[string(m[1])] = struct{}{}
+		}
+	}
+	for _, p := range errorKeyPatterns {
+		for _, m := range p.FindAllSubmatch(data, -1) {
+			key := string(m[1])
+			// Не раскодировалось — значит, регулярка поймала не литерал
+			// (например, текст комментария); сверяем как есть, как раньше.
+			if unquoted, err := strconv.Unquote(`"` + key + `"`); err == nil {
+				key = unquoted
+			}
+			seen[key] = struct{}{}
 		}
 	}
 
