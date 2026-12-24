@@ -2242,7 +2242,7 @@ func lintFieldNeedsIndex(f metadata.Field) bool {
 		return true
 	}
 	switch f.Type {
-	case metadata.FieldTypeString, metadata.FieldTypeDate, metadata.FieldTypeNumber, metadata.FieldTypeBool:
+	case metadata.FieldTypeString, metadata.FieldTypeDate, metadata.FieldTypeLocalDate, metadata.FieldTypeNumber, metadata.FieldTypeBool:
 		return true
 	default:
 		return false

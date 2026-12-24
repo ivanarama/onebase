@@ -171,7 +171,11 @@ type schemaMapEntry struct {
 // loadSchemaMap читает соответствие для таблицы (id поля → колонка и тип).
 func (db *DB) loadSchemaMap(ctx context.Context, table string) (map[string]schemaMapEntry, error) {
 	out := map[string]schemaMapEntry{}
-	if !tableExistsIn(ctx, db, "_schema_fields") {
+	exists, err := db.TableExists(ctx, "_schema_fields")
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
 		return out, nil
 	}
 	rows, err := db.Query(ctx,
@@ -344,6 +348,9 @@ func (db *DB) PlanMigration(
 	registers []*metadata.Register,
 	infoRegs []*metadata.InfoRegister,
 ) ([]SchemaChange, error) {
+	if err := db.CheckTemporalTypes(ctx, entities, registers, infoRegs); err != nil {
+		return nil, err
+	}
 	var out []SchemaChange
 	plan := func(table string, fields []metadata.Field, provenance standardFieldProvenance) error {
 		if !anyFieldHasID(fields) {
@@ -394,6 +401,9 @@ func (db *DB) PlanMigration(
 // План строится только по полям с `id` и только по колонкам, записанным в
 // карте: всё остальное — не наше, и планировщик о нём не рассуждает.
 func (db *DB) PlanTableChanges(ctx context.Context, table string, fields []metadata.Field) ([]SchemaChange, error) {
+	if err := db.temporalTable(ctx, table, fields, false); err != nil {
+		return nil, err
+	}
 	return db.planTableChanges(ctx, table, fields, standardFieldProvenance{})
 }
 
@@ -516,6 +526,15 @@ func (db *DB) planTableChanges(ctx context.Context, table string, fields []metad
 		}
 	}
 	for id, st := range stored {
+		// Удаление id у временного поля сохраняет колонку и её подпись.
+		if st.Type == "date" || localSignature(st.Type) {
+			for _, f := range fields {
+				if f.ID == "" && metadata.ColumnName(f) == st.Column && metadata.FieldSignature(f) == st.Type {
+					alive[id] = true
+					break
+				}
+			}
+		}
 		if alive[id] || reboundIDs[id] {
 			continue
 		}

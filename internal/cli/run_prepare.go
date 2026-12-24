@@ -222,6 +222,9 @@ func prepareServerProject(ctx context.Context, db *storage.DB, cfg serverLaunchC
 	if warning := version.MinimumWarning(appCfg.MinEngineVersion); warning != nil {
 		log.Warn(warning.Error())
 	}
+	if err := proj.CheckRuntimeDates(); err != nil {
+		return fail(err)
+	}
 	if err := migrateServerSchema(ctx, db, proj); err != nil {
 		return fail(err)
 	}

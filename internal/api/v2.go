@@ -564,6 +564,10 @@ func (h *handler) entityFromV2Route(w http.ResponseWriter, r *http.Request, kind
 		writeError(w, http.StatusNotFound, "unknown entity: "+entityName, "", 0)
 		return nil, entityName, false
 	}
+	if entity.HasLocalDate() {
+		writeError(w, http.StatusUnprocessableEntity, "localdate is not supported by REST yet", "", 0)
+		return nil, entityName, false
+	}
 	return entity, entity.Name, true
 }
 
@@ -1269,6 +1273,12 @@ func fieldOpenAPISchema(f metadata.Field) map[string]any {
 		return map[string]any{"type": "string"}
 	}
 	switch f.Type {
+	case metadata.FieldTypeLocalDate:
+		format := "date"
+		if f.Precision == "second" {
+			format = "local-date-time"
+		}
+		return map[string]any{"type": "string", "format": format, "readOnly": true}
 	case metadata.FieldTypeDate:
 		return map[string]any{"type": "string", "format": "date-time"}
 	case metadata.FieldTypeNumber:

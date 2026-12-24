@@ -1006,3 +1006,39 @@ func fileNameToEntityBase(base string) string {
 	r, size := utf8.DecodeRuneInString(base)
 	return string(unicode.ToUpper(r)) + base[size:]
 }
+
+// CheckRuntimeDates blocks runtime consumers until they can preserve wall time.
+// Schema validation and migration remain available.
+func (p *Project) CheckRuntimeDates() error {
+	check := func(name string, groups ...[]metadata.Field) error {
+		for _, fields := range groups {
+			for _, f := range fields {
+				if f.Type == metadata.FieldTypeLocalDate {
+					return fmt.Errorf("%s.%s: выполнение с localdate пока не поддерживается", name, f.Name)
+				}
+			}
+		}
+		return nil
+	}
+	for _, e := range p.Entities {
+		if err := check(e.Name, e.Fields); err != nil {
+			return err
+		}
+		for _, tp := range e.TableParts {
+			if err := check(e.Name+"."+tp.Name, tp.Fields); err != nil {
+				return err
+			}
+		}
+	}
+	for _, r := range p.Registers {
+		if err := check(r.Name, r.Dimensions, r.Resources, r.Attributes); err != nil {
+			return err
+		}
+	}
+	for _, r := range p.InfoRegisters {
+		if err := check(r.Name, r.Dimensions, r.Resources); err != nil {
+			return err
+		}
+	}
+	return nil
+}

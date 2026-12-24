@@ -93,7 +93,7 @@ func fieldTypeKnown(f metadata.Field) bool {
 		return true
 	}
 	switch f.Type {
-	case metadata.FieldTypeString, metadata.FieldTypeNumber, metadata.FieldTypeDate,
+	case metadata.FieldTypeString, metadata.FieldTypeNumber, metadata.FieldTypeDate, metadata.FieldTypeLocalDate,
 		metadata.FieldTypeBool, metadata.FieldTypeRichText, metadata.FieldTypeImage:
 		return true
 	}

@@ -41,6 +41,8 @@ type Dialect interface {
 	// TypeNumber returns the type for decimal numbers. Per project policy
 	// (см. план), SQLite uses TEXT + shopspring/decimal at the Go boundary.
 	TypeNumber(precision, scale int) string
+	TypeDateOnly() string
+	TypeTimestampNaive() string
 	TypeTimestamp() string
 	TypeUUID() string
 	TypeBytes() string
@@ -266,3 +268,8 @@ func sqliteIdent(s string) string {
 	out = append(out, '"')
 	return string(out)
 }
+
+func (PgDialect) TypeDateOnly() string           { return "DATE" }
+func (PgDialect) TypeTimestampNaive() string     { return "TIMESTAMP WITHOUT TIME ZONE" }
+func (SQLiteDialect) TypeDateOnly() string       { return "TEXT" }
+func (SQLiteDialect) TypeTimestampNaive() string { return "TEXT" }
