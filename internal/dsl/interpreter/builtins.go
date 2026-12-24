@@ -562,12 +562,18 @@ func toTime(args []any, i int) (time.Time, bool) {
 	}
 	switch v := args[i].(type) {
 	case time.Time:
+		if v.IsZero() {
+			return time.Time{}, true
+		}
 		return v.In(time.Local), true
 	case string:
 		// ParseRegPeriod, а не собственный список форматов: он уже знает обе
 		// раскладки хранения — со смещением (инстант) и «legacy» без смещения,
 		// которую надо читать как местные стенные часы, а не как UTC.
 		if t, ok := storage.ParseRegPeriod(v); ok {
+			if t.IsZero() {
+				return time.Time{}, true
+			}
 			return t.In(time.Local), true
 		}
 	}

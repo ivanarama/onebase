@@ -27,7 +27,7 @@ func init() {
 		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
 	})
 	endDay := dateBuiltin(func(t time.Time) any {
-		return time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, t.Location())
+		return time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, time.Local)
 	})
 
 	builtins["началомесяца"] = begMonth
