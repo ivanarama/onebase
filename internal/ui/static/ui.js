@@ -5812,7 +5812,7 @@ function openRefPicker(selOrId) {
       })
       .then(function (data) {
         var currentSnapshot = obRefChoiceSnapshot(sel);
-        if (seq !== requestSeq || !obChoiceSelectIsLive(sel) || !obChoiceSelectIsLive(modal)) return;
+        if (seq !== requestSeq || !obChoiceSelectIsLive(sel._obGridEditor || sel) || !obChoiceSelectIsLive(modal)) return;
         if (choiceSnapshot && (!currentSnapshot || currentSnapshot.fingerprint !== choiceFingerprint ||
             (sel.value == null ? '' : String(sel.value)) !== choiceSelected)) return;
         var keep = rpActiveId();
@@ -5848,6 +5848,7 @@ function openRefPicker(selOrId) {
   window._rpTarget = sel;
   var search = document.getElementById('_rp-search');
   function closePicker() {
+    if (searchTimer) clearTimeout(searchTimer);
     requestSeq++;
     if (requestController) requestController.abort();
     if (window._rpTarget === sel) window._rpTarget = null;

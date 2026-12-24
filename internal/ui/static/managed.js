@@ -3490,6 +3490,8 @@ function obGridColumnIds(columns) {
     function openPicker() {
       if (typeof window.openRefPicker !== 'function') return;
       var selEl = document.createElement('select');
+      // Сам select вне DOM. Его время жизни задаёт конкретный редактор ячейки.
+      selEl._obGridEditor = wrapper;
       selEl.setAttribute('data-ref-entity', refEntity);
       if(choiceContext) { selEl.setAttribute('data-ref-choice-context',choiceContext); selEl.setAttribute('data-ref-row-id',String(args.row)); selEl._obChoiceRow=args.item; selEl._obChoiceForm=args.container.closest('form'); }
       if (refFilter) selEl.setAttribute('data-ref-filter', refFilter);
@@ -3613,6 +3615,10 @@ function obGridColumnIds(columns) {
     };
 
     this.destroy = function() {
+      if (wrapper && window._rpTarget && window._rpTarget._obGridEditor === wrapper) {
+        var picker = document.getElementById('_ref-picker-modal');
+        if (picker && picker._obClose) picker._obClose();
+      }
       // Гасим таймер и ответы «в полёте»: иначе поздний ответ поиска дорисовал бы
       // список уже уничтоженного редактора.
       if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; }
