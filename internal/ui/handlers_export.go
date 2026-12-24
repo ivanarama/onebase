@@ -46,7 +46,11 @@ func (s *Server) listExcel(w http.ResponseWriter, r *http.Request) {
 	}
 	// Выгрузка текущего списка — с тем же постоянным отбором формы списка
 	// (те же роли, пересечение с row_access), что и сама страница.
-	params = s.applyListFormFilter(r, entity, params)
+	params, filterErr := s.applyListFormFilter(r, entity, params)
+	if filterErr != nil {
+		http.Error(w, s.tr(s.resolveLang(r), "Отбор списка настроен некорректно"), http.StatusBadRequest)
+		return
+	}
 	rows, err := s.store.List(r.Context(), entity.Name, entity, params)
 	if err != nil {
 		s.serverError(w, r, err)

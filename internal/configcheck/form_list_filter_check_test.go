@@ -90,3 +90,47 @@ func TestRunFullListFilterSystemReferences(t *testing.T) {
 		})
 	}
 }
+
+func TestRunFullListFilterLiterals(t *testing.T) {
+	dir := t.TempDir()
+	mkFile(t, filepath.Join(dir, "catalogs", "tasks.yaml"), `name: Tasks
+fields:
+  - {name: Наименование, type: string}
+  - {name: Amount, type: number}
+  - {name: Done, type: bool}
+  - {name: Due, type: date}
+`)
+	for _, tc := range []struct {
+		condition string
+		valid     bool
+	}{
+		{"field: Amount, value: много", false},
+		{"field: Done, value: perhaps", false},
+		{"field: Due, value: 2026-02-30", false},
+		{"field: Ссылка, value: oops", false},
+		{"field: Done, value: '@ТекущийПользователь'", false},
+		{"field: Done, op: in, value: 'true,false'", false},
+		{"field: Done, query: 'ВЫБРАТЬ 1 КАК А'", false},
+		{"field: Amount, value: '123.45', op: ne", true},
+		{"field: ПометкаУдаления, value: Нет", true},
+		{"field: Due, value: '2026-12-01'", true},
+		{"field: Ссылка, op: empty, value: ignored", true},
+		{"field: Amount, value: ''", true},
+	} {
+		t.Run(tc.condition, func(t *testing.T) {
+			mkFile(t, filepath.Join(dir, "forms", "tasks", "special.form.yaml"), "schema: onebase.form/v1\nform:\n  name: TaskList\n  kind: list\n  entity: Tasks\n  filter:\n    - {"+tc.condition+", removable: true, roles: [Operator]}\n")
+			for _, lint := range []bool{false, true} {
+				r := RunFullWithOptions(dir, Options{Lint: lint})
+				found := false
+				for _, is := range r.Issues {
+					if is.Code == "form.list-filter" && strings.HasSuffix(is.File, "special.form.yaml") && strings.Contains(is.Message, "filter[0]") {
+						found = true
+					}
+				}
+				if r.OK != tc.valid || found == tc.valid {
+					t.Fatalf("lint=%v: %+v", lint, r.Issues)
+				}
+			}
+		})
+	}
+}

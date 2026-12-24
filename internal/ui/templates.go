@@ -2252,6 +2252,7 @@ const tplList = `
     {{end}}
     {{/* Снимаемые отборы формы списка (filter: removable): включённый — с
          галочкой; щелчок переключает, состояние живёт в адресе (lf_off). */}}
+    {{if .FilterInvalid}}<div role="alert">{{t $.Lang "Отбор списка настроен некорректно"}}</div>{{end}}
     {{if .ListFormToggles}}
     <div class="view-switch" data-ob-list-form-toggles>
       {{range .ListFormToggles}}<a class="view-btn{{if .On}} active{{end}}" href="{{listURL $.Query "lf_off" .Off}}" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{if .On}}☑{{else}}☐{{end}} {{.Label}}</a>{{end}}

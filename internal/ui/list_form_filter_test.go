@@ -34,9 +34,9 @@ func listFilterTestServer() (*Server, *metadata.Entity) {
 func TestListFilterPredicate_RefAttribute(t *testing.T) {
 	s, задача := listFilterTestServer()
 	user := &auth.User{ID: "u-1", Login: "оператор"}
-	pred, ok := s.listFilterPredicate(задача,
+	pred, ok, err := s.listFilterPredicate(задача,
 		metadata.FormListCondition{Field: "Инициатор.УчётнаяЗапись", Value: metadata.ListFilterCurrentUser}, user)
-	if !ok {
+	if !ok || err != nil {
 		t.Fatal("условие не превратилось в предикат")
 	}
 	if pred.Field != "Инициатор" || pred.RefEntity == nil || pred.RefEntity.Name != "Пользователи" {
@@ -51,19 +51,16 @@ func TestListFilterPredicate_RefAttribute(t *testing.T) {
 // пропускается целиком, иначе список выглядел бы пустым и «сломанным».
 func TestListFilterPredicate_NoUserSkipsCondition(t *testing.T) {
 	s, задача := listFilterTestServer()
-	if _, ok := s.listFilterPredicate(задача,
-		metadata.FormListCondition{Field: "Инициатор.УчётнаяЗапись", Value: metadata.ListFilterCurrentUser}, nil); ok {
+	if _, ok, err := s.listFilterPredicate(задача,
+		metadata.FormListCondition{Field: "Инициатор.УчётнаяЗапись", Value: metadata.ListFilterCurrentUser}, nil); ok || err != nil {
 		t.Fatal("условие применилось без пользователя")
 	}
 }
 
-// Неизвестное поле молча не превращается в предикат: иначе список отобрал бы
-// по несуществующей колонке и упал бы на SQL.
-func TestListFilterPredicate_UnknownReferenceIgnored(t *testing.T) {
-	s, задача := listFilterTestServer()
-	if _, ok := s.listFilterPredicate(задача,
-		metadata.FormListCondition{Field: "Неизвестное.Поле", Value: "x"}, &auth.User{ID: "u-1"}); ok {
-		t.Fatal("условие по неизвестному полюприменилось")
+func TestListFilterPredicate_UnknownReferenceRejected(t *testing.T) {
+	s, entity := listFilterTestServer()
+	if _, ok, err := s.listFilterPredicate(entity, metadata.FormListCondition{Field: "Неизвестное.Поле", Value: "x"}, &auth.User{ID: "u-1"}); ok || err == nil {
+		t.Fatal("ожидалась ошибка пути")
 	}
 }
 
@@ -72,8 +69,8 @@ func TestListFilterPredicate_UnknownReferenceIgnored(t *testing.T) {
 func TestListFilterPredicate_AdminSeesEverything(t *testing.T) {
 	s, задача := listFilterTestServer()
 	admin := &auth.User{ID: "root", Login: "admin", IsAdmin: true}
-	if _, ok := s.listFilterPredicate(задача,
-		metadata.FormListCondition{Field: "Инициатор.УчётнаяЗапись", Value: metadata.ListFilterCurrentUser}, admin); ok {
+	if _, ok, err := s.listFilterPredicate(задача,
+		metadata.FormListCondition{Field: "Инициатор.УчётнаяЗапись", Value: metadata.ListFilterCurrentUser}, admin); ok || err != nil {
 		t.Fatal("отбор «мои записи» применился к администратору")
 	}
 }

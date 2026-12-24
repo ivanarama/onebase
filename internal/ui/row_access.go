@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
+	"github.com/ivantit66/onebase/internal/listfilter"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/query"
 	"github.com/ivantit66/onebase/internal/storage"
@@ -55,10 +56,10 @@ func (s *Server) applyRowFilter(w http.ResponseWriter, r *http.Request, entity *
 // Условие с @ТекущийПользователь при неизвестном пользователе (фоновые
 // задания, анонимные пути) не применяется вовсе: подставить туда нечего,
 // а отбор «по никому» показал бы пустой список и выглядел бы поломкой.
-func (s *Server) applyListFormFilter(r *http.Request, entity *metadata.Entity, params storage.ListParams) storage.ListParams {
+func (s *Server) applyListFormFilter(r *http.Request, entity *metadata.Entity, params storage.ListParams) (storage.ListParams, error) {
 	form := pickManagedForm(entity, "list")
 	if form == nil || len(form.ListFilter) == 0 {
-		return params
+		return params, nil
 	}
 	user := auth.UserFromContext(r.Context())
 	off := listFormFilterOff(r)
@@ -69,31 +70,31 @@ func (s *Server) applyListFormFilter(r *http.Request, entity *metadata.Entity, p
 		if cond.Removable && off[i] {
 			continue
 		}
-		var (
-			pred    storage.Predicate
-			ok      bool
-			isQuery bool
-		)
-		if cond.ValueQuery != "" {
-			isQuery = true
-			pred, ok = s.listFilterValueQueryPredicate(r.Context(), entity, cond, user)
-		} else if strings.TrimSpace(cond.Query) != "" {
-			isQuery = true
-			pred, ok = s.listFilterQueryPredicate(r.Context(), entity, cond, user)
-		} else {
-			pred, ok = s.listFilterPredicate(entity, cond, user)
+		pred, active, err := s.listFilterPredicate(entity, cond, user)
+		if err != nil {
+			slog.Warn("invalid list form filter", "file", form.SourcePath, "entity", entity.Name, "form", form.Name, "index", i, "error", err)
+			params.RowFilter = &storage.Predicate{Deny: true}
+			return params, err
 		}
-		if !ok {
+		if !active {
 			continue
 		}
-		if isQuery {
-			queries = append(queries, pred)
-		} else {
+		var ok bool
+		switch {
+		case cond.ValueQuery != "":
+			pred, ok = s.listFilterValueQueryPredicate(r.Context(), entity, cond, user)
+		case strings.TrimSpace(cond.Query) != "":
+			pred, ok = s.listFilterQueryPredicate(r.Context(), entity, cond, user)
+		default:
 			fields = append(fields, pred)
+			continue
+		}
+		if ok {
+			queries = append(queries, pred)
 		}
 	}
 	if len(fields) == 0 && len(queries) == 0 {
-		return params
+		return params, nil
 	}
 	parts := queries
 	if len(fields) != 0 {
@@ -113,7 +114,29 @@ func (s *Server) applyListFormFilter(r *http.Request, entity *metadata.Entity, p
 	}
 	combined := storage.Predicate{All: parts}
 	params.RowFilter = &combined
-	return params
+	return params, nil
+}
+
+// A non-applicable rule is distinct from an invalid active rule. Query
+// predicates are executed by the caller with the viewer's permissions.
+func (s *Server) listFilterPredicate(entity *metadata.Entity, cond metadata.FormListCondition, user *auth.User) (storage.Predicate, bool, error) {
+	if !listFormFilterApplies(cond, user) {
+		return storage.Predicate{}, false, nil
+	}
+	pred, err := listfilter.Compile(entity, cond, s.reg.GetEntity)
+	if err != nil {
+		return storage.Predicate{}, false, err
+	}
+	if cond.Value == metadata.ListFilterCurrentUser {
+		leaf := &pred
+		if pred.RefPredicate != nil {
+			leaf = pred.RefPredicate
+		}
+		if leaf.Value != nil {
+			leaf.Value = user.ID
+		}
+	}
+	return pred, true, nil
 }
 
 // listFormFilterOffParam — параметр адреса списка со снятыми отборами по
@@ -335,9 +358,6 @@ func listFilterRowID(v any) (string, bool) {
 	return id.String(), true
 }
 
-// listFilterPredicate переводит одно условие формы списка в предикат хранилища.
-// Поле допускает одно разыменование: «Инициатор.УчётнаяЗапись» проверяет
-// реквизит связанной записи.
 // userHasAnyRole — есть ли у пользователя хотя бы одна из ролей (имя роли
 // без учёта регистра, как в остальных проверках ролей).
 func userHasAnyRole(user *auth.User, roles []string) bool {
@@ -355,73 +375,6 @@ func userHasAnyRole(user *auth.User, roles []string) bool {
 		}
 	}
 	return false
-}
-
-func (s *Server) listFilterPredicate(entity *metadata.Entity, cond metadata.FormListCondition, user *auth.User) (storage.Predicate, bool) {
-	field := strings.TrimSpace(cond.Field)
-	if field == "" {
-		return storage.Predicate{}, false
-	}
-	if len(cond.Roles) > 0 && !userHasAnyRole(user, cond.Roles) {
-		return storage.Predicate{}, false
-	}
-	op := strings.TrimSpace(cond.Op)
-	if op == "" {
-		op = "eq"
-	}
-	value := any(cond.Value)
-	if cond.Value == metadata.ListFilterCurrentUser {
-		if user == nil || user.ID == "" {
-			return storage.Predicate{}, false
-		}
-		// Администратора правило «мои записи» не касается: он разбирает чужие
-		// документы, и список, показывающий ему только своё, мешал бы работе.
-		// Та же логика, что у маскирования ПДн.
-		if user.IsAdmin {
-			return storage.Predicate{}, false
-		}
-		value = user.ID
-	}
-
-	head, attr, nested := strings.Cut(field, ".")
-	refField, ok := entityFieldByName(entity, head)
-	// _users.id is the reference itself, including its NULL semantics. Do not
-	// resolve it through the configuration registry or expose private user fields.
-	if ok && strings.EqualFold(refField.RefEntity, metadata.SystemUsersEntity) && (!nested || strings.EqualFold(attr, "id")) {
-		return listFormFilterLeaf(entity, head, op, value), true
-	}
-	if !nested {
-		return listFormFilterLeaf(entity, head, op, value), true
-	}
-	if !ok || refField.RefEntity == "" {
-		return storage.Predicate{}, false
-	}
-	target := s.reg.GetEntity(refField.RefEntity)
-	if target == nil {
-		return storage.Predicate{}, false
-	}
-	leaf := listFormFilterLeaf(target, attr, op, value)
-	return storage.Predicate{
-		Field:        head,
-		RefEntity:    target,
-		RefPredicate: &leaf,
-	}, true
-}
-
-// Form filters accept empty/not_empty for any reference leaf. UUID columns
-// store NULL rather than empty strings on both dialects; the generic predicate
-// also compares with an empty string, which PostgreSQL rejects for UUID.
-// Normalize only form-filter leaves, preserving string and row-access semantics.
-func listFormFilterLeaf(entity *metadata.Entity, field, op string, value any) storage.Predicate {
-	if storage.PredicateFieldIsReference(entity, field) {
-		switch strings.ToLower(op) {
-		case "empty":
-			op, value = "eq", nil
-		case "not_empty":
-			op, value = "ne", nil
-		}
-	}
-	return storage.Predicate{Field: field, Op: op, Value: value}
 }
 
 func (s *Server) rowAllowed(w http.ResponseWriter, r *http.Request, entity *metadata.Entity, op string, row map[string]any) bool {

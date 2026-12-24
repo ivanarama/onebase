@@ -1,4 +1,5 @@
 {
+  "Отбор списка настроен некорректно": "The list filter is configured incorrectly",
   "Укажите, включена ли аутентификация Windows": "Specify whether Windows authentication is enabled",
   "Доменный вход": "Domain sign-in",
   "Публичный HTTPS-адрес базы": "Public HTTPS URL of the base",
