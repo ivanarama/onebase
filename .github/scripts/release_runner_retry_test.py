@@ -70,7 +70,32 @@ class RetryTest(unittest.TestCase):
             'git/matching-refs/tags/build-1669': self.refs,
             f'actions/runs/{RUN}': self.current,
         }
+        if endpoint == f'actions/runs/{RUN}/attempts/2/jobs?per_page=100':
+            return json.dumps(dict(total_count=9, jobs=[dict(j, run_attempt=2) for j in self.jobs])).encode()
+        if endpoint == f'check-runs/{JOB+1}/annotations?per_page=100':
+            return json.dumps(self.second_annotations).encode()
         return json.dumps(responses[endpoint]).encode()
+
+    def test_two_unallocated_jobs_need_two_independent_proofs_and_one_post(self):
+        self.jobs[6] = dict(self.candidate, id=JOB+1, name='Build darwin/arm64',
+                            check_run_url=f'https://api.github.com/repos/{REPO}/check-runs/{JOB+1}')
+        self.second_annotations = []
+        self.invoke()
+        self.assertFalse(self.writes)
+        self.second_annotations = self.annotations
+        self.invoke()
+        self.assertEqual(self.writes, [f'actions/runs/{RUN}/rerun'])
+
+    def test_second_retry_requires_clean_history_and_stops_at_three(self):
+        self.current['run_attempt'] = self.run['run_attempt'] = 2
+        with patch.dict(self.candidate, runner_id=7):
+            self.invoke()
+            self.assertFalse(self.writes)
+        self.invoke()
+        self.current.update(run_attempt=3, status='completed', conclusion='failure')
+        self.run['run_attempt'] = 3
+        self.invoke()
+        self.assertEqual(self.writes, [f'actions/jobs/{JOB}/rerun'])
 
     def invoke(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -101,7 +126,7 @@ class RetryTest(unittest.TestCase):
             (self.run, 'workflow_id', 123), (self.run, 'path', '.github/workflows/other.yml'),
             (self.run['head_repository'], 'full_name', 'other/repo'), (self.run, 'event', 'pull_request'),
             (self.run, 'event', 'workflow_dispatch'), (self.run, 'head_branch', 'v0.14.0'),
-            (self.run, 'run_attempt', 2), (self.run, 'conclusion', 'cancelled'),
+            (self.run, 'run_attempt', 3), (self.run, 'conclusion', 'cancelled'),
             (self.run, 'status', 'queued'), (self.current, 'status', 'in_progress'),
             (self.current, 'run_attempt', 2), (self.current, 'head_sha', 'c' * 40),
         ]:
