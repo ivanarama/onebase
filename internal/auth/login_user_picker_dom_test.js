@@ -5,10 +5,12 @@ const fixture = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
 
 function page() {
   const elements = fixture.elements.map(spec => ({
+    id: spec.attrs.id,
     attrs: {...spec.attrs}, value: spec.attrs.value || '', hidden: 'hidden' in spec.attrs,
     handlers: {}, classList: {add() {}, remove() {}},
     getAttribute(name) { return this.attrs[name] ?? null; },
     setAttribute(name, value) { this.attrs[name] = value; },
+    removeAttribute(name) { delete this.attrs[name]; },
     addEventListener(type, callback) { (this.handlers[type] ||= []).push(callback); },
     scrollIntoView() {}, focus() {},
     closest(selector) { assert.equal(selector, 'li[data-login]'); return this; },
@@ -93,5 +95,43 @@ for (const event of ['cut', 'beforeinput', 'compositionstart']) {
   p.input.fire(event, event === 'beforeinput' ? {inputType: 'deleteContentBackward'} : {});
   p.input.value = ''; p.input.fire('input');
   assert.equal(p.password.value, '', event + ' snapshots silent autofill before editing');
+}
+{
+  const p = page();
+  const key = key => p.input.fire('keydown', {key});
+  const type = value => {
+    p.input.value = value;
+    p.input.fire('input', {inputType: 'insertText', data: value});
+  };
+  const active = row => {
+    assert.equal(p.input.getAttribute('aria-activedescendant'), row ? row.id : null);
+    if (row) {
+      assert.ok(!p.list.hidden && !row.hidden);
+      assert.equal(row.getAttribute('aria-selected'), 'true');
+    }
+  };
+  assert.equal(p.input.getAttribute('aria-controls'), p.list.id);
+  assert.equal(new Set(p.rows.map(row => row.id)).size, p.rows.length);
+  for (const row of p.rows) assert.match(row.id, /^ob-user-\d+$/);
+  active(null);
+  key('ArrowDown'); active(p.rows[0]);
+  key('ArrowDown'); active(p.rows[1]);
+  key('ArrowUp'); active(p.rows[0]);
+  const olga = p.rows.find(row => row.attrs['data-login'] === 'olga');
+  type('olg'); active(null);
+  key('ArrowDown'); active(olga);
+  type('missing'); active(null);
+  assert.ok(p.list.hidden);
+  type('olga'); active(olga);
+  key('Escape'); active(null);
+  for (const action of ['Tab', 'blur', 'toggle', 'Enter', 'mouse']) {
+    p.toggle.fire('mousedown'); active(olga);
+    if (action === 'blur') { p.input.fire('blur'); p.flush(); }
+    else if (action === 'toggle') p.toggle.fire('mousedown');
+    else if (action === 'mouse') p.list.fire('mousedown', {target: olga});
+    else key(action);
+    assert.ok(p.list.hidden);
+    active(null);
+  }
 }
 console.log('LoginPage DOM event regressions passed');

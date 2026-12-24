@@ -73,7 +73,10 @@ const loginUserPickerJS = `(function(){
     if (active >= 0 && shown[active]) {
       shown[active].el.classList.add('active');
       shown[active].el.setAttribute('aria-selected', 'true');
+      input.setAttribute('aria-activedescendant', shown[active].el.id);
       shown[active].el.scrollIntoView({block: 'nearest'});
+    } else {
+      input.removeAttribute('aria-activedescendant');
     }
   }
   function open(showAll){
@@ -85,6 +88,7 @@ const loginUserPickerJS = `(function(){
     render();
   }
   function close(){
+    input.removeAttribute('aria-activedescendant');
     list.hidden = true;
     input.setAttribute('aria-expanded', 'false');
     active = -1;
