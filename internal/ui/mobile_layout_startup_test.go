@@ -68,7 +68,11 @@ func TestMobileLayoutBrowserStartupBudget(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer output.Close()
+			defer func() {
+				if err := output.Close(); err != nil {
+					t.Errorf("close startup fixture output: %v", err)
+				}
+			}()
 			start := time.Now()
 			proc, err := startMobileBrowserProcess(ctx, executable, []string{"-test.run=^TestMobileLayoutStartupFailure$"}, nil, output)
 			if err != nil {
