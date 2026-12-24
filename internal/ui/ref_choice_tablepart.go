@@ -118,6 +118,16 @@ func (s *Server) applyTPChoiceFilters(ctx context.Context, owner *metadata.Entit
 			options, err := s.initialChoiceOptions(ctx, owner, form, target, el, sources, selected, ownerID, ownerAsked)
 			if err != nil {
 				options = nil
+			} else if !table.NoGrid && len(options) > 0 {
+				// SlickGrid serializes every row. Keep selected values outside
+				// the filter visible without offering them as new candidates.
+				compact := compactRefOptionRows(options)
+				for i, option := range options {
+					if outside, ok := option["_choice_outside_filter"]; ok {
+						compact[i]["_choice_outside_filter"] = outside
+					}
+				}
+				options = compact
 			}
 			render.Options[field.Name] = append(render.Options[field.Name], options)
 		}
