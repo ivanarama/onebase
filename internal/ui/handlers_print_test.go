@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -183,6 +184,59 @@ func TestPrintDocumentXLSXThroughHTTPHandler(t *testing.T) {
 					}
 				})
 			}
+		}
+	}
+}
+
+func TestPrintDocumentPDFLink(t *testing.T) {
+	entity := &metadata.Entity{Name: "Контрагент", Kind: metadata.KindCatalog, Fields: []metadata.Field{{Name: "Наименование", Type: metadata.FieldTypeString}}}
+	s, ctx := newSubmitTestServer(t, []*metadata.Entity{entity})
+	s.reg.Load(runtime.LoadOptions{Entities: []*metadata.Entity{entity}})
+	const name = "Накладная 20% %41"
+	s.reg.LoadLayoutForms([]*printform.LayoutForm{{Name: name, Document: entity.Name, Layout: &printform.LayoutTemplate{}}})
+	id := uuid.New()
+	if err := s.store.Upsert(ctx, entity.Name, id, map[string]any{"Наименование": "ООО Ромашка"}, entity); err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	s.Mount(router)
+	mounted := chi.NewRouter()
+	mounted.Mount("/mounted", router)
+	for _, prefix := range []string{"", "/mounted"} {
+		handler := router
+		if prefix != "" {
+			handler = mounted
+		}
+		for _, raw := range []bool{false, true} {
+			encoded := url.PathEscape(name)
+			if raw {
+				encoded = strings.ReplaceAll(encoded, "%D0", "%d0")
+			}
+			target := prefix + "/ui/catalog/" + url.PathEscape(entity.Name) + "/" + id.String() + "/print/" + encoded
+			t.Run(prefix+"/"+encoded, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodGet, target+"?preview=1", nil)
+				if (req.URL.RawPath != "") != raw {
+					t.Fatalf("RawPath = %q", req.URL.RawPath)
+				}
+				page := httptest.NewRecorder()
+				handler.ServeHTTP(page, req)
+				if page.Code != http.StatusOK {
+					t.Fatalf("HTML %d: %s", page.Code, page.Body.String())
+				}
+				match := regexp.MustCompile(`href="([^"]+/pdf)"`).FindStringSubmatch(page.Body.String())
+				if match == nil {
+					t.Fatal("Нет ссылки на PDF")
+				}
+				href := match[1]
+				if href != target+"/pdf" {
+					t.Fatalf("href = %q, want %q", href, target+"/pdf")
+				}
+				pdf := httptest.NewRecorder()
+				handler.ServeHTTP(pdf, httptest.NewRequest(http.MethodGet, href, nil))
+				if pdf.Code != http.StatusOK || !bytes.HasPrefix(pdf.Body.Bytes(), []byte("%PDF-")) {
+					t.Fatalf("PDF status=%d, type=%s", pdf.Code, pdf.Header().Get("Content-Type"))
+				}
+			})
 		}
 	}
 }
