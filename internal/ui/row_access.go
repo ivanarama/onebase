@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -72,7 +73,11 @@ func (s *Server) applyListFormFilter(r *http.Request, entity *metadata.Entity, p
 		}
 		pred, active, err := s.listFilterPredicate(entity, cond, user)
 		if err != nil {
-			slog.Warn("invalid list form filter", "file", form.SourcePath, "entity", entity.Name, "form", form.Name, "index", i, "error", err)
+			slog.Warn("invalid list form filter",
+				"file", strconv.Quote(form.SourcePath),
+				"entity", strconv.Quote(entity.Name),
+				"form", strconv.Quote(form.Name),
+				"index", i, "error", strconv.Quote(err.Error()))
 			params.RowFilter = &storage.Predicate{Deny: true}
 			return params, err
 		}

@@ -21,12 +21,17 @@ import (
 func TestInvalidListFormFilterRouter(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		dir := t.TempDir()
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = root.Close() })
 		write := func(name, body string) {
-			path := filepath.Join(dir, name)
-			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Helper()
+			if err := root.MkdirAll(filepath.Dir(name), 0700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			if err := root.WriteFile(name, []byte(body), 0600); err != nil {
 				t.Fatal(err)
 			}
 		}
