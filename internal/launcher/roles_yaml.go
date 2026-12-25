@@ -13,15 +13,16 @@ import (
 )
 
 // Матрица чекбоксов управляет лишь частью файла роли. Поэтому существующий
-// YAML правится точечно: processors, row_access, field_access, ai_data_access,
+// YAML правится точечно: row_access, field_access, ai_data_access,
 // неизвестные операции, комментарии, anchors и порядок ключей не принадлежат
 // матрице и не должны исчезать при сохранении.
 
 type roleSectionEdit struct {
-	kind    string
-	key     string
-	managed map[string]bool
-	perms   map[string][]string
+	processorMode string
+	kind          string
+	key           string
+	managed       map[string]bool
+	perms         map[string][]string
 }
 
 type roleWanted struct {
@@ -130,6 +131,12 @@ func applyRoleMatrixToYAML(existing []byte, name, desc string, edits []roleSecti
 		}
 	}
 	for _, edit := range edits {
+		if edit.processorMode != "" {
+			if err := applyProcessorMode(perms, before.Permissions, edit, index); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if err := applyRoleSection(perms, edit, index); err != nil {
 			return nil, err
 		}
@@ -158,6 +165,46 @@ func applyRoleMatrixToYAML(existing []byte, name, desc string, edits []roleSecti
 	return out, nil
 }
 
+// При неизменном выборе не материализуем alias и не переписываем null.
+// Неизвестные операции нельзя потерять даже при переходе на общий доступ.
+func applyProcessorMode(perms *yaml.Node, before auth.Permission, edit roleSectionEdit, index *roleYAMLIndex) error {
+	want, err := roleExpectedPermissionMap(before.Processors, edit)
+	if err != nil {
+		return err
+	}
+	if processorEditorMode(before) == edit.processorMode && rolePermissionMapsEqual(before.Processors, want) {
+		return nil
+	}
+	if edit.processorMode != auth.ProcessorModeMap && len(want) > 0 {
+		return fmt.Errorf("cannot discard unmanaged processor operations")
+	}
+	allow := edit.processorMode == auth.ProcessorModeExplicitAllowAll
+	// Удаляем несовместимые ключи там, где их читает auth, включая
+	// null-секции перед созданием явной карты. Остальные права сохраняем.
+	err = walkRoleMappings(perms, index, func(mapping *yaml.Node, active map[*yaml.Node]bool) error {
+		for i := len(mapping.Content) - 2; i >= 0; i -= 2 {
+			key := mapping.Content[i].Value
+			if strings.EqualFold(strings.TrimSpace(key), "processors_default") ||
+				(auth.PermissionKindFromKey(key) == "processor" && (allow || before.Processors == nil)) {
+				if err := roleDeleteKey(mapping, key, index); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if allow {
+		return roleSetScalar(perms, "processors_default", "allow", index)
+	}
+	if before.Processors == nil {
+		roleSetValue(perms, "processors", &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"})
+	}
+	return applyRoleSection(perms, edit, index)
+}
+
 // applyRoleSection находит все секции одного смысла, включая синонимы внутри
 // runtime-wrapper'ов policies/права. Ни одна вторая секция не удаляется:
 // управляемые операции снимаются во всех, а неизвестные остаются на месте.
@@ -182,27 +229,13 @@ func applyRoleSection(perms *yaml.Node, edit roleSectionEdit, index *roleYAMLInd
 // локально, а active-стек блокирует циклы без изменения общего anchor-target.
 func collectRoleSections(root *yaml.Node, kind string, index *roleYAMLIndex) ([]*yaml.Node, error) {
 	var sections []*yaml.Node
-	active := map[*yaml.Node]bool{}
-	var walk func(*yaml.Node) error
-	walk = func(node *yaml.Node) error {
-		mapping, identity, err := roleOwnMapping(node, "permission wrapper", index, active)
-		if err != nil {
-			return err
-		}
-		active[identity] = true
-		defer delete(active, identity)
+	err := walkRoleMappings(root, index, func(mapping *yaml.Node, active map[*yaml.Node]bool) error {
 		for i := 0; i+1 < len(mapping.Content); i += 2 {
 			keyNode, value := mapping.Content[i], mapping.Content[i+1]
 			if keyNode.Kind != yaml.ScalarNode {
 				continue
 			}
 			key := keyNode.Value
-			if auth.IsPermissionWrapperKey(key) {
-				if err := walk(value); err != nil {
-					return fmt.Errorf("role YAML wrapper %q: %w", key, err)
-				}
-				continue
-			}
 			if auth.PermissionKindFromKey(key) != kind {
 				continue
 			}
@@ -216,11 +249,39 @@ func collectRoleSections(root *yaml.Node, kind string, index *roleYAMLIndex) ([]
 			sections = append(sections, section)
 		}
 		return nil
+	})
+	return sections, err
+}
+
+func walkRoleMappings(root *yaml.Node, index *roleYAMLIndex, visit func(*yaml.Node, map[*yaml.Node]bool) error) error {
+	active := map[*yaml.Node]bool{}
+	var walk func(*yaml.Node) error
+	walk = func(node *yaml.Node) error {
+		mapping, identity, err := roleOwnMapping(node, "permission wrapper", index, active)
+		if err != nil {
+			return err
+		}
+		active[identity] = true
+		defer delete(active, identity)
+		if err := visit(mapping, active); err != nil {
+			return err
+		}
+		for i := 0; i+1 < len(mapping.Content); i += 2 {
+			keyNode, value := mapping.Content[i], mapping.Content[i+1]
+			if keyNode.Kind != yaml.ScalarNode {
+				continue
+			}
+			key := keyNode.Value
+			if auth.IsPermissionWrapperKey(key) {
+				if err := walk(value); err != nil {
+					return fmt.Errorf("role YAML wrapper %q: %w", key, err)
+				}
+				continue
+			}
+		}
+		return nil
 	}
-	if err := walk(root); err != nil {
-		return nil, err
-	}
-	return sections, nil
+	return walk(root)
 }
 
 // mergeRoleSectionEntries применяет желаемое состояние ко всем синонимичным
@@ -228,7 +289,7 @@ func collectRoleSections(root *yaml.Node, kind string, index *roleYAMLIndex) ([]
 // с комментариями), отсутствующая добавляется в первое; неизвестные матрице
 // операции остаются на своих местах.
 func mergeRoleSectionEntries(sections []*yaml.Node, edit roleSectionEdit, index *roleYAMLIndex) error {
-	want, err := normalizedRoleWants(edit.perms)
+	want, err := normalizedRoleWants(edit)
 	if err != nil {
 		return err
 	}
@@ -244,7 +305,7 @@ func mergeRoleSectionEntries(sections []*yaml.Node, edit roleSectionEdit, index 
 			if keyNode.Kind != yaml.ScalarNode {
 				continue
 			}
-			folded := strings.ToLower(keyNode.Value)
+			folded := edit.spellingKey(keyNode.Value)
 			if previous, ok := spellings[folded]; ok && previous != keyNode.Value {
 				return fmt.Errorf("role YAML has case-ambiguous entities %q and %q", previous, keyNode.Value)
 			}
@@ -323,7 +384,7 @@ func mergeRoleSectionEntries(sections []*yaml.Node, edit roleSectionEdit, index 
 		}
 	}
 	sort.Slice(added, func(i, j int) bool {
-		return strings.ToLower(added[i].entity) < strings.ToLower(added[j].entity)
+		return edit.spellingKey(added[i].entity) < edit.spellingKey(added[j].entity)
 	})
 	for _, desired := range added {
 		sections[0].Content = append(sections[0].Content,
@@ -332,7 +393,16 @@ func mergeRoleSectionEntries(sections []*yaml.Node, edit roleSectionEdit, index 
 	return nil
 }
 
-func normalizedRoleWants(perms map[string][]string) (map[string]roleWanted, error) {
+// Для обработок auth различает имена даже при совпадении без учёта регистра.
+func (edit roleSectionEdit) spellingKey(name string) string {
+	if edit.kind == "processor" {
+		return name
+	}
+	return strings.ToLower(name)
+}
+
+func normalizedRoleWants(edit roleSectionEdit) (map[string]roleWanted, error) {
+	perms := edit.perms
 	entities := make([]string, 0, len(perms))
 	for entity := range perms {
 		if strings.TrimSpace(entity) != "" {
@@ -349,7 +419,7 @@ func normalizedRoleWants(perms map[string][]string) (map[string]roleWanted, erro
 	out := make(map[string]roleWanted, len(entities))
 	spellings := make(map[string]string, len(entities))
 	for _, entity := range entities {
-		folded := strings.ToLower(entity)
+		folded := edit.spellingKey(entity)
 		if previous, ok := spellings[folded]; ok && previous != entity {
 			return nil, fmt.Errorf("role matrix has case-ambiguous entities %q and %q", previous, entity)
 		}
@@ -703,6 +773,15 @@ func roleVerifySemanticUpdate(before, after *auth.Role, name, desc string, edits
 		if err != nil {
 			return err
 		}
+		if edit.processorMode != "" {
+			expected.ProcessorsDefault = ""
+			if edit.processorMode == auth.ProcessorModeExplicitAllowAll {
+				expected.ProcessorsDefault = "allow"
+				updated = nil
+			} else if updated == nil {
+				updated = map[string][]string{}
+			}
+		}
 		roleSetPermissionMap(&expected, edit.kind, updated)
 	}
 	if after.Name != name || after.Description != desc {
@@ -715,7 +794,7 @@ func roleVerifySemanticUpdate(before, after *auth.Role, name, desc string, edits
 }
 
 func rolePermissionsEqual(left, right auth.Permission) bool {
-	if left.AIDataAccess != right.AIDataAccess ||
+	if left.ProcessorsDefault != right.ProcessorsDefault || left.AIDataAccess != right.AIDataAccess ||
 		!reflect.DeepEqual(left.RowAccess, right.RowAccess) ||
 		!reflect.DeepEqual(left.FieldAccess, right.FieldAccess) ||
 		(left.Processors == nil) != (right.Processors == nil) {
@@ -743,7 +822,7 @@ func rolePermissionMapsEqual(left, right map[string][]string) bool {
 }
 
 func roleExpectedPermissionMap(current map[string][]string, edit roleSectionEdit) (map[string][]string, error) {
-	wants, err := normalizedRoleWants(edit.perms)
+	wants, err := normalizedRoleWants(edit)
 	if err != nil {
 		return nil, err
 	}
@@ -754,7 +833,7 @@ func roleExpectedPermissionMap(current map[string][]string, edit roleSectionEdit
 	spelling := map[string]string{}
 	used := map[string]bool{}
 	for entity, oldOps := range current {
-		folded := strings.ToLower(entity)
+		folded := edit.spellingKey(entity)
 		if previous, ok := spelling[folded]; ok && previous != entity {
 			return nil, fmt.Errorf("role YAML has case-ambiguous entities %q and %q", previous, entity)
 		}

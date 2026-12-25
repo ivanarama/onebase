@@ -1,4 +1,10 @@
 {
+  "Сохранить неявный запрет обработок без изменения YAML-секции?": "Keep the implicit processor denial without changing the YAML section?",
+  "Проверьте режим и список обработок": "Check the processor mode and selection",
+  "Разрешить все обработки, включая будущие": "Allow all processors, including future ones",
+  "Выбрать обработки": "Select processors",
+  "Запретить все обработки": "Deny all processors",
+  "Неявный запрет (старый формат)": "Implicit denial (legacy format)",
   "Укажите, включена ли аутентификация Windows": "Specify whether Windows authentication is enabled",
   "Доменный вход": "Domain sign-in",
   "Публичный HTTPS-адрес базы": "Public HTTPS URL of the base",
