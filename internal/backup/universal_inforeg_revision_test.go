@@ -22,7 +22,7 @@ import (
 func TestUniversalInfoRegLocalRevisionMatrix(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, source *storage.DB) {
 		ctx := context.Background()
-		source.SetFilesDir(t.TempDir())
+		source.SetFilesDirForTest(t.TempDir())
 		cfg := testConfigDir(t)
 		if err := os.Mkdir(filepath.Join(cfg, "inforegs"), 0700); err != nil {
 			t.Fatal(err)
@@ -120,7 +120,7 @@ resources:
 			t.Fatal("register absent in backup")
 		}
 		dbtest.ForEachDialect(t, func(t *testing.T, target *storage.DB) {
-			target.SetFilesDir(t.TempDir())
+			target.SetFilesDirForTest(t.TempDir())
 			for _, a := range []*bytes.Buffer{&archive, &injected} {
 				if _, err := ImportUniversal(ctx, target, "file", filepath.Join(t.TempDir(), "config"), "", bytes.NewReader(a.Bytes()), int64(a.Len())); err != nil {
 					t.Fatal(err)
@@ -145,7 +145,7 @@ resources:
 func TestUniversalInfoRegEditPhysicalPeriodMatrix(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, source *storage.DB) {
 		ctx := context.Background()
-		source.SetFilesDir(t.TempDir())
+		source.SetFilesDirForTest(t.TempDir())
 		cfg := testConfigDir(t)
 		if err := os.Mkdir(filepath.Join(cfg, "inforegs"), 0700); err != nil {
 			t.Fatal(err)
@@ -183,7 +183,7 @@ resources:
 			t.Fatal(err)
 		}
 		dbtest.ForEachDialect(t, func(t *testing.T, target *storage.DB) {
-			target.SetFilesDir(t.TempDir())
+			target.SetFilesDirForTest(t.TempDir())
 			if _, err := ImportUniversal(ctx, target, "file", filepath.Join(t.TempDir(), "config"), "", bytes.NewReader(archive.Bytes()), int64(archive.Len())); err != nil {
 				t.Fatal(err)
 			}

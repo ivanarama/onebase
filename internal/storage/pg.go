@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,6 +27,7 @@ type DB struct {
 	sqlDB        *sql.DB       // non-nil for SQLite
 	databaseFile string        // absolute SQLite database path; empty for PostgreSQL/in-memory
 	filesDir     string
+	filesHome    string // required existing parent for implicit PostgreSQL roots
 	filesDirMu   sync.RWMutex
 	dialect      Dialect
 	blobStore    BlobObjectStore // non-nil when file_storage=s3 configured
@@ -136,25 +138,47 @@ func Connect(ctx context.Context, dsn string) (*DB, error) {
 // ConnectWithPool opens a PostgreSQL pool, sizing it from pc with precedence
 // app.yaml (pc) > explicit pool_* in the DSN > OneBase defaults.
 func ConnectWithPool(ctx context.Context, dsn string, pc PoolConfig) (*DB, error) {
-	return connectWithPool(ctx, dsn, pc, true)
+	return ConnectWithOptions(ctx, dsn, ConnectOptions{Pool: pc})
+}
+
+// ConnectOptions pins an optional exact files root before opening PostgreSQL.
+type ConnectOptions struct {
+	Pool     PoolConfig
+	Schema   string
+	FilesDir string
+}
+
+// ConnectWithOptions keeps pgx pool defaults for schema-isolated connections.
+func ConnectWithOptions(ctx context.Context, dsn string, opts ConnectOptions) (*DB, error) {
+	return connectPostgres(ctx, dsn, opts, true, opts.Schema != "")
 }
 
 // ConnectReadOnly opens a PostgreSQL reader without compatibility DDL. Every
 // physical connection rejects writes; schema inspection cannot publish changes.
 func ConnectReadOnly(ctx context.Context, dsn string) (*DB, error) {
-	return connectWithPool(ctx, dsn, PoolConfig{}, false)
+	return connectPostgres(ctx, dsn, ConnectOptions{}, false, false)
 }
 
-func connectWithPool(ctx context.Context, dsn string, pc PoolConfig, compatibilityDDL bool) (*DB, error) {
+func connectPostgres(ctx context.Context, dsn string, opts ConnectOptions, compatibilityDDL, schemaOpen bool) (*DB, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("storage: parse dsn: %w", err)
 	}
-	filesDir, err := defaultFilesDirForConfig(cfg)
+	filesDir, home, err := postgresFilesRoot(cfg.ConnConfig.Database, opts.FilesDir)
 	if err != nil {
 		return nil, err
 	}
-	applyPoolDefaults(cfg, dsn, pc)
+	if schemaOpen {
+		cfg.ConnConfig.RuntimeParams["search_path"] = opts.Schema + ",public"
+		if opts.Pool.MaxConns > 0 {
+			cfg.MaxConns = opts.Pool.MaxConns
+		}
+		if opts.Pool.MinConns > 0 {
+			cfg.MinConns = opts.Pool.MinConns
+		}
+	} else {
+		applyPoolDefaults(cfg, dsn, opts.Pool)
+	}
 	applyPostgresApplicationTimeZone(cfg)
 	if !compatibilityDDL {
 		cfg.ConnConfig.RuntimeParams["default_transaction_read_only"] = "on"
@@ -178,7 +202,7 @@ func connectWithPool(ctx context.Context, dsn string, pc PoolConfig, compatibili
 		_, _ = pool.Exec(ctx, `CREATE CAST (uuid AS text) WITH INOUT AS IMPLICIT`)
 	}
 
-	return &DB{pool: pool, filesDir: filesDir, dialect: PgDialect{}}, nil
+	return &DB{pool: pool, filesDir: filesDir, filesHome: home, dialect: PgDialect{}}, nil
 }
 
 // applyPostgresApplicationTimeZone прибивает каждое соединение пула к зоне
@@ -410,57 +434,40 @@ func (db *DB) Ping(ctx context.Context) error {
 	}
 }
 
-func defaultFilesDir(dsn string) (string, error) {
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		return "", fmt.Errorf("storage: parse dsn for files directory: %w", err)
+// postgresFilesRoot captures the source at open. Only disk operations probe it.
+func postgresFilesRoot(database, explicit string) (root, home string, err error) {
+	if explicit == "" {
+		explicit = strings.TrimSpace(os.Getenv(filesDirEnv))
 	}
-	return defaultFilesDirForConfig(cfg)
-}
-
-func defaultFilesDirForConfig(cfg *pgxpool.Config) (string, error) {
-	if configured := strings.TrimSpace(os.Getenv(filesDirEnv)); configured != "" {
-		if !filepath.IsAbs(configured) {
-			return "", fmt.Errorf("storage: %s must be an absolute path", filesDirEnv)
+	if explicit != "" {
+		if !filepath.IsAbs(explicit) {
+			return "", "", fmt.Errorf("storage: FilesDir or %s must be an absolute path", filesDirEnv)
 		}
-		return filepath.Clean(configured), nil
+		return filepath.Clean(explicit), "", nil
 	}
-
-	appDir, err := userdata.Path()
-	home := filepath.Dir(appDir)
-	if err != nil || appDir == "" {
-		return "", fmt.Errorf("storage: determine durable files directory: home directory is unavailable; set %s to an absolute persistent path", filesDirEnv)
+	app, err := userdata.Path()
+	if err != nil || !filepath.IsAbs(app) {
+		return "", "", nil
 	}
-	info, err := os.Stat(home)
-	if err != nil {
-		return "", fmt.Errorf("storage: determine durable files directory: home %q is unavailable: %w; set %s to an absolute persistent path", home, err, filesDirEnv)
+	if database == "" {
+		database = "default"
 	}
-	if !info.IsDir() {
-		return "", fmt.Errorf("storage: determine durable files directory: home %q is not a directory; set %s to an absolute persistent path", home, filesDirEnv)
-	}
-
-	dbName := "default"
-	if cfg != nil && cfg.ConnConfig != nil && cfg.ConnConfig.Database != "" {
-		dbName = cfg.ConnConfig.Database
-	}
-	return filepath.Join(appDir, "files", dbName), nil
-}
-
-func (db *DB) FilesDir() string {
-	db.filesDirMu.RLock()
-	defer db.filesDirMu.RUnlock()
-	return db.filesDir
+	return filepath.Join(app, "files", database), filepath.Dir(app), nil
 }
 
 // SQLitePath returns the exact on-disk SQLite database opened by this DB.
 // An empty value means PostgreSQL or an in-memory SQLite database.
 func (db *DB) SQLitePath() string { return db.databaseFile }
 
-// SetFilesDir переопределяет каталог файлового хранилища (вложения, блобы).
-func (db *DB) SetFilesDir(dir string) {
+// SetFilesDirForTest injects unavailable roots for fault and cleanup fixtures only.
+func (db *DB) SetFilesDirForTest(dir string) {
+	if !testing.Testing() {
+		panic("test fixture only")
+	}
 	db.filesDirMu.Lock()
 	defer db.filesDirMu.Unlock()
 	db.filesDir = dir
+	db.filesHome = ""
 }
 
 func (db *DB) Close() {

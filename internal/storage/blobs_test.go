@@ -58,7 +58,7 @@ func TestBlobRoundtrip_DiskAndDB(t *testing.T) {
 		if err := db.SaveFileStorageMode(ctx, FileStorageDB); err != nil {
 			t.Fatalf("SaveFileStorageMode: %v", err)
 		}
-		if got := db.GetFileStorageMode(ctx); got != FileStorageDB {
+		if got, err := db.ReadFileStorageMode(ctx); err != nil || got != FileStorageDB {
 			t.Fatalf("режим = %q, ожидался db", got)
 		}
 		b, err := db.PutBlob(ctx, "image/jpeg", bytes.NewReader(payload), 1<<20, BlobOwner{})

@@ -71,7 +71,7 @@ func TestUniversalImportEmptyStringInTypedColumns_Matrix(t *testing.T) {
 	} {
 		t.Run(receiver.name, func(t *testing.T) {
 			dbtest.ForEachDialect(t, func(t *testing.T, target *storage.DB) {
-				target.SetFilesDir(t.TempDir())
+				target.SetFilesDirForTest(t.TempDir())
 				if receiver.preMigrate {
 					if err := target.Migrate(ctx, []*metadata.Entity{entity}); err != nil {
 						t.Fatal(err)

@@ -49,7 +49,7 @@ func seedOwnerRow(t *testing.T, ctx context.Context, s *Server, entity *metadata
 func TestAttachmentDownload_RowAccessByOwnerRow(t *testing.T) {
 	entity := ownerCatalog("Контрагенты")
 	s, ctx := newSubmitTestServer(t, []*metadata.Entity{entity})
-	s.store.SetFilesDir(t.TempDir())
+	s.store.SetFilesDirForTest(t.TempDir())
 	if err := s.store.EnsureAttachmentTable(ctx); err != nil {
 		t.Fatalf("EnsureAttachmentTable: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestAttachmentDownload_RowAccessByOwnerRow(t *testing.T) {
 func TestImageServe_RowAccessByReferencingRow(t *testing.T) {
 	entity := ownerCatalog("Фото", metadata.Field{Name: "Картинка", Type: metadata.FieldTypeImage})
 	s, ctx := newSubmitTestServer(t, []*metadata.Entity{entity})
-	s.store.SetFilesDir(t.TempDir())
+	s.store.SetFilesDirForTest(t.TempDir())
 	if err := s.store.EnsureBlobTable(ctx); err != nil {
 		t.Fatalf("EnsureBlobTable: %v", err)
 	}

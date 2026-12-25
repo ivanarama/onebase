@@ -43,7 +43,7 @@ func TestExportUniversal_SnapshotKeepsObjectAndHistoryConsistent(t *testing.T) {
 		t.Fatalf("ConnectSQLite: %v", err)
 	}
 	t.Cleanup(src.Close)
-	src.SetFilesDir(filepath.Join(dir, "files"))
+	src.SetFilesDirForTest(filepath.Join(dir, "files"))
 	if err := src.EnsureStageHistorySchema(ctx); err != nil {
 		t.Fatalf("EnsureStageHistorySchema: %v", err)
 	}

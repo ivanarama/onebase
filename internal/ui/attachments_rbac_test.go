@@ -26,7 +26,7 @@ func attachTestServer(t *testing.T) (*Server, *storage.DB, context.Context) {
 		t.Fatalf("ConnectSQLite: %v", err)
 	}
 	t.Cleanup(db.Close)
-	db.SetFilesDir(t.TempDir())
+	db.SetFilesDirForTest(t.TempDir())
 	if err := db.EnsureAttachmentTable(ctx); err != nil {
 		t.Fatalf("EnsureAttachmentTable: %v", err)
 	}

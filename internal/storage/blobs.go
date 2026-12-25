@@ -342,7 +342,7 @@ func (db *DB) DeleteBlob(ctx context.Context, id uuid.UUID) error {
 			return fmt.Errorf("blobs: s3 delete: %w", err)
 		}
 	} else if loc == FileStorageDisk || (loc == "" && dataNull) {
-		root, err := db.RequireFilesDir()
+		root, err := db.existingFilesDir()
 		if err != nil {
 			return err
 		}

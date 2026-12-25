@@ -134,7 +134,7 @@ func TestApplyFileStorageS3_AttachmentEndToEnd(t *testing.T) {
 	}
 	defer db.Close()
 	root := t.TempDir()
-	db.SetFilesDir(root)
+	db.SetFilesDirForTest(root)
 	legacy := filepath.Join(root, "_attach_tmp", "sentinel")
 	if err := os.MkdirAll(filepath.Dir(legacy), 0o700); err != nil {
 		t.Fatal(err)
@@ -156,7 +156,7 @@ func TestApplyFileStorageS3_AttachmentEndToEnd(t *testing.T) {
 		t.Fatalf("startup changed durable tree: %q %v", got, err)
 	}
 	// After startup, even an unusable durable root must not block S3 reads.
-	db.SetFilesDir(legacy)
+	db.SetFilesDirForTest(legacy)
 	if err := db.SaveFileStorageMode(ctx, storage.FileStorageS3); err != nil {
 		t.Fatalf("SaveFileStorageMode: %v", err)
 	}

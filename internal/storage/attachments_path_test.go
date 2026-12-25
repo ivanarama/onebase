@@ -18,7 +18,7 @@ func TestUploadAttachmentRejectsUnsafeOwnerNameBeforeWriting(t *testing.T) {
 		t.Fatalf("ConnectSQLite: %v", err)
 	}
 	defer db.Close()
-	db.SetFilesDir(filepath.Join(dir, "files"))
+	db.SetFilesDirForTest(filepath.Join(dir, "files"))
 	if err := db.EnsureAttachmentTable(ctx); err != nil {
 		t.Fatalf("EnsureAttachmentTable: %v", err)
 	}
@@ -44,7 +44,7 @@ func TestAttachmentOperationsRejectCorruptOwnerName(t *testing.T) {
 		t.Fatalf("ConnectSQLite: %v", err)
 	}
 	defer db.Close()
-	db.SetFilesDir(filepath.Join(dir, "files"))
+	db.SetFilesDirForTest(filepath.Join(dir, "files"))
 	if err := db.EnsureAttachmentTable(ctx); err != nil {
 		t.Fatalf("EnsureAttachmentTable: %v", err)
 	}

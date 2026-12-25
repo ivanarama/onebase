@@ -59,7 +59,7 @@ func TestUniversalLongIdentifiersForeignKeysMatrix(t *testing.T) {
 		require.NoError(t, ExportUniversal(ctx, src, "file", cfg, "", "long-fk", &archive))
 		invalid := archiveWithMissingFKTarget(t, archive.Bytes(), zid.String(), table)
 		dbtest.ForEachDialect(t, func(t *testing.T, dst *storage.DB) {
-			dst.SetFilesDir(t.TempDir())
+			dst.SetFilesDirForTest(t.TempDir())
 			dest := t.TempDir()
 			restore := func(data []byte) error {
 				_, err := ImportUniversalWithOptions(ctx, dst, "file", dest, "", bytes.NewReader(data), int64(len(data)), ImportOptions{ExchangeMode: ExchangeRestoreClone})

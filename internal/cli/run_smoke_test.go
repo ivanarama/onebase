@@ -107,7 +107,11 @@ func bootSmokeServer(t *testing.T) (base, dbPath string, stop func(*testing.T)) 
 func bootSmokeServerProject(t *testing.T, dir string) (base, dbPath string, stop func(*testing.T)) {
 	t.Helper()
 
-	dbPath = filepath.Join(t.TempDir(), "smoke.db")
+	return bootSmokeDatabase(t, dir, filepath.Join(t.TempDir(), "smoke.db"), "")
+}
+func bootSmokeDatabase(t *testing.T, dir, sqlitePath, dsn string) (base, dbPath string, stop func(*testing.T)) {
+	t.Helper()
+	dbPath = sqlitePath
 
 	// Порт выбираем сами: runServer биндит 0, но фактический адрес наружу не
 	// отдаёт — узнать его после старта неоткуда.
@@ -126,7 +130,7 @@ func bootSmokeServerProject(t *testing.T, dir string) (base, dbPath string, stop
 	// Прежние значения возвращаем, чтобы не влиять на соседние тесты пакета.
 	for _, kv := range [][2]string{
 		{"project", dir},
-		{"sqlite", dbPath},
+		{"sqlite", dbPath}, {"db", dsn},
 		{"port", fmt.Sprint(port)},
 		{"host", "127.0.0.1"},
 	} {

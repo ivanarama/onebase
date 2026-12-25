@@ -11,14 +11,24 @@ import (
 // existing ancestor. It never creates a missing tree or falls back to cwd/temp.
 // The small private probe checks OS permissions (including ACLs); useful I/O
 // must still handle errors because permissions can change after this check.
-// Connect retains its eager home check until all recovery callers are migrated.
 func (db *DB) RequireFilesDir() (string, error) {
-	root := db.FilesDir()
+	db.filesDirMu.RLock()
+	root, home := db.filesDir, db.filesHome
+	db.filesDirMu.RUnlock()
 	fail := func(err error) (string, error) {
 		return "", fmt.Errorf("storage: durable files directory unavailable; set %s to an absolute persistent path: %w", filesDirEnv, err)
 	}
 	if root == "" || !filepath.IsAbs(root) {
 		return fail(fmt.Errorf("files root must be a nonempty absolute path"))
+	}
+	if home != "" {
+		info, err := os.Stat(home)
+		if err != nil {
+			return fail(err)
+		}
+		if !info.IsDir() {
+			return fail(fmt.Errorf("home %q is not a directory", home))
+		}
 	}
 	root = filepath.Clean(root)
 	ancestor := root
@@ -71,6 +81,19 @@ func (db *DB) RequireFilesDir() (string, error) {
 	}
 	if removeErr != nil {
 		return fail(removeErr)
+	}
+	return root, nil
+}
+
+// A writable parent suffices for a new upload but cannot establish that the
+// storage volume containing an existing object is mounted.
+func (db *DB) existingFilesDir() (string, error) {
+	root, err := db.RequireFilesDir()
+	if err != nil {
+		return "", err
+	}
+	if _, err = os.Stat(root); err != nil {
+		return "", fmt.Errorf("storage: check %s before deleting disk metadata: %w", filesDirEnv, err)
 	}
 	return root, nil
 }

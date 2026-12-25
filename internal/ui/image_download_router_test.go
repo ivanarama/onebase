@@ -26,7 +26,7 @@ func TestImageDownloadRouter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			entity := ownerCatalog("Photos", metadata.Field{Name: "Picture", Type: metadata.FieldTypeImage})
 			srv, ctx := newSubmitTestServer(t, []*metadata.Entity{entity})
-			srv.store.SetFilesDir(t.TempDir())
+			srv.store.SetFilesDirForTest(t.TempDir())
 			mode := storage.FileStorageDB
 			if filesystem {
 				mode = storage.FileStorageDisk
