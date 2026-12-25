@@ -61,7 +61,8 @@ func New(reg *runtime.Registry, store *storage.DB, interp *interpreter.Interpret
 		registerRuntimeMetrics(cfg.Metrics, authRepo, frontend, sched, cfg.Webhooks)
 	}
 	h := &handler{
-		reg: reg, store: store, interp: interp, entitySvc: frontend.EntitySvc(), hooks: cfg.Webhooks,
+		beginReport: frontend.BeginReport,
+		reg:         reg, store: store, interp: interp, entitySvc: frontend.EntitySvc(), hooks: cfg.Webhooks,
 		printForms:             frontend,
 		maxFileSizeBytes:       int64(cfg.MaxFileSizeMB) * 1024 * 1024,
 		allowedAttachmentTypes: cfg.AllowedTypes,

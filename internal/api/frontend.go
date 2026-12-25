@@ -35,6 +35,7 @@ type PrintFormRenderer interface {
 
 // AppServices are shared application services implemented by the frontend.
 type AppServices interface {
+	BeginReport(*http.Request, string) (context.Context, int, func(string, int), bool)
 	PrintFormRenderer
 	EntitySvc() *entityservice.Service
 	Incidents() *incident.Store

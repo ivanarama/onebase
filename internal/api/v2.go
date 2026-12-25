@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -406,12 +407,39 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid page", "", 0)
 			return
 		}
+		maxRows, n, status := 0, 0, "error"
+		if h.beginReport != nil {
+			ctx, capRows, finish, ok := h.beginReport(r, rep.Name)
+			if !ok {
+				writeError(w, http.StatusTooManyRequests, "report_concurrency exceeded", "", 0)
+				return
+			}
+			defer func() { finish(status, n) }()
+			r = r.WithContext(ctx)
+			maxRows = capRows
+		}
+		stopped := func() bool {
+			if r.Context().Err() == nil {
+				return false
+			}
+			writeError(w, http.StatusGatewayTimeout, "report timeout or cancellation", "", 0)
+			return true
+		}
+		if stopped() {
+			return
+		}
 		params, err := reportParamsFromQuery(r.URL.Query(), rep, scheduler.NewConstantResolver(r.Context(), h.store, h.reg))
+		if stopped() {
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error(), "", 0)
 			return
 		}
 		compiled, err := h.compileQueryWithRowAccess(r.Context(), rep.Query, params)
+		if stopped() {
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "query compile error: "+err.Error(), "", 0)
 			return
@@ -426,9 +454,16 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			return
 		}
 		if wantsReportComposition(r.URL.Query()) {
-			rows, cols, err := query.Run(r.Context(), h.store, &compiled)
+			rows, cols, capped, err := query.RunLimit(r.Context(), h.store, &compiled, maxRows)
+			if stopped() {
+				return
+			}
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, err.Error(), "", 0)
+				return
+			}
+			if capped {
+				writeError(w, http.StatusUnprocessableEntity, "report_max_rows exceeded", "", 0)
 				return
 			}
 			// Маска ПДн до компоновки (план 88E): в JSON и в группировки уходит уже
@@ -446,12 +481,19 @@ func (h *handler) runReportV2() http.HandlerFunc {
 				writeError(w, http.StatusBadRequest, "report has no composition", "", 0)
 				return
 			}
-			kind, data, err := h.composeReportV2(rows, comp)
+			if stopped() {
+				return
+			}
+			kind, data, err := h.composeReportV2(r.Context(), rows, comp, maxRows)
+			if stopped() {
+				return
+			}
 			if err != nil {
 				writeError(w, http.StatusBadRequest, "report composition error: "+err.Error(), "", 0)
 				return
 			}
 			total := len(rows)
+			status, n = "ok", len(rows)
 			writeJSONV2(w, http.StatusOK, restV2Envelope{
 				Data: data,
 				Meta: &restV2Meta{
@@ -474,11 +516,21 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			return
 		}
 		total, err := h.store.CountQuery(r.Context(), compiled.SQL, compiled.Args)
+		if stopped() {
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error(), "", 0)
 			return
 		}
+		if maxRows > 0 && total > maxRows {
+			writeError(w, http.StatusUnprocessableEntity, "report_max_rows exceeded", "", 0)
+			return
+		}
 		rows, cols, err := query.RunPage(r.Context(), h.store, &compiled, limit, offset)
+		if stopped() {
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error(), "", 0)
 			return
@@ -490,6 +542,10 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			writeError(w, http.StatusForbidden, "masked field: "+err.Error(), "", 0)
 			return
 		}
+		if stopped() {
+			return
+		}
+		status, n = "ok", len(rows)
 		writeJSONV2(w, http.StatusOK, restV2Envelope{
 			Data: rows,
 			Meta: &restV2Meta{
@@ -511,13 +567,16 @@ func reportPageOffset(page, limit int) (int, bool) {
 	return (page - 1) * limit, true
 }
 
-func (h *handler) composeReportV2(rows []map[string]any, spec *reportpkg.Composition) (string, restV2ReportComposition, error) {
+func (h *handler) composeReportV2(ctx context.Context, rows []map[string]any, spec *reportpkg.Composition, maxRows int) (string, restV2ReportComposition, error) {
+	if maxRows <= 0 {
+		maxRows = compose.DefaultMaxRows
+	}
 	ev := newReportEvaluator(h.interp)
 	if len(spec.Columns) > 0 {
-		cr, err := compose.ComposeCross(rows, *spec, ev)
+		cr, err := compose.ComposeCrossContext(ctx, rows, *spec, ev, maxRows)
 		return "cross", restV2ReportComposition{Kind: "cross", Result: cr}, err
 	}
-	res, err := compose.Compose(rows, *spec, ev)
+	res, err := compose.ComposeContext(ctx, rows, *spec, ev, maxRows)
 	return "tree", restV2ReportComposition{Kind: "tree", Result: res}, err
 }
 
