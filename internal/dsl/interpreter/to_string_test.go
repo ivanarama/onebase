@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -106,4 +107,35 @@ func TestToString_QueryNULLMatrix(t *testing.T) {
 		КонецПроцедуры`
 		require.Equal(t, "[]|[]|[]|[]|null", runOnDBEntities(t, db, entities, src))
 	})
+}
+
+func TestConcatMatchesStringThroughDSL(t *testing.T) {
+	vars := map[string]any{
+		"UTCDate":   time.Date(2026, 1, 31, 20, 59, 59, 0, time.UTC),
+		"OtherDate": time.Date(2026, 1, 31, 23, 59, 59, 0, time.FixedZone("UTC+3", 10800)),
+		"EmptyDate": time.Time{},
+		"Ссылка":    &interpreter.MapThis{M: map[string]any{"наименование": "Гвозди"}},
+	}
+	for _, expr := range []string{
+		"Неопределено", "Null", `Данные.Получить("нет")`,
+		"UTCDate", "OtherDate", "EmptyDate", "Ссылка", "Истина", "Ложь",
+		"40802810000000000001.25", "'20260113' - '20260101'", "-1500000", "-1234567.5", "-0.00001",
+	} {
+		t.Run(expr, func(t *testing.T) {
+			prefix := `Функция Тест()
+            Данные = Новый Соответствие;
+            Х = ` + expr + `;
+            Текст = "[";
+            Текст += Х;
+            Возврат `
+			run := func(expression string) any {
+				t.Helper()
+				return runStringConversion(t, prefix+expression+";\nКонецФункции", vars)
+			}
+			want := run(`"[" + Строка(Х) + "]"`)
+			require.Equal(t, want, run(`"[" + Х + "]"`), "right operand")
+			require.Equal(t, want, run(`"[" + (Х + "]")`), "left operand")
+			require.Equal(t, want, run(`Текст + "]"`), "+=")
+		})
+	}
 }

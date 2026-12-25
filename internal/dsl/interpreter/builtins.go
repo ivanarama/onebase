@@ -352,48 +352,63 @@ func decimalArg(args []any, i int) decimal.Decimal {
 // представление напрямую: маршрут через toFloat терял бы точность на больших
 // числах (#2871).
 func builtinToString(args []any, file string, line int) (any, error) {
-	if len(args) == 0 || args[0] == nil {
+	if len(args) == 0 {
 		return "", nil
 	}
-	if wrapped, ok := args[0].(readOnlyStringValue); ok {
-		return wrapped.stringValue(), nil
+	return dslString(args[0], nil), nil
+}
+
+func dslString(value any, checkName func(any)) string {
+	if IsUndefined(value) {
+		return ""
 	}
-	if s, ok := args[0].(string); ok {
-		return s, nil
+	if wrapped, ok := value.(readOnlyStringValue); ok {
+		return wrapped.stringValue()
 	}
-	if d, ok := args[0].(decimal.Decimal); ok {
-		return d.String(), nil
+	if s, ok := value.(string); ok {
+		return s
 	}
-	if d, ok := args[0].(*decimal.Decimal); ok && d != nil {
-		return d.String(), nil
+	if d, ok := value.(decimal.Decimal); ok {
+		return d.String()
 	}
-	if s, ok := exactIntegerString(args[0]); ok {
-		return s, nil
+	if d, ok := value.(*decimal.Decimal); ok && d != nil {
+		return d.String()
 	}
-	if f, ok := toFloat(args[0]); ok {
-		return floatToDSLString(f), nil
+	if s, ok := exactIntegerString(value); ok {
+		return s
 	}
-	if t, ok := args[0].(time.Time); ok {
+	if f, ok := toFloat(value); ok {
+		return floatToDSLString(f)
+	}
+	if t, ok := value.(time.Time); ok {
 		// Пустая дата — sentinel, а не момент для перевода в историческую
 		// зону (в Москве это дало бы 02:30:17). IsZero узнаёт её и после
 		// смены локации драйвером, поэтому сначала возвращаем каноничный вид.
 		if t.IsZero() {
-			return "01.01.0001 00:00:00", nil
+			return "01.01.0001 00:00:00"
 		}
 		// Как Час/День и Формат: показываем местные часы, сохраняя момент.
-		return t.In(time.Local).Format("02.01.2006 15:04:05"), nil
+		return t.In(time.Local).Format("02.01.2006 15:04:05")
 	}
 	// Resolved reference (MapThis) — return its "наименование" field
-	if m, ok := args[0].(*MapThis); ok {
-		if name := m.Get("наименование"); name != nil {
-			return fmt.Sprintf("%v", name), nil
+	if m, ok := value.(*MapThis); ok {
+		if m == nil {
+			return ""
 		}
-		if name := m.Get("name"); name != nil {
-			return fmt.Sprintf("%v", name), nil
+		name := m.Get("наименование")
+		if name == nil {
+			name = m.Get("name")
 		}
-		return "", nil
+		if name == nil {
+			return ""
+		}
+		// Имя может прийти из MapThis.Read уже после проверки операндов.
+		if checkName != nil {
+			checkName(name)
+		}
+		return fmt.Sprintf("%v", name)
 	}
-	return fmt.Sprintf("%v", args[0]), nil
+	return fmt.Sprintf("%v", value)
 }
 
 // exactIntegerString печатает целое Go-типа без промежуточного float64.
