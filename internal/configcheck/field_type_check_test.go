@@ -88,3 +88,42 @@ func TestCheckFieldTypes_ExamplesClean(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckFieldTypes_MissingTypeWarnsInDefaultCheck(t *testing.T) {
+	dir := t.TempDir()
+	mkFile(t, filepath.Join(dir, "enums", "Status.yaml"), `name: Status
+values:
+  - Active
+  - Inactive`)
+	mkFile(t, filepath.Join(dir, "catalogs", "probe.yaml"), `name: Probe
+fields:
+  - name: Missing
+  - name: Empty
+    type: ""
+  - name: Whitespace
+    type: "   "
+  - name: Title
+    type: string
+  - name: Related
+    type: reference:Probe
+  - name: State
+    type: enum:Status`)
+	res := RunFull(dir)
+	if !res.OK || res.Total != 0 {
+		t.Fatalf("ожидались только предупреждения: %+v", res)
+	}
+	var messages []string
+	for _, w := range res.Warnings {
+		if w.Code == "field.type" {
+			messages = append(messages, w.Message)
+		}
+	}
+	if len(messages) != 3 {
+		t.Fatalf("ожидались три предупреждения field.type: %v", messages)
+	}
+	for _, name := range []string{"Missing", "Empty", "Whitespace"} {
+		if !strings.Contains(strings.Join(messages, "\n"), `"`+name+`" не указан`) {
+			t.Errorf("нет предупреждения для %s: %v", name, messages)
+		}
+	}
+}

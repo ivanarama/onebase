@@ -32,13 +32,17 @@ func CheckFieldTypes(proj *project.Project) []Issue {
 			if fieldTypeKnown(f) {
 				continue
 			}
+			message := fmt.Sprintf("тип %s %q не распознан (%q): колонка создаётся текстовой, "+
+				"сравнение с датой и числом на PostgreSQL не работает", where, f.Name, string(f.Type))
+			if strings.TrimSpace(string(f.Type)) == "" {
+				message = fmt.Sprintf("тип %s %q не указан. Колонка создаётся текстовой. Укажите тип явно", where, f.Name)
+			}
 			issues = append(issues, Issue{
-				File:   file,
-				Object: object,
-				Kind:   kind,
-				Code:   "field.type",
-				Message: fmt.Sprintf("тип %s %q не распознан (%q): колонка создаётся текстовой, "+
-					"сравнение с датой и числом на PostgreSQL не работает", where, f.Name, string(f.Type)),
+				File:    file,
+				Object:  object,
+				Kind:    kind,
+				Code:    "field.type",
+				Message: message,
 				SuggestedFix: "Типы реквизитов: string, number, number(L,P), decimal(L,P), date (дата со временем), bool, " +
 					"richtext, image, reference:<Объект>, enum:<Перечисление>.",
 			})
@@ -87,9 +91,9 @@ func CheckFieldTypes(proj *project.Project) []Issue {
 
 // fieldTypeKnown повторяет фактическую грамматику parseField: ссылка и
 // перечисление распознаются по префиксу, number(L,P)/decimal(L,P) уже сведены к
-// number. Пустой тип не проверяется — его разбирает валидатор метаданных.
+// number. При пустом типе загрузка проходит, но check должен предупредить.
 func fieldTypeKnown(f metadata.Field) bool {
-	if f.RefEntity != "" || f.EnumName != "" || strings.TrimSpace(string(f.Type)) == "" {
+	if f.RefEntity != "" || f.EnumName != "" {
 		return true
 	}
 	switch f.Type {
