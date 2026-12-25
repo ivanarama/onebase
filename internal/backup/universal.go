@@ -2463,6 +2463,9 @@ func migrateSchema(ctx context.Context, db *storage.DB, configDest, cfgFileDir s
 	}
 	defer proj.Close()
 
+	if err := db.CheckTemporalTypes(ctx, proj.Entities, proj.Registers, proj.InfoRegisters); err != nil {
+		return err
+	}
 	if err := db.CheckLongIdents(ctx, proj.Entities, proj.Registers, proj.InfoRegisters, proj.AccountRegisters); err != nil {
 		return err
 	}

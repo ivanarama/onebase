@@ -96,6 +96,9 @@ func userCardDescriptor(src *auth.UserCardSource, target *metadata.Entity, field
 	if !ok {
 		return fail("target must be an ordinary field")
 	}
+	if tf.Type == metadata.FieldTypeLocalDate || value.Type == metadata.FieldTypeLocalDate {
+		return fail("localdate is not supported in user_card")
+	}
 	if !strings.EqualFold(string(tf.Type), string(value.Type)) || !strings.EqualFold(tf.RefEntity, value.RefEntity) {
 		return fail("source and target field types must match")
 	}

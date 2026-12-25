@@ -89,6 +89,9 @@ func runQuery(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("load project: %w", err)
 	}
 	defer proj.Close()
+	if err := proj.CheckRuntimeDates(); err != nil {
+		return err
+	}
 
 	compiled, err := querylang.Compile(text, querylang.CompileOpts{
 		Params:      params,

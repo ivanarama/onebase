@@ -161,6 +161,9 @@ func applyDeployment(ctx context.Context, db *storage.DB, cfgRepo *configdb.Repo
 
 	outln("→ Применение DDL-миграций...")
 	// Check all object kinds before the first application-table ALTER.
+	if err := db.CheckTemporalTypes(ctx, proj.Entities, proj.Registers, proj.InfoRegisters); err != nil {
+		return nil, err
+	}
 	if err := db.CheckLongIdents(ctx, proj.Entities, proj.Registers, proj.InfoRegisters, proj.AccountRegisters); err != nil {
 		return nil, fmt.Errorf("long identifiers: %w", err)
 	}

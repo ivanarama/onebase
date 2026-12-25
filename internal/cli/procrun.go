@@ -56,6 +56,9 @@ func runProcrun(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("load project: %w", err)
 	}
 	defer proj.Close()
+	if err := proj.CheckRuntimeDates(); err != nil {
+		return err
+	}
 
 	// file_storage.s3: обработка может сохранять картинки (СохранитьКартинку),
 	// поэтому S3-бэкенд нужен и в headless-режиме.

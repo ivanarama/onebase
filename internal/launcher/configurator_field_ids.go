@@ -245,6 +245,11 @@ func ensureFieldIDs(prev, next []saveField) []saveField {
 // сохранении объекта. Полноценное редактирование (чекбокс обязательности, поле
 // подписи) — отдельная возможность, а не эта починка.
 func carryFieldKeys(f, old saveField) saveField {
+	// До поддержки редактором сохраняем тип и точность из исходного YAML.
+	if old.Type == string(metadata.FieldTypeLocalDate) {
+		f.Type = old.Type
+		f.Precision = old.Precision
+	}
 	if f.ID == "" {
 		f.ID = old.ID
 	}
