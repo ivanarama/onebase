@@ -14,6 +14,18 @@ import (
 	"time"
 )
 
+// qrHandlers — обработчики с настоящим хранилищем и учётной записью для
+// challenge: шаг второго фактора перечитывает её на каждом запросе.
+func qrHandlers(t *testing.T) (*Handlers, string) {
+	t.Helper()
+	repo, _, ctx := newCacheTestRepo(t)
+	user, err := repo.Create(ctx, "admin", "password123", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Handlers{Repo: repo, Challenges: NewChallenges(challengeTTL)}, user.ID
+}
+
 func qrRequest(t *testing.T, h *Handlers, ch Challenge) *httptest.ResponseRecorder {
 	t.Helper()
 	token, err := h.challenges().Issue(ch)
@@ -28,13 +40,13 @@ func qrRequest(t *testing.T, h *Handlers, ch Challenge) *httptest.ResponseRecord
 }
 
 func TestTwoFactorQR_БезРазрешенияПривязкиНеОтдаётся(t *testing.T) {
-	h := &Handlers{Challenges: NewChallenges(challengeTTL)}
+	h, userID := qrHandlers(t)
 	secret, err := GenerateTOTPSecret()
 	if err != nil {
 		t.Fatal(err)
 	}
 	rec := qrRequest(t, h, Challenge{
-		UserID: "u1", Login: "admin", Enroll: true, Secret: secret,
+		UserID: userID, Login: "admin", Enroll: true, Secret: secret,
 		EnrollAuthorized: false,
 	})
 	if rec.Code != http.StatusNotFound {
@@ -43,13 +55,13 @@ func TestTwoFactorQR_БезРазрешенияПривязкиНеОтдаёт�
 }
 
 func TestTwoFactorQR_СРазрешениемОтдаётся(t *testing.T) {
-	h := &Handlers{Challenges: NewChallenges(challengeTTL)}
+	h, userID := qrHandlers(t)
 	secret, err := GenerateTOTPSecret()
 	if err != nil {
 		t.Fatal(err)
 	}
 	rec := qrRequest(t, h, Challenge{
-		UserID: "u1", Login: "admin", Enroll: true, Secret: secret,
+		UserID: userID, Login: "admin", Enroll: true, Secret: secret,
 		EnrollAuthorized: true,
 	})
 	if rec.Code != http.StatusOK {
