@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -123,5 +124,46 @@ func TestMain_PrintsCoverageReport(t *testing.T) {
 	locales, _ := strconv.Atoi(m[2])
 	if keys == 0 || locales < 2 {
 		t.Errorf("отчёт собран не по настоящим словарям: %d ключей, %d локалей\n%s", keys, locales, got)
+	}
+}
+
+func TestMain_DuplicateLocaleKeys(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"ui", "launcher", "storage", "dsl", "query", "entityservice", "project", "i18n/locales/machine"} {
+		if err := os.MkdirAll(filepath.Join(root, "internal", dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(path, data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, path), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.org/test")
+	const human = "internal/i18n/locales/en.json"
+	const machine = "internal/i18n/locales/machine/en.json"
+	for _, duplicate := range []string{"", human, machine} {
+		t.Run(filepath.ToSlash(duplicate), func(t *testing.T) {
+			write(human, `{"Key":"Human"}`)
+			write(machine, `{"Key":"Machine"}`)
+			if duplicate != "" {
+				write(duplicate, `{"Key":"First","K\u0065y":"Last"}`)
+			}
+			cmd := exec.Command(os.Args[0]) //nolint:gosec // Запускаем этот же тестовый бинарь в режиме CLI.
+			cmd.Dir = root
+			cmd.Env = append(os.Environ(), runMainEnv+"=1")
+			out, err := cmd.CombinedOutput()
+			if duplicate == "" {
+				if err != nil {
+					t.Fatalf("перекрытие между файлами: %v\n%s", err, out)
+				}
+				return
+			}
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 2 || !strings.Contains(filepath.ToSlash(string(out)), duplicate) || !bytes.Contains(out, []byte(`"Key"`)) {
+				t.Fatalf("ожидалась ошибка с файлом и ключом: %v\n%s", err, out)
+			}
+		})
 	}
 }
