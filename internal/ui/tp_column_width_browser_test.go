@@ -41,41 +41,7 @@ func TestTPColumnWidthsBrowserPlacementsAndEditors(t *testing.T) {
 			makeTable("Простая", true, []int{90, 140, 0}),
 		},
 	})
-	s = New(s.reg, s.store, interpreter.New(), nil, Config{}, nil)
-	t.Cleanup(s.Close)
-	router := chi.NewRouter()
-	router.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx := auth.ContextWithUser(r.Context(), &auth.User{Login: "admin", IsAdmin: true})
-			next.ServeHTTP(w, r.WithContext(ctx))
-		})
-	})
-	s.MountStatic(router)
-	s.Mount(router)
-	formPath := "/ui/document/" + url.PathEscape(entity.Name) + "/" + id.String()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.EscapedPath() != formPath {
-			router.ServeHTTP(w, r)
-			return
-		}
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, r)
-		if rec.Code != http.StatusOK {
-			w.WriteHeader(rec.Code)
-			_, _ = w.Write(rec.Body.Bytes())
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(strings.Replace(rec.Body.String(), "</body>", tpColumnWidthMeasureScript+"</body>", 1)))
-	}))
-	t.Cleanup(func() { s.CloseEventStreams(); server.Close() })
-	browser := newMobileLayoutBrowser(t, browserPath)
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	data, err := browser.measure(ctx, server.URL+formPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := measureManagedTables(t, browserPath, s, entity, id.String(), tpColumnWidthMeasureScript)
 	var result struct {
 		Phases int `json:"phases"`
 		Edits  int `json:"edits"`
@@ -161,3 +127,123 @@ window.addEventListener('load', async function() {
   } catch (error) { report('list-mobile-error', error.stack || String(error)); }
 });
 </script>`
+
+func measureManagedTables(t *testing.T, browserPath string, s *Server, entity *metadata.Entity, id, script string) []byte {
+	t.Helper()
+	s = New(s.reg, s.store, interpreter.New(), nil, Config{}, nil)
+	t.Cleanup(s.Close)
+	router := chi.NewRouter()
+	router.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := auth.ContextWithUser(r.Context(), &auth.User{Login: "admin", IsAdmin: true})
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	})
+	s.MountStatic(router)
+	s.Mount(router)
+	formPath := "/ui/document/" + url.PathEscape(entity.Name) + "/" + id
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.EscapedPath() != formPath {
+			router.ServeHTTP(w, r)
+			return
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, r)
+		if rec.Code != http.StatusOK {
+			w.WriteHeader(rec.Code)
+			_, _ = w.Write(rec.Body.Bytes())
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(strings.Replace(rec.Body.String(), "</body>", script+"</body>", 1)))
+	}))
+	t.Cleanup(func() { s.CloseEventStreams(); server.Close() })
+	browser := newMobileLayoutBrowser(t, browserPath)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	data, err := browser.measure(ctx, server.URL+formPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestManagedTableRowActionsBrowser(t *testing.T) {
+	browser := managedLayoutTestBrowser(t)
+	s, ent, id := tpColumnsFixture(t, &metadata.FormElement{
+		Kind: metadata.FormElementGroupBox, Name: "Группа", ReadOnlyWhen: "Истина",
+		Children: []*metadata.FormElement{
+			{Kind: metadata.FormElementTablePart, Name: "Сетка", DataPath: "Объект.Строки",
+				Handlers: map[metadata.FormEventType]string{metadata.FormEventOnRowActivated: "СеткаПриАктивизацииСтроки"}},
+			{Kind: metadata.FormElementTablePart, Name: "Простая", DataPath: "Объект.Строки", NoGrid: true},
+			{Kind: metadata.FormElementTablePart, Name: "Сводка", DataPath: "Форма.Итоги"},
+			{Kind: metadata.FormElementTablePart, Name: "Архив", DataPath: "Форма.Итоги", ReadOnly: true},
+		},
+	})
+	ent.Forms[0].Attributes = []*metadata.FormAttribute{{Name: "Итоги", TypeRef: "ValueTable",
+		Columns: []*metadata.FormAttributeColumn{{Name: "Текст", TypeRef: "string"}}}}
+	data := measureManagedTables(t, browser, s, ent, id.String(), `<script>
+window.addEventListener('load', async function() {
+  const result = document.createElement('pre');
+  try {
+    const tables = Array.from(document.querySelectorAll('[data-ob-row-lock]'));
+    const check = (ok, msg) => { if (!ok) throw new Error(msg); };
+    check(tables.length === 3, 'expected three conditional tables');
+    const grid = tables[0].querySelector('[data-sg-tp]')._obGridState;
+    function verify(locked) {
+      for (const table of tables) {
+        const actions = table.querySelectorAll('[data-ob-row-action]');
+        check(actions.length > 0, 'missing reversible actions');
+        for (const action of actions) {
+          check((getComputedStyle(action).display === 'none') === locked, table.dataset.obTp);
+        }
+      }
+      check(grid.grid.getOptions().editable === !locked, 'grid edit mode');
+      check(!document.querySelector('[data-ob-tp="Архив"] .del-btn'), 'static summary unlocked');
+    }
+    verify(true);
+    const wait = () => new Promise(resolve => setTimeout(resolve, 450));
+    const lock = value => window.applyElementStates({readonly:{[tables[0].dataset.obElPath]:value}});
+    let activations = 0;
+    window.obFire = (name, event) => {
+      if (name === 'Сетка' && event === 'ПриАктивизацииСтроки') activations++;
+    };
+    window.applyTableParts({Строки:[{Количество:1},{Количество:2}]});
+    grid.grid.setActiveCell(0, 0);
+    await wait();
+    check(activations === 0, 'activation while locked');
+    lock(false);
+    grid.grid.resetActiveCell();
+    grid.grid.setActiveCell(0, 0);
+    await wait();
+    check(activations === 1, 'activation after unlock');
+    grid.grid.setActiveCell(1, 0);
+    lock(true);
+    lock(false);
+    await wait();
+    check(activations === 1, 'pending activation survived lock');
+    grid.grid.resetActiveCell();
+    grid.grid.setActiveCell(1, 0);
+    await wait();
+    check(activations === 2, 'cancelled row cannot be activated again');
+    for (const locked of [false,true,false]) {
+      const readonly = {};
+      tables.forEach(t => readonly[t.dataset.obElPath] = locked);
+      window.applyElementStates({readonly});
+      window.applyFormTables({Итоги:[{Текст:'abc'}]});
+      window.applyTableParts({Строки:[{Количество:1}]});
+      verify(locked);
+      for (const table of tables.slice(1)) {
+        check(table.querySelector('.del-btn').disabled === locked, 'delete after refresh');
+      }
+    }
+    result.id = 'list-mobile-measure';
+    result.textContent = '{"ok":true}';
+  } catch (e) { result.id = 'list-mobile-error'; result.textContent = String(e.stack || e); }
+  document.body.appendChild(result);
+});
+</script>`)
+	if string(data) != `{"ok":true}` {
+		t.Fatalf("row actions: %s", data)
+	}
+}

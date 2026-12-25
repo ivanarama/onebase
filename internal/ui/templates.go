@@ -780,6 +780,11 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		// элемента, а не имя: пустые и повторяющиеся имена не идентифицируют
 		// конкретное размещение (#1543). Соответствие «указатель → путь» кладёт
 		// в контекст prepareManagedFormData рядом с картами состояний.
+		"elConditionalReadOnly": func(ctx map[string]any, el *metadata.FormElement) bool {
+			set, _ := ctx["ElReadOnly"].(map[string]bool)
+			_, ok := set[elementStatePath(ctx, el)]
+			return ok
+		},
 		"elReadOnly": func(ctx map[string]any, el *metadata.FormElement) bool {
 			if el == nil {
 				return false

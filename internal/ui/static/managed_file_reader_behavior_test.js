@@ -561,9 +561,7 @@ test('table round-trip keeps readonly controls display-only and guarded', () => 
   assert.notEqual(referenceButtons[1].disabled, true, 'readonly navigation was disabled');
   assert.equal(referenceButtons[1].getAttribute('data-ob-readonly-navigation'), '1');
   assert.equal(tpRow.children[2].children[0].disabled, true, 'number input remained successful');
-  const tpDelete = tpRow.children[3].children[0];
-  assert.equal(tpDelete.disabled, true);
-  assert.equal(tpDelete.onclick, undefined);
+  assert.equal(tpRow.children.length, 3, 'readonly TP retained delete column');
 
   const vtBody = installTableBody('vt-body-Подбор', {
     'data-ob-table-readonly': '1',
@@ -574,7 +572,7 @@ test('table round-trip keeps readonly controls display-only and guarded', () => 
   assert.equal(vtRow.children[0].children[0].disabled, true, 'bool remained enabled');
   assert.equal(vtRow.children[0].children.length, 1, 'readonly bool regained a successful hidden mirror');
   assert.equal(vtRow.children[1].children[0].disabled, true, 'text remained successful');
-  assert.equal(vtRow.children[2].children[0].disabled, true, 'VT delete remained enabled');
+  assert.equal(vtRow.children.length, 2, 'readonly VT retained delete column');
 
   const editableBody = installTableBody('tp-body-Редактируемые', {
     'data-tp-fields': 'Номенклатура|reference:Товар,Количество|number'
@@ -681,7 +679,7 @@ test('NoGrid repaint restores virtual cells for each view', () => {
 
   window.applyTableParts({Строки: [{Значение: 'stored', Код: '<safe text>', Дата: 'D', Номер: 'N'}]});
 
-  assert.equal(summary.children[0].children.length, 3, 'summary lost stored/virtual/delete shape');
+  assert.equal(summary.children[0].children.length, 2, 'readonly summary should only contain stored and virtual cells');
   assert.equal(summary.children[0].children[1].getAttribute('data-ob-virtual-col'), 'Код');
   assert.equal(summary.children[0].children[1].textContent, '<safe text>');
   assert.equal(editor.children[0].children.length, 4, 'editor lost stored/virtual/delete shape');

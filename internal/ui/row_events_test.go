@@ -514,6 +514,9 @@ func TestManagedFormInheritedReadonlyNoGridTablesAreDisplayOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := rendered.String()
+	if strings.Contains(html, "Добавить строку") || strings.Contains(html, `class="del-btn"`) || strings.Contains(html, `width:40px`) {
+		t.Fatal("readonly tables expose row controls or a spare column")
+	}
 	if strings.Count(html, `data-ob-table-readonly="1"`) != 2 {
 		t.Fatalf("readonly marker отсутствует у TP/VT: %s", html)
 	}

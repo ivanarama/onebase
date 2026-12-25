@@ -4072,6 +4072,7 @@ function addTpRow(tpName, fields, numFields, idx, tbodyOverride, virtualFields, 
     tr.appendChild(td);
   });
   var tdDel = document.createElement('td');
+  tdDel.setAttribute('data-ob-row-action', '');
   var btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'del-btn';
