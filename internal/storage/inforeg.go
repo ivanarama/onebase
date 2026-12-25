@@ -15,6 +15,19 @@ import (
 	"github.com/ivantit66/onebase/internal/metadata"
 )
 
+// SQLite's default time binding drops fractions and can select a different
+// record within the same second. Keep whole-second keys byte-compatible.
+func (db *DB) infoRegPeriodArg(p time.Time) any {
+	if db.IsSQLite() {
+		return sqliteInfoRegPeriod(p)
+	}
+	return p
+}
+
+func sqliteInfoRegPeriod(p time.Time) string {
+	return p.UTC().Format("2006-01-02 15:04:05.999999999-07:00")
+}
+
 // InfoRegGetExact reads the exact record by full primary key (dimensions, plus
 // period for periodic registers). Returns (nil, nil) if there is no such record.
 // Used by exchange (план 86) to re-read a changed record's current resources when
@@ -29,7 +42,7 @@ func (db *DB) InfoRegGetExact(ctx context.Context, ir *metadata.InfoRegister, di
 	where, args := physicalDimWhere(d, ir, lookupKey, 1)
 	if ir.Periodic && period != nil {
 		where = fmt.Sprintf("%s AND period = %s", where, d.Placeholder(len(args)+1))
-		args = append(args, *period)
+		args = append(args, db.infoRegPeriodArg(*period))
 	}
 	query := fmt.Sprintf("SELECT %s FROM %s WHERE %s LIMIT 1",
 		strings.Join(resourceAndDimCols(ir), ", "), table, where)
@@ -61,7 +74,7 @@ func (db *DB) infoRegGetExactWithKeyValues(ctx context.Context, ir *metadata.Inf
 	where, args := physicalDimWhere(d, ir, dimKey, 1)
 	if ir.Periodic && period != nil {
 		where = fmt.Sprintf("%s AND period = %s", where, d.Placeholder(len(args)+1))
-		args = append(args, *period)
+		args = append(args, db.infoRegPeriodArg(*period))
 	}
 	cols := resourceAndDimCols(ir)
 	if ir.Periodic {
@@ -105,7 +118,7 @@ func (db *DB) InfoRegExactMatchesRowFilter(ctx context.Context, ir *metadata.Inf
 			return false, fmt.Errorf("info register %s is periodic: period is required", ir.Name)
 		}
 		where = fmt.Sprintf("%s AND period = %s", where, d.Placeholder(len(args)+1))
-		args = append(args, *period)
+		args = append(args, db.infoRegPeriodArg(*period))
 	} else if period != nil {
 		return false, fmt.Errorf("info register %s is non-periodic: period is not allowed", ir.Name)
 	}
@@ -194,7 +207,7 @@ func (db *DB) infoRegSet(ctx context.Context, ir *metadata.InfoRegister,
 		}
 		cols = append(cols, "period")
 		phs = append(phs, d.Placeholder(idx))
-		args = append(args, *period)
+		args = append(args, db.infoRegPeriodArg(*period))
 		idx++
 	}
 
@@ -288,7 +301,7 @@ func (db *DB) InfoRegGetLast(ctx context.Context, ir *metadata.InfoRegister, dim
 		return nil, err
 	}
 	where, args := physicalDimWhere(d, ir, lookupKey, 1)
-	args = append(args, onDate)
+	args = append(args, db.infoRegPeriodArg(onDate))
 	sql := fmt.Sprintf(
 		"SELECT %s FROM %s WHERE %s AND period <= %s ORDER BY period DESC LIMIT 1",
 		strings.Join(allCols, ", "), table, where, d.Placeholder(len(args)))
@@ -658,7 +671,7 @@ func (db *DB) InfoRegDelete(ctx context.Context, ir *metadata.InfoRegister, dimK
 	idx := 1
 	if ir.Periodic && period != nil {
 		conds = append(conds, fmt.Sprintf("period = %s", d.Placeholder(idx)))
-		args = append(args, *period)
+		args = append(args, db.infoRegPeriodArg(*period))
 		idx++
 	}
 	for _, f := range ir.Dimensions {
@@ -726,7 +739,7 @@ func (db *DB) writeInfoMovementsInTx(ctx context.Context, regName, recorderType 
 			}
 			cols = append(cols, "period")
 			phs = append(phs, d.Placeholder(idx))
-			args = append(args, p)
+			args = append(args, db.infoRegPeriodArg(p))
 			idx++
 			rowPeriod = &p
 		}
@@ -829,7 +842,7 @@ func (db *DB) checkInfoRegMovementKey(ctx context.Context, ir *metadata.InfoRegi
 	where, args := physicalDimWhere(d, ir, writeKey, 1)
 	if period != nil {
 		where = fmt.Sprintf("%s AND period = %s", where, d.Placeholder(len(args)+1))
-		args = append(args, *period)
+		args = append(args, db.infoRegPeriodArg(*period))
 	}
 
 	var owner, ownerType *string
@@ -1061,7 +1074,7 @@ func (db *DB) InfoRegDeleteExactReturning(ctx context.Context, ir *metadata.Info
 	where, args := physicalDimWhere(db.dialect, ir, lookupKey, 1)
 	if period != nil {
 		where += " AND period = " + db.dialect.Placeholder(len(args)+1)
-		args = append(args, *period)
+		args = append(args, db.infoRegPeriodArg(*period))
 	}
 	return db.infoRegDeleteReturning(ctx, ir, where, args, rowFilter, "info reg delete exact", true)
 }

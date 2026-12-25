@@ -272,6 +272,12 @@ func (db *DB) infoRegCheckEditPrimaryKey(ctx context.Context, ir *metadata.InfoR
 // nil readFilter is the unrestricted admin case. Missing and filtered rows both
 // return nil; malformed keys, recorder rows and invalid revisions fail closed.
 func (db *DB) InfoRegReadForEdit(ctx context.Context, ir *metadata.InfoRegister, key InfoRegEditKey, readFilter *Predicate) (*InfoRegEditRecord, error) {
+	return db.infoRegReadForEdit(ctx, ir, key, readFilter, nil)
+}
+
+// Keep driver values separate from the typed row used for policy checks.
+// A move must copy omitted resources even if their metadata has changed.
+func (db *DB) infoRegReadForEdit(ctx context.Context, ir *metadata.InfoRegister, key InfoRegEditKey, readFilter *Predicate, rawResources map[string]any) (*InfoRegEditRecord, error) {
 	if ir == nil {
 		return nil, errors.New("info register read for edit: nil metadata")
 	}
@@ -379,6 +385,9 @@ func (db *DB) InfoRegReadForEdit(ctx context.Context, ir *metadata.InfoRegister,
 		i++
 	}
 	for _, f := range ir.Resources {
+		if rawResources != nil {
+			rawResources[f.Name] = values[i]
+		}
 		record.Row[f.Name] = normalizeFieldValue(f, values[i])
 		i++
 	}
@@ -413,7 +422,7 @@ func (db *DB) infoRegEditPeriodWhere(ir *metadata.InfoRegister, key InfoRegEditK
 		return " AND period = " + db.dialect.Placeholder(start), []any{*key.Period}, nil
 	}
 	p := key.Period.UTC()
-	return " AND period IN (" + db.dialect.Placeholder(start) + ", " + db.dialect.Placeholder(start+1) + ")", []any{p.Format(time.RFC3339Nano), p.Format("2006-01-02 15:04:05.999999999-07:00")}, nil
+	return " AND period IN (" + db.dialect.Placeholder(start) + ", " + db.dialect.Placeholder(start+1) + ")", []any{p.Format(time.RFC3339Nano), db.infoRegPeriodArg(p)}, nil
 }
 
 // DATE dimensions need the same lossless SQLite bind path as the period.

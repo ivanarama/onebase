@@ -864,27 +864,6 @@ func infoRegPolicyRow(ir *metadata.InfoRegister, dims, resources map[string]any,
 	return row
 }
 
-func (s *Server) infoRegExistingPolicyRow(ctx context.Context, ir *metadata.InfoRegister, dims map[string]any, period *time.Time) (map[string]any, bool) {
-	flt := storage.RegFilter{DimValues: map[string]any{}}
-	for k, v := range dims {
-		if v != nil {
-			flt.DimValues[k] = v
-		}
-	}
-	if period != nil {
-		flt.From = period
-		flt.To = period
-	}
-	rows, err := s.store.InfoRegList(ctx, ir, flt)
-	if err == nil && len(rows) > 0 {
-		if period != nil {
-			rows[0]["period"] = *period
-		}
-		return rows[0], true
-	}
-	return infoRegPolicyRow(ir, dims, nil, period), false
-}
-
 func parseInfoRegFieldValue(f metadata.Field, val string) any {
 	switch f.Type {
 	case metadata.FieldTypeDate:
