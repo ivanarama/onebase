@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1856,8 +1857,9 @@ func TestFixAndMergeCheckoutExactlyReviewedHead(t *testing.T) {
 		"`git worktree remove --force`",
 		"durable recovery живёт на remote, а не в worktree",
 		"следующий запуск сначала безопасно разбирает только доказанный orphan",
-		"git push --force-with-lease=refs/heads/<headRefName>:<SHA completion>",
-		"<origin-or-exact-fork-URL> HEAD:refs/heads/<headRefName>",
+		"git -C \"<абсолютный путь подготовленного worktree>\" push",
+		"--force-with-lease=refs/heads/<headRefName>:<SHA completion>",
+		"<origin-or-exact-fork-URL> <отправленный SHA>:refs/heads/<headRefName>",
 		"Lease failure означает чужой push",
 		"выполни cleanup-инвариант",
 	)
@@ -1936,6 +1938,86 @@ func TestFixAndMergeCheckoutExactlyReviewedHead(t *testing.T) {
 		"git push --force-with-lease=refs/heads/<ветка-PR>:<проверенный SHA> origin HEAD:refs/heads/<ветка-PR>",
 		"Если HEAD уже другой, устаревший `changes-requested` снимается",
 	)
+}
+
+// FIX, как и MERGE после #2858, отправляет в ветку PR полный SHA проверенного
+// коммита из подготовленного worktree. Символический HEAD в refspec запрещён во
+// всех текстах обоих скилов и в памятке: если текущий каталог не сохранился
+// между вызовами, команда видит HEAD основной копии, а lease сверяет только
+// удалённую сторону. Так при восстановлении #2803 в ветку PR попал коммит main.
+func TestFixAndMergePushRefspecNamesVerifiedSHA(t *testing.T) {
+	fixer := skill(t, "fix-approved")
+	requireAllCompact(t, fixer,
+		"Подготовленный worktree здесь — `../pp-fix-<N>`",
+		"Подготовленный worktree здесь — `../pp-rework-<M>`",
+		"`git -C \"<абсолютный путь подготовленного worktree>\" rev-parse HEAD`",
+		"--force-with-lease=refs/heads/fix/<N>:<base SHA>",
+		"origin <отправленный SHA>:refs/heads/fix/<N>",
+		"Символические ссылки вроде `HEAD` в refspec запрещены",
+		"Тот же `<отправленный SHA>` — фактически отправленный SHA для readback ниже",
+	)
+	worktreePush := strings.Join(strings.Fields("git -C \"<абсолютный путь подготовленного worktree>\" push"), " ")
+	if got := strings.Count(strings.Join(strings.Fields(fixer), " "), worktreePush); got != 2 {
+		t.Errorf("FIX must push the new issue branch and the reworked PR from the prepared worktree; got %d such pushes", got)
+	}
+	requireAllCompact(t, repositoryFile(t, "docs", "maintenance-pipeline.md"),
+		"точным refspec `<отправленный SHA>:refs/heads/<headRefName>`",
+		"`git -C \"<абсолютный путь подготовленного worktree>\" push`",
+		"Символический `HEAD` в refspec запрещён",
+	)
+
+	texts := pipelineTexts(t, "fix-approved", "merge-shepherd")
+	for _, scanned := range []string{
+		"docs/maintenance-pipeline.md",
+		".claude/skills/fix-approved/SKILL.md",
+		".claude/skills/merge-shepherd/SKILL.md",
+		".claude/skills/merge-shepherd/references/legacy-protocol.md",
+	} {
+		if _, ok := texts[scanned]; !ok {
+			t.Fatalf("%s was not scanned", scanned)
+		}
+	}
+	for path, text := range texts {
+		if strings.Contains(text, "HEAD:refs/heads/") {
+			t.Errorf("%s pushes symbolic HEAD; the refspec must name the verified full SHA", path)
+		}
+	}
+}
+
+// pipelineTexts возвращает памятку сопровождения и все Markdown-файлы скилов,
+// включая references.
+func pipelineTexts(t *testing.T, skills ...string) map[string]string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	root := filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
+	texts := map[string]string{"docs/maintenance-pipeline.md": repositoryFile(t, "docs", "maintenance-pipeline.md")}
+	for _, name := range skills {
+		dir, err := os.OpenRoot(filepath.Join(root, ".claude", "skills", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = fs.WalkDir(dir.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".md") {
+				return err
+			}
+			data, err := dir.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			texts[".claude/skills/"+name+"/"+path] = string(data)
+			return nil
+		})
+		if closeErr := dir.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return texts
 }
 
 func TestReviewUsesSupportedDiffCommands(t *testing.T) {
