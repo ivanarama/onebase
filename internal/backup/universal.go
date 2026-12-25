@@ -1422,6 +1422,17 @@ func ImportUniversalWithOptions(
 			return fmt.Errorf("import: гашение нечитаемого второго фактора: %w", err)
 		}
 		report.TOTPReset = reset
+		// SQLite does not retroactively validate rows when enforcement resumes.
+		// Check user references after all archive tables have been loaded.
+		if db.IsSQLite() {
+			var broken bool
+			if err := db.QueryRow(txCtx, "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check WHERE parent = '_users' COLLATE NOCASE)").Scan(&broken); err != nil {
+				return fmt.Errorf("import: check user references: %w", err)
+			}
+			if broken {
+				return errors.New("import: SQLite foreign_key_check: нарушена ссылка на _users")
+			}
+		}
 		if err := rebuildSearchIndex(txCtx, db, configDest, schemaConfigDir); err != nil {
 			return fmt.Errorf("import: пересборка полнотекстового индекса: %w", err)
 		}

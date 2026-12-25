@@ -8,8 +8,7 @@ import (
 	"github.com/ivantit66/onebase/internal/metadata"
 )
 
-// Slice B of plan 203 covers PostgreSQL entity headers only. Table parts,
-// registers and SQLite evolution have separate migration scopes in that plan.
+// Plan 203, slices B/C. Table parts and registers have separate scopes.
 func headerUsersReferences(e *metadata.Entity) []UsersReference {
 	header := *e
 	header.TableParts = nil
@@ -62,25 +61,31 @@ func (db *DB) ensureHeaderUsersReferences(ctx context.Context, refs []UsersRefer
 	if err != nil {
 		return err
 	}
-	for _, p := range plans {
-		switch p.State {
-		case "protected":
-			// Preserve an equivalent validated/enabled key under any name.
-			continue
-		case "missing-fk":
-			schema, err := db.entityIndexSchema(ctx)
-			if err != nil {
-				return err
+	if db.IsSQLite() {
+		if err := db.rebuildUsersHeader(ctx, plans); err != nil {
+			return err
+		}
+	} else {
+		for _, p := range plans {
+			switch p.State {
+			case "protected":
+				// Preserve an equivalent validated/enabled key under any name.
+				continue
+			case "missing-fk":
+				schema, err := db.entityIndexSchema(ctx)
+				if err != nil {
+					return err
+				}
+				ref := p.Reference
+				qualified := quoteIdent(schema) + "." + quoteIdent(ref.Table)
+				q := "ALTER TABLE " + qualified + " ADD CONSTRAINT " + quoteIdent(ForeignKeyName(ref.Table, ref.Column, metadata.SystemUsersEntity)) +
+					" FOREIGN KEY (" + quoteIdent(ref.Column) + ") REFERENCES " + quoteIdent(schema) + "." + quoteIdent(metadata.SystemUsersEntity) + "(id)"
+				if _, err := db.Exec(ctx, q); err != nil {
+					return fmt.Errorf("%s: установка FK на _users: %w", ref.Object, err)
+				}
+			default:
+				return fmt.Errorf("%s: колонка для FK не создана: %s", p.Reference.Object, p.String())
 			}
-			ref := p.Reference
-			qualified := quoteIdent(schema) + "." + quoteIdent(ref.Table)
-			q := "ALTER TABLE " + qualified + " ADD CONSTRAINT " + quoteIdent(ForeignKeyName(ref.Table, ref.Column, metadata.SystemUsersEntity)) +
-				" FOREIGN KEY (" + quoteIdent(ref.Column) + ") REFERENCES " + quoteIdent(schema) + "." + quoteIdent(metadata.SystemUsersEntity) + "(id)"
-			if _, err := db.Exec(ctx, q); err != nil {
-				return fmt.Errorf("%s: установка FK на _users: %w", ref.Object, err)
-			}
-		default:
-			return fmt.Errorf("%s: колонка для FK не создана: %s", p.Reference.Object, p.String())
 		}
 	}
 	verified, err := db.checkHeaderUsersReferences(ctx, refs)

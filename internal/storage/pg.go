@@ -530,8 +530,15 @@ func (db *DB) DisableFKForImport(ctx context.Context) (cleanup func() error, err
 			db.sqlDB.SetMaxOpenConns(1)
 			return func() error { return nil }, err
 		}
+		session := durableSessionFromContext(ctx, db)
+		if session != nil {
+			session.sqliteImportFKDisabled.Store(true)
+		}
 		cleanupCtx := context.WithoutCancel(ctx)
 		return func() error {
+			if session != nil {
+				session.sqliteImportFKDisabled.Store(false)
+			}
 			_, err := db.Exec(cleanupCtx, "PRAGMA foreign_keys=ON")
 			if errors.Is(err, ErrDurableSessionClosed) {
 				// Commit-outcome resolution deliberately discards the ambiguous
