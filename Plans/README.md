@@ -477,6 +477,7 @@
 | 180 | [180-base-sync-head-transition-proof.md](180-base-sync-head-transition-proof.md) | Доказательство перехода HEAD при base-sync без зависимости от даты commit: точный to, CAS, recovery и миграция carry (#1561) | ~7–11 дней | 📋 Проектирование |
 | 195 | [195-review-technical-handoff.md](195-review-technical-handoff.md) | Типизированные блокеры REVIEW, конечный технический handoff под флагом и отдельные продуктовые/инженерные статусы в OneBase и PromptPilot (#1836) | ~11–17 дней | 📋 Проектирование |
 | 200 | [200-rest-cache-bounded-lock-slots.md](200-rest-cache-bounded-lock-slots.md) | REST-кэш pipelinehealth: 256 постоянных lock-слотов в новом namespace, межпроцессные Unix/Windows проверки и холодная миграция без очистки старых файлов (#1721) | ~4.5–6.5 дней | 📋 Проектирование |
+| 96 | [96-ci-pr-edits.md](96-ci-pr-edits.md) | CI при правках PR. Сохранение точного прогона для заголовка и проверка нового описания (#2503) | 5–8 дней | 📋 Проектирование |
 
 ### Направление У — надёжность развёртывания и восстановления
 

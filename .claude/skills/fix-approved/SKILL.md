@@ -332,8 +332,9 @@ Envelope обязан иметь `protocol=promptpilot-fix-target-v1`,
    комментируй, удали только локальный worktree и закончи `НУЖЕН ЧЕЛОВЕК`: более
    свежее решение человека старше начатой доработки. До push добавь в сообщение
    будущего HEAD обязательный `PP-Fix-Transition` из предыдущего абзаца. Сразу
-   после push проверь его результат, сохрани фактически отправленный SHA и сверь
-   trailer через GitHub REST. Успешный собственный push потребляет старое
+   после push проверь его результат и сверь trailer через GitHub REST для того
+   же `<отправленный SHA>`, что стоял в левой части refspec (п. 8): он и есть
+   фактически отправленный SHA. Успешный собственный push потребляет старое
    владение FIX, но атомарно открывает доказуемую post-push фазу: для разрешённых
    шагов (комментарий `pp:fix-pushed`, затем снятие `changes-requested`) уже не
    требуй равенства старому HEAD. Перед каждым из них перечитай
@@ -556,12 +557,22 @@ Envelope обязан иметь `protocol=promptpilot-fix-target-v1`,
    используй второй CAS с ожидаемым `<base SHA>`:
 
    ```
-   git push --force-with-lease=refs/heads/fix/<N>:<base SHA> \
-     origin HEAD:refs/heads/fix/<N>
+   git -C "<абсолютный путь подготовленного worktree>" push \
+     --force-with-lease=refs/heads/fix/<N>:<base SHA> \
+     origin <отправленный SHA>:refs/heads/fix/<N>
    ```
 
    Поэтому два worker могут одновременно увидеть отсутствие PR, но второй не
    получит branch-claim и не дойдёт до push/`gh pr create`.
+
+   Подготовленный worktree здесь — `../pp-fix-<N>`. Непосредственно перед push
+   сохрани полный SHA проверенного коммита из него
+   (`git -C "<абсолютный путь подготовленного worktree>" rev-parse HEAD`) как
+   `<отправленный SHA>` и укажи этот SHA в левой части refspec. Символические
+   ссылки вроде `HEAD` в refspec запрещены: если текущий каталог не сохранился
+   между вызовами, команда видит `HEAD` основной копии, а lease сверяет только
+   удалённую сторону. Так при восстановлении #2803 в ветку PR попал коммит
+   `main`.
 
 5. Реализуй по конвенциям CLAUDE.md. Себя проверь по граблям:
    - тест фикса идёт через публичную точку входа, не через приватную функцию;
@@ -782,12 +793,21 @@ Envelope обязан иметь `protocol=promptpilot-fix-target-v1`,
      оставь финализации FIX, и только чужой HEAD без него безопасно верни в
      REVIEW. REST-сверка сама по себе оставляет окно гонки,
      поэтому push выполняй как атомарный compare-and-swap с точным ожидаемым
-     SHA завершённого review:
+     SHA завершённого review. Подготовленный worktree здесь — `../pp-rework-<M>`.
+     Непосредственно перед push сохрани полный SHA проверенного коммита из него
+     (`git -C "<абсолютный путь подготовленного worktree>" rev-parse HEAD`) как
+     `<отправленный SHA>`:
 
      ```
-      git push --force-with-lease=refs/heads/<headRefName>:<SHA completion> \
-        <origin-or-exact-fork-URL> HEAD:refs/heads/<headRefName>
+      git -C "<абсолютный путь подготовленного worktree>" push \
+        --force-with-lease=refs/heads/<headRefName>:<SHA completion> \
+        <origin-or-exact-fork-URL> <отправленный SHA>:refs/heads/<headRefName>
       ```
+
+      Символические ссылки вроде `HEAD` в refspec запрещены (причина — в п. 4).
+      Тот же `<отправленный SHA>` — фактически отправленный SHA для readback ниже,
+      для сверки trailer `PP-Fix-Transition` через REST и для `head=` в маркере
+      `pp:fix-pushed`.
 
       После успеха выполни независимый readback в строгом порядке remote → REST
       → remote: обе проверки exact remote ref и `.head.sha` PR обязаны
