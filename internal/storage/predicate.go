@@ -780,3 +780,14 @@ func numericDecimal(v any) (decimal.Decimal, bool) {
 		return decimal.Decimal{}, false
 	}
 }
+
+// PredicateField resolves a copy of the field, including synthetic aliases.
+func PredicateField(entity *metadata.Entity, name string) *metadata.Field {
+	_, f, _ := predicateColumn(entity, name)
+	return f
+}
+
+// PredicateNumberValue uses the same bounded decimal conversion as SQL arguments.
+func PredicateNumberValue(field *metadata.Field, raw string) (any, error) {
+	return canonicalNumberArg(*field, raw)
+}
