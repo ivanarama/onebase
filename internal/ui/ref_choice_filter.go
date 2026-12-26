@@ -154,7 +154,7 @@ func choiceSourceControls(element *metadata.FormElement) map[string]string {
 // unknown source names and malformed UUIDs are request errors. Значение
 // глубокого источника сервер читает сам: из браузера приходит только ссылка
 // ведущего поля.
-func (s *Server) choicePredicates(ctx context.Context, owner *metadata.Entity, form *metadata.FormModule, target *metadata.Entity, element *metadata.FormElement, sources map[string]string) ([]storage.ChoicePredicate, bool, error) {
+func (s *Server) choicePredicates(ctx context.Context, owner *metadata.Entity, form *metadata.FormModule, target *metadata.Entity, element *metadata.FormElement, sources map[string]string, formKind string) ([]storage.ChoicePredicate, bool, error) {
 	if element == nil {
 		return nil, false, fmt.Errorf("choice element is not declared")
 	}
@@ -198,6 +198,21 @@ func (s *Server) choicePredicates(ctx context.Context, owner *metadata.Entity, f
 	predicates := make([]storage.ChoicePredicate, 0, len(element.ChoiceFilter))
 	targetDecisions := s.fieldDecisions(ctx, target)
 	for _, condition := range element.ChoiceFilter {
+		if condition.SkipWhenEmpty {
+			source, ok := condition.OptionalChoiceSource()
+			processorField := false
+			if formKind == choiceFormKindProcessor && form.IsManaged() && element.Kind == metadata.FormElementField {
+				proc := s.reg.GetProcessor(owner.Name)
+				processorField = proc != nil && !proc.External
+			}
+			if !ok || (tpName == "" && !processorField) {
+				return nil, false, fmt.Errorf("skip_when_empty requires a table-part column or a managed processor field with a direct object reference")
+			}
+			field, found := entityFieldByName(owner, source.Field)
+			if !found || field.RefEntity == "" || choiceAttrMasked(s.fieldDecisions(ctx, owner), field.Name) {
+				return nil, true, nil
+			}
+		}
 		if condition.IsQuery() {
 			predicate, closed, err := s.choiceQueryPredicate(ctx, owner, form, condition, sources)
 			if err != nil || closed {
@@ -238,8 +253,19 @@ func (s *Server) choicePredicates(ctx context.Context, owner *metadata.Entity, f
 			continue
 		}
 		path := strings.TrimSpace(condition.From)
-		raw := strings.TrimSpace(sources[path])
+		rawValue, present := sources[path]
+		raw := strings.TrimSpace(rawValue)
+		optionalSource := condition.SkipWhenEmpty
+		if optionalSource && !present {
+			return nil, true, nil
+		}
+		if optionalSource && rawValue != "" && raw == "" {
+			return nil, false, fmt.Errorf("invalid value for optional choice source %q", path)
+		}
 		if raw == "" {
+			if optionalSource {
+				continue // Explicit empty value drops this condition only.
+			}
 			// eq_or_empty: источник пуст — остаются записи с пустым
 			// реквизитом (общие), а не пустой список.
 			if condition.Op == metadata.FormChoiceOpEqualOrEmpty {
@@ -252,6 +278,12 @@ func (s *Server) choicePredicates(ctx context.Context, owner *metadata.Entity, f
 		id, err := uuid.Parse(raw)
 		if err != nil || id == uuid.Nil {
 			return nil, false, fmt.Errorf("invalid value for choice source %q", path)
+		}
+		if optionalSource {
+			visible, err := s.choiceRefVisible(ctx, target, fieldName, id)
+			if err != nil || !visible {
+				return nil, true, err
+			}
 		}
 		source, ok := metadata.ParseFormChoiceSource(path)
 		if !ok {
@@ -641,7 +673,7 @@ func (s *Server) resolveChoiceRequest(r *http.Request, target *metadata.Entity) 
 	if err != nil {
 		return nil, err
 	}
-	predicates, empty, err := s.choicePredicates(r.Context(), owner, form, target, element, sources)
+	predicates, empty, err := s.choicePredicates(r.Context(), owner, form, target, element, sources, formKind)
 	if err != nil {
 		return nil, err
 	}
@@ -753,8 +785,8 @@ func markOutsideChoice(rows []map[string]any, selected string) {
 // Оба ограничения складываются здесь: подчинение справочника (owner) даёт
 // params, условия choice_filter — predicates. Значение глубокого источника
 // читает сервер, поэтому нужны owner-сущность, форма и цель.
-func (s *Server) initialChoiceOptions(ctx context.Context, owner *metadata.Entity, form *metadata.FormModule, target *metadata.Entity, element *metadata.FormElement, sources map[string]string, selected, ownerID string, ownerAsked bool) ([]map[string]any, error) {
-	predicates, empty, err := s.choicePredicates(ctx, owner, form, target, element, sources)
+func (s *Server) initialChoiceOptions(ctx context.Context, owner *metadata.Entity, form *metadata.FormModule, target *metadata.Entity, element *metadata.FormElement, sources map[string]string, selected, ownerID string, ownerAsked bool, formKind string) ([]map[string]any, error) {
+	predicates, empty, err := s.choicePredicates(ctx, owner, form, target, element, sources, formKind)
 	if err != nil {
 		return nil, err
 	}
@@ -839,7 +871,7 @@ func (s *Server) applyChoiceFilters(ctx context.Context, owner *metadata.Entity,
 		if hf, ok := ownerHolderField(owner, target.Owner); ok {
 			ownerID, ownerAsked = formValueForPath(data["Values"], "Объект."+hf.Name), true
 		}
-		rows, err := s.initialChoiceOptions(ctx, owner, form, target, element, sources, selected, ownerID, ownerAsked)
+		rows, err := s.initialChoiceOptions(ctx, owner, form, target, element, sources, selected, ownerID, ownerAsked, formKind)
 		if err == nil {
 			options[element.ID] = rows
 		} else {
