@@ -19,12 +19,12 @@ func TestSchemaFormDeadlineAndMainKeys(t *testing.T) {
 	if deadline["type"] != "integer" || deadline["minimum"] != float64(1) {
 		t.Fatalf("deadline schema: %#v", deadline)
 	}
-	for _, key := range []string{"equal_columns", "hint_inline", "conceal"} {
+	for _, key := range []string{"equal_columns", "hint_inline", "conceal", "title_bold", "tab_titles_bold"} {
 		if schemaAt(t, props, key)["type"] != "boolean" {
 			t.Fatalf("lost boolean %s", key)
 		}
 	}
-	for _, key := range []string{"reveal_when"} {
+	for _, key := range []string{"reveal_when", "title_color", "label_color"} {
 		if schemaAt(t, props, key)["type"] != "string" {
 			t.Fatalf("lost string %s", key)
 		}

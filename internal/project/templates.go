@@ -53,18 +53,11 @@ func ApplyTemplate(templateName, dir, appName string) error {
 	}
 
 	for rel, content := range tmpl.files {
-		dst := filepath.Join(dir, rel)
-		if _, err := os.Stat(dst); os.IsNotExist(err) {
-			if err := os.WriteFile(dst, []byte(content), fsmode.File); err != nil {
-				return err
-			}
+		if err := WriteScaffoldFile(filepath.Join(dir, rel), content); err != nil {
+			return err
 		}
 	}
-
-	// Write config/app.yaml with actual app name
-	cfgPath := filepath.Join(dir, "config", "app.yaml")
-	cfgContent := fmt.Sprintf("name: %s\nversion: \"1.0\"\n", appName)
-	return os.WriteFile(cfgPath, []byte(cfgContent), fsmode.File)
+	return scaffoldAppConfig(dir, appName)
 }
 
 // ── tasks ────────────────────────────────────────────────────────────────────

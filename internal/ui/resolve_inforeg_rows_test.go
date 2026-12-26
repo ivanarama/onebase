@@ -54,12 +54,12 @@ func TestResolveInfoRegRows_RefDimension(t *testing.T) {
 	}
 	s.resolveInfoRegRows(ctx, rows, ir)
 
-	// После фикса #44 UUID сохраняется in-place, наименование — в _label.
+	// После фикса #44 UUID сохраняется in-place, наименование — в отдельном служебном поле.
 	if rows[0]["Контрагент"] == "ООО Ромашка" {
 		t.Errorf("UUID измерения был заменён наименованием in-place — форма удаления сломается")
 	}
-	if rows[0]["Контрагент_label"] != "ООО Ромашка" {
-		t.Errorf("лейбл не записан в _label: got %v, want 'ООО Ромашка'", rows[0]["Контрагент_label"])
+	if rows[0]["Контрагент"+infoRegLabelSuffix] != "ООО Ромашка" {
+		t.Errorf("представление не записано: got %v, want 'ООО Ромашка'", rows[0]["Контрагент"+infoRegLabelSuffix])
 	}
 }
 
@@ -110,8 +110,8 @@ func TestResolveInfoRegRows_OriginalKeyPreserved(t *testing.T) {
 	if rows[0]["Контрагент"] != kID.String() {
 		t.Errorf("сырое значение измерения перезаписано: got %v, want UUID %v", rows[0]["Контрагент"], kID.String())
 	}
-	// Лейбл должен быть доступен по ключу с суффиксом _label.
-	if rows[0]["Контрагент_label"] != "ООО Ромашка" {
-		t.Errorf("лейбл не записан: got %v, want 'ООО Ромашка'", rows[0]["Контрагент_label"])
+	// Лейбл должен быть доступен по ключу со служебным суффиксом.
+	if rows[0]["Контрагент"+infoRegLabelSuffix] != "ООО Ромашка" {
+		t.Errorf("лейбл не записан: got %v, want 'ООО Ромашка'", rows[0]["Контрагент"+infoRegLabelSuffix])
 	}
 }

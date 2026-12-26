@@ -117,8 +117,8 @@ func renderCanvasElement(buf *bytes.Buffer, en *formdoc.ElementNode, selectedID 
 				continue
 			}
 			ptitle := html.EscapeString(canvasTitle(p.El.Name, p.El.TitleMap, p.El.Title))
-			fmt.Fprintf(buf, `<div class="%s" data-node-id="%s" data-kind="%s"%s><div class="fc-tab fc-pick">%s</div>`,
-				elWrapClass("fc-page", p.NodeID, selectedID), p.NodeID, html.EscapeString(string(p.El.Kind)), layoutStyleAttr(p.El), ptitle)
+			fmt.Fprintf(buf, `<div class="%s" data-node-id="%s" data-kind="%s"%s><div class="fc-tab fc-pick"%s>%s</div>`,
+				elWrapClass("fc-page", p.NodeID, selectedID), p.NodeID, html.EscapeString(string(p.El.Kind)), layoutStyleAttr(p.El), styleAttr(metadata.FormTabTitleCSS(el, p.El)), ptitle)
 			renderCanvasChildren(buf, p.NodeID, p.Children, selectedID)
 			buf.WriteString(`</div>`)
 		}
@@ -147,8 +147,8 @@ func renderCanvasElement(buf *bytes.Buffer, en *formdoc.ElementNode, selectedID 
 		if el.ReadOnly {
 			ro = " readonly"
 		}
-		fmt.Fprintf(buf, `<div class="%s fc-pick" data-node-id="%s" data-kind="%s"%s><label>%s%s</label><input type="text" disabled%s placeholder="%s"></div>`,
-			elCanvasClass("fc-field", id, selectedID, el), id, kind, layoutStyleAttr(el), title, req, ro, html.EscapeString(field))
+		fmt.Fprintf(buf, `<div class="%s fc-pick" data-node-id="%s" data-kind="%s"%s><label%s>%s%s</label><input type="text" disabled%s placeholder="%s"></div>`,
+			elCanvasClass("fc-field", id, selectedID, el), id, kind, layoutStyleAttr(el), styleAttr(metadata.FormFieldLabelCSS(el)), title, req, ro, html.EscapeString(field))
 
 	case metadata.FormElementCheckbox:
 		fmt.Fprintf(buf, `<div class="%s fc-pick" data-node-id="%s" data-kind="%s"%s><input type="checkbox" disabled> <span>%s</span></div>`,
