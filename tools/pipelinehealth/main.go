@@ -31,6 +31,7 @@ var (
 	baseSyncIntent    = regexp.MustCompile(`(?m)^<!-- pp:base-sync-intent from=([0-9a-f]{40}) base=([0-9a-f]{40}) review-comment=([0-9]+) claim=([0-9]+) completion=([0-9]+) ship-event=([A-Za-z0-9_=-]+) previous=([0-9]+|none) -->$`)
 	baseSyncDone      = regexp.MustCompile(`(?m)^<!-- pp:base-sync-done intent=([0-9]+) from=([0-9a-f]{40}) to=([0-9a-f]{40}) base=([0-9a-f]{40}) previous=([0-9]+|none) ship-event=([A-Za-z0-9_=-]+) -->$`)
 	baseSyncV1Abort   = regexp.MustCompile(`(?m)^<!-- pp:base-sync-v1-aborted intent=([0-9]+) head=([0-9a-f]{40}) reason=commit-before-intent -->$`)
+	reviewMarkerLine  = regexp.MustCompile(`(?m)^<!-- pp:review pp:tail=[0-9]+ -->$`)
 	reviewedSHALine   = regexp.MustCompile(`(?m)^Reviewed-SHA: ([0-9a-f]{40})$`)
 	reviewOutcomeLine = regexp.MustCompile(`(?m)^Outcome-Label: (reviewed|changes-requested|needs-decision)$`)
 	triageRouteClaim  = regexp.MustCompile(`(?m)^<!-- pp:triage-route-claim fingerprint-sha256=([0-9a-f]{64}) owner=[0-9a-fA-F-]{36} -->$`)
@@ -617,7 +618,7 @@ func analyzeWithRouting(prs []apiPull, owner string, routing *routingContext) re
 		if headIsBaseSyncMerge(pr) {
 			// Completion markers include negative outcomes and incomplete publications.
 			// Only a complete positive transaction proves the content source.
-			sourceReview := reviewPairFor(pr.Comments, owner, pr.HeadParents[0])
+			sourceReview := matchReviewPair(pr.Comments, owner, pr.HeadParents[0], false)
 			legacySourceReviewed = sourceReview != nil && sourceReview.State == reviewPairConsistent
 		}
 		carryDone, carryIntentOpen, v1AbortCurrent, baseAdvanced, protocolHistory, integrationAt := baseSyncRESTState(pr.Comments, owner, pr.Head.SHA, pr.HeadParents)
@@ -1344,6 +1345,12 @@ func baseSyncCandidateOf(pr apiPull, owner string) *baseSyncCandidate {
 // completion» и «ревью доказано» — разные утверждения, и снимок обязан
 // различать их явно.
 func reviewPairFor(comments []apiComment, owner, sha string) *reviewPairEvidence {
+	return matchReviewPair(comments, owner, sha, true)
+}
+
+// Очередь legacy base-sync сохраняет прежние критерии. Только диагностика
+// base_sync_candidate дополнительно требует отдельную строку маркера ревью.
+func matchReviewPair(comments []apiComment, owner, sha string, requireMarker bool) *reviewPairEvidence {
 	var completion *reviewPairEvidence
 	for _, comment := range comments {
 		if !trustedUnedited(comment, owner) {
@@ -1390,6 +1397,10 @@ func reviewPairFor(comments []apiComment, owner, sha string) *reviewPairEvidence
 		return completion
 	case !trustedUnedited(conclusion, owner):
 		completion.State = reviewPairReviewUntrusted
+		return completion
+	}
+	if requireMarker && !reviewMarkerLine.MatchString(conclusion.Body) {
+		completion.State = reviewPairReviewMissing
 		return completion
 	}
 	head := reviewedSHALine.FindStringSubmatch(conclusion.Body)
