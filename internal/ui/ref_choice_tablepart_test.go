@@ -865,6 +865,18 @@ func TestTPChoiceRepeatedPlacementPublicHTTP(t *testing.T) {
 									t.Fatalf("expected one row of seeds, got %d", len(choiceRows["Глобальная"]))
 								}
 								options = choiceRows["Глобальная"][0]
+								for _, opt := range options {
+									for key := range opt {
+										switch key {
+										case "id", "_label", "_choice_outside_filter", refOptionStyleKey, refOptionStyleBgKey:
+										default:
+											t.Fatalf("data-sg-choice-rows contains record field %q", key)
+										}
+									}
+									if opt["id"] == f.pageTwo.String() && opt["_label"] != "needle 002" {
+										t.Fatalf("wrong selected label: %v", opt)
+									}
+								}
 							} else {
 								sel := findSelectByName(host, "tp.Строки.0.Глобальная")
 								if sel == nil {
