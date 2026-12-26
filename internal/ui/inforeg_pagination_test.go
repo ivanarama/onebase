@@ -177,7 +177,7 @@ func TestUIInfoRegPaginationMatrix(t *testing.T) {
 					if page == 4 {
 						wantRows = 1
 					}
-					if len(p.rows) != wantRows || !strings.Contains(p.status, "Всего: 7") || !strings.Contains(p.status, fmt.Sprintf("Стр. %d из 4", page)) {
+					if len(p.rows) != wantRows || !strings.Contains(p.status, "Строк: 7") || !strings.Contains(p.status, fmt.Sprintf("Стр. %d из 4", page)) {
 						t.Fatalf("page %d: rows=%d status=%q", page, len(p.rows), p.status)
 					}
 					if strings.Contains(body, "other-row-") || strings.Contains(body, "private-resource") {
@@ -239,7 +239,7 @@ func TestUIInfoRegPaginationMatrix(t *testing.T) {
 				}
 				query.Set("page", strconv.Itoa(int(^uint(0)>>1)))
 				last, _ := get(query)
-				if len(last.rows) != 2 || !strings.Contains(last.status, "Всего: 6") || !strings.Contains(last.status, "Стр. 3 из 3") {
+				if len(last.rows) != 2 || !strings.Contains(last.status, "Строк: 6") || !strings.Contains(last.status, "Стр. 3 из 3") {
 					t.Fatalf("large/stale page not clamped: %#v", last)
 				}
 				// Masked primary-key fields must not leak their exact hidden key.
@@ -258,7 +258,7 @@ func TestUIInfoRegPaginationMatrix(t *testing.T) {
 				}
 				query.Set("flt_Owner", "missing")
 				empty, _ := get(query)
-				if len(empty.rows) != 0 || !strings.Contains(empty.status, "Всего: 0") || !strings.Contains(empty.status, "Стр. 1 из 1") || len(empty.links) != 0 {
+				if len(empty.rows) != 0 || !strings.Contains(empty.status, "Строк: 0") || !strings.Contains(empty.status, "Стр. 1 из 1") || len(empty.links) != 0 {
 					t.Fatalf("empty result pagination: %#v", empty)
 				}
 			})
@@ -289,7 +289,7 @@ func TestUIInfoRegPaginationUsesDatabasePageSize(t *testing.T) {
 		for _, query := range []string{"", "?page=-1&limit=0", "?page=overflow&limit=1001", "?page=9223372036854775808&limit=-1"} {
 			w := infoRegPageRequest(router, nil, http.MethodGet, "/ui/inforeg/pageddefault"+query, nil)
 			p := readInfoRegHTMLPage(t, w.Body.String())
-			if w.Code != http.StatusOK || len(p.rows) != 2 || !strings.Contains(p.status, "Всего: 5") {
+			if w.Code != http.StatusOK || len(p.rows) != 2 || !strings.Contains(p.status, "Строк: 5") {
 				t.Fatalf("default/invalid pagination %q: status=%d rows=%d footer=%q", query, w.Code, len(p.rows), p.status)
 			}
 		}

@@ -80,7 +80,7 @@ func TestTablePartSearchListAndPickerHTTPMatrix(t *testing.T) {
 		for _, q := range []string{"555", "Client"} {
 			doc := getList("q="+url.QueryEscape(q)+"&limit=10", user)
 			text := liveListText(doc)
-			if !strings.Contains(text, "Всего: 2") {
+			if !strings.Contains(text, "Строк: 2") {
 				t.Fatalf("summary: %s", text)
 			}
 			for _, id := range ids[:2] {

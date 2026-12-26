@@ -1,6 +1,7 @@
 package excel
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"time"
@@ -9,54 +10,6 @@ import (
 
 	oblog "github.com/ivantit66/onebase/internal/logging"
 )
-
-// sheet копит первую ошибку excelize, чтобы заполнение листа не превратилось в
-// лестницу проверок после каждой ячейки.
-//
-// Ошибка здесь не косметическая: не записанная ячейка в выгрузке неотличима от
-// пустого значения в данных. Пользователь открывает .xlsx, видит пробел в
-// колонке «Сумма» и считает, что суммы нет, — а она просто не записалась.
-// Поэтому первая же ошибка доходит до вызывающего, и файл не отдаётся.
-type sheet struct {
-	f    *excelize.File
-	name string
-	err  error
-}
-
-func (s *sheet) setCell(cell string, v any) {
-	if s.err != nil {
-		return
-	}
-	s.err = s.f.SetCellValue(s.name, cell, v)
-}
-
-func (s *sheet) setStyle(cell string, styleID int) {
-	if s.err != nil {
-		return
-	}
-	s.err = s.f.SetCellStyle(s.name, cell, cell, styleID)
-}
-
-func (s *sheet) setRowHeight(row int, h float64) {
-	if s.err != nil {
-		return
-	}
-	s.err = s.f.SetRowHeight(s.name, row, h)
-}
-
-func (s *sheet) setColWidth(col string, w float64) {
-	if s.err != nil {
-		return
-	}
-	s.err = s.f.SetColWidth(s.name, col, col, w)
-}
-
-func (s *sheet) setPanes(p *excelize.Panes) {
-	if s.err != nil {
-		return
-	}
-	s.err = s.f.SetPanes(s.name, p)
-}
 
 // closeBook освобождает временные файлы excelize. Книга к этому моменту уже
 // сериализована, поэтому ошибка вторична — но не молчит.
@@ -69,91 +22,11 @@ func closeBook(f *excelize.File) {
 // ExportList builds an xlsx workbook from headers + rows and returns the raw bytes.
 // Cells are formatted: dates → "ДД.ММ.ГГГГ", numbers → right-aligned.
 func ExportList(cols []string, rows [][]any) ([]byte, error) {
-	f := excelize.NewFile()
-	defer closeBook(f)
-
-	name := "Лист1"
-	if err := f.SetSheetName("Sheet1", name); err != nil {
+	var out bytes.Buffer
+	if err := WriteList(&out, cols, rows); err != nil {
 		return nil, err
 	}
-	if err := setListUsedRange(f, name, cols, rows); err != nil {
-		return nil, err
-	}
-	sh := &sheet{f: f, name: name}
-
-	boldStyle, cellStyle, numStyle := listStyles(f)
-
-	// Header row
-	for ci, col := range cols {
-		cell, _ := excelize.CoordinatesToCellName(ci+1, 1)
-		sh.setCell(cell, col)
-		sh.setStyle(cell, boldStyle)
-	}
-	sh.setRowHeight(1, 22)
-
-	// Freeze header row
-	sh.setPanes(&excelize.Panes{
-		Freeze:      true,
-		Split:       false,
-		YSplit:      1,
-		TopLeftCell: "A2",
-		ActivePane:  "bottomLeft",
-	})
-
-	// Data rows
-	for ri, row := range rows {
-		rowIdx := ri + 2
-		for ci, val := range row {
-			cell, _ := excelize.CoordinatesToCellName(ci+1, rowIdx)
-			switch v := val.(type) {
-			case time.Time:
-				sh.setCell(cell, v.Format("02.01.2006"))
-				sh.setStyle(cell, cellStyle)
-			case float64, float32, int, int32, int64, uint, uint32, uint64:
-				sh.setCell(cell, v)
-				sh.setStyle(cell, numStyle)
-			case nil:
-				sh.setCell(cell, "")
-				sh.setStyle(cell, cellStyle)
-			default:
-				sh.setCell(cell, fmt.Sprintf("%v", v))
-				sh.setStyle(cell, cellStyle)
-			}
-		}
-		sh.setRowHeight(rowIdx, 18)
-	}
-
-	// Auto column width (approximate: max 40 chars)
-	for ci, col := range cols {
-		colLetter, _ := excelize.ColumnNumberToName(ci + 1)
-		maxLen := len(col)
-		for _, row := range rows {
-			if ci < len(row) {
-				s := fmt.Sprintf("%v", row[ci])
-				if len(s) > maxLen {
-					maxLen = len(s)
-				}
-			}
-		}
-		w := float64(maxLen) * 1.1
-		if w < 8 {
-			w = 8
-		}
-		if w > 40 {
-			w = 40
-		}
-		sh.setColWidth(colLetter, w)
-	}
-
-	if sh.err != nil {
-		return nil, sh.err
-	}
-
-	buf, err := f.WriteToBuffer()
-	if err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return out.Bytes(), nil
 }
 
 // listStyles registers the shared list-export cell styles on f and returns their
@@ -198,7 +71,7 @@ func listStyles(f *excelize.File) (bold, cell, num int) {
 
 // WriteList streams an xlsx workbook (headers + rows) straight to w with a
 // StreamWriter, so neither the full cell model nor the finished file is held in
-// memory — unlike ExportList, which returns the whole workbook as a []byte. Same
+// memory by the exporter. ExportList buffers the ZIP when the caller needs bytes. Same
 // visual result as ExportList (bold frozen header, bordered cells, right-aligned
 // numbers, dd.mm.yyyy dates, approximate auto column width). Use it for large
 // HTTP exports. rows is expected to already be in memory here, so scanning it for
@@ -227,22 +100,7 @@ func WriteList(w io.Writer, cols []string, rows [][]any) error {
 	}
 
 	// Column widths must be set before any row is written in stream mode.
-	for ci := range cols {
-		maxLen := len(cols[ci])
-		for _, row := range rows {
-			if ci < len(row) {
-				if s := fmt.Sprintf("%v", row[ci]); len(s) > maxLen {
-					maxLen = len(s)
-				}
-			}
-		}
-		width := float64(maxLen) * 1.1
-		if width < 8 {
-			width = 8
-		}
-		if width > 40 {
-			width = 40
-		}
+	for ci, width := range listColumnWidths(cols, rows) {
 		if err := sw.SetColWidth(ci+1, ci+1, width); err != nil {
 			return err
 		}
@@ -276,6 +134,8 @@ func WriteList(w io.Writer, cols []string, rows [][]any) error {
 				cells[ci] = excelize.Cell{StyleID: numStyle, Value: v}
 			case nil:
 				cells[ci] = excelize.Cell{StyleID: cellStyle, Value: ""}
+			case string:
+				cells[ci] = excelize.Cell{StyleID: cellStyle, Value: v}
 			default:
 				cells[ci] = excelize.Cell{StyleID: cellStyle, Value: fmt.Sprintf("%v", v)}
 			}
@@ -295,6 +155,60 @@ func WriteList(w io.Writer, cols []string, rows [][]any) error {
 // Bounds include headers and every written value/style cell, including nils,
 // ragged rows beyond the header width and empty styled tails. Row height alone
 // does not create a used cell. Never infer the extent from non-empty text only.
+const listLongestLineLimit = 64
+
+func listColumnWidths(cols []string, rows [][]any) []float64 {
+	lengths := make([]int, len(cols))
+	for i, col := range cols {
+		lengths[i] = longestListLine(col)
+	}
+	for _, row := range rows {
+		for i, value := range row[:min(len(row), len(lengths))] {
+			if lengths[i] < listLongestLineLimit {
+				lengths[i] = max(lengths[i], listValueWidth(value))
+			}
+		}
+	}
+	widths := make([]float64, len(lengths))
+	for i, length := range lengths {
+		widths[i] = max(10, float64(length)*1.1+2)
+	}
+	return widths
+}
+
+func listValueWidth(value any) int {
+	switch v := value.(type) {
+	case time.Time:
+		return len("02.01.2006")
+	case nil:
+		return 0
+	case string:
+		return longestListLine(v)
+	default:
+		return longestListLine(fmt.Sprint(v))
+	}
+}
+
+func longestListLine(text string) int {
+	line, longest := 0, 0
+	for _, r := range text {
+		switch r {
+		case '\n':
+			longest = max(longest, line)
+			line = 0
+		case '\r':
+		case '\t':
+			line += 4
+		default:
+			line++
+		}
+		if line >= listLongestLineLimit {
+			return listLongestLineLimit
+		}
+	}
+	return max(longest, line)
+}
+
 func setListUsedRange(f *excelize.File, name string, cols []string, rows [][]any) error {
 	maxCol, lastRow := len(cols), 1
 	for i, row := range rows {
