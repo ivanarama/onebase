@@ -299,7 +299,7 @@ func extractFirstN(tokens []tok) ([]tok, int64, bool, error) {
 		if t.kind != tIdent {
 			continue
 		}
-		kw, isKeyword := sqlKW(t.val)
+		kw, isKeyword := sqlKeywordAt(tokens, selectIndex)
 		if isKeyword && kw == "UNION" && depth == 0 {
 			topLevelUnion = true
 			continue
@@ -747,6 +747,15 @@ var aggFuncs = map[string]string{
 
 func sqlKW(ident string) (string, bool) {
 	return upperLookup(kwMap, ident)
+}
+
+// В П.Конец слово после точки обозначает поле даже внутри ВЫБОР … КОНЕЦ.
+// Анализ полей и генерация SQL должны одинаково определять роль слова.
+func sqlKeywordAt(tokens []tok, i int) (string, bool) {
+	if i > 0 && tokens[i-1].kind == tDot {
+		return "", false
+	}
+	return sqlKW(tokens[i].val)
 }
 
 func sqlAgg(ident string) (string, bool) {
@@ -5339,7 +5348,7 @@ func preScanSourceContextWithOpts(tokens []tok, opts CompileOpts) sourceContext 
 		// Reuse keyword classification across the scope, section and source scans.
 		kw, keyword := "", false
 		if t.kind == tIdent {
-			kw, keyword = sqlKW(t.val)
+			kw, keyword = sqlKeywordAt(tokens, i)
 			if keyword && kw == "SELECT" {
 				// UNION starts a sibling SELECT at the same depth; nested SELECT
 				// keeps every shallower parent frame active.
@@ -6124,7 +6133,7 @@ func projectionFieldNames(tokens []tok) []string {
 			continue
 		}
 		if t.kind == tIdent {
-			kw, isKW := sqlKW(t.val)
+			kw, isKW := sqlKeywordAt(tokens, i)
 			switch kw {
 			case "SELECT":
 				frames = append(frames, selectFrame{depth: depth, active: true})
@@ -6656,7 +6665,7 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 			}
 			if agg, ok := sqlAgg(t.val); ok && tr.peek(0).kind == tLParen {
 				tr.emit(agg)
-			} else if kw, ok := sqlKW(t.val); ok {
+			} else if kw, ok := sqlKeywordAt(tr.tokens, tr.pos-1); ok {
 				// Граница секции ПО своего scope: отложенные авто-JOIN'ы
 				// присоединённого источника выводим здесь, до следующего
 				// соединения или ГДЕ, — и внутри производной таблицы тоже.

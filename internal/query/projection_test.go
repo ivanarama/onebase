@@ -28,6 +28,20 @@ func clientEntityForProjection() *metadata.Entity {
 	}
 }
 
+func TestProjectionQualifiedKeywordFields(t *testing.T) {
+	plan := projectionOf(t, `ВЫБРАТЬ П.Выбор КАК Ответ,
+		ВЫБОР КОГДА П.Конец = 1 ТОГДА 1 ИНАЧЕ 0 КОНЕЦ КАК Флаг
+		ИЗ Справочник.Клиент КАК П ГДЕ П.Все = 1`, CompileOpts{})
+	if !plan.Simple || len(plan.Columns) != 2 || !containsFold(plan.Columns[0].Fields, "Выбор") {
+		t.Fatalf("потеряно исходное поле П.Выбор: %+v", plan)
+	}
+	for _, field := range []string{"Конец", "Все"} {
+		if !containsFold(plan.UnmaskableFields, field) {
+			t.Errorf("анализ выражения или фильтра пропустил поле %s: %+v", field, plan)
+		}
+	}
+}
+
 func TestAnalyzeProjection_SimpleColumns(t *testing.T) {
 	opts := CompileOpts{Entities: []*metadata.Entity{clientEntityForProjection()}}
 	plan := projectionOf(t, `ВЫБРАТЬ Наименование, Телефон КАК Контакт ИЗ Справочник.Клиент`, opts)
