@@ -282,6 +282,14 @@ func (q *queryProxy) execute() *Array {
 // guard. Generic query.Run consumers keep SQL NULL unchanged, while modules see
 // the canonical empty value of a proven direct projection.
 func (q *queryProxy) materializeTypedColumns(res query.Result, rows []map[string]any, guarded GuardedColumns) {
+	// JOIN NULLs remain undefined. Only SQLite text needs conversion.
+	for _, column := range res.JoinNumbers {
+		for i, row := range rows {
+			if text, ok := row[column].(string); ok && strings.TrimSpace(text) != "" && !guarded.contains(i, column) {
+				row[column] = typedempty.Normalize(typedempty.Descriptor{Type: metadata.FieldTypeNumber}, text, nil)
+			}
+		}
+	}
 	if len(res.TypedColumns) == 0 || len(rows) == 0 {
 		return
 	}

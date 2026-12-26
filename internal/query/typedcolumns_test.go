@@ -55,6 +55,7 @@ func TestTypedColumns_FailClosed(t *testing.T) {
 			res, err := query.Compile(tc.src, opts)
 			require.NoError(t, err)
 			assert.Empty(t, res.TypedColumns)
+			assert.Empty(t, res.JoinNumbers)
 		})
 	}
 }

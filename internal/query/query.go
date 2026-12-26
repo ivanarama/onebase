@@ -98,6 +98,8 @@ type Result struct {
 	// of one declared source. It is consumed only by the DSL query boundary;
 	// generic query runners keep SQL NULL unchanged.
 	TypedColumns map[string]typedempty.Descriptor
+	// JoinNumbers identifies direct numeric outputs without implying a typed zero for NULL.
+	JoinNumbers []string
 	// DSLColumnAliases maps the field name requested by a DSL projection to the
 	// actual key returned by the SQL driver when the compiler rewrites a system
 	// register field (Период -> period, ВидДвижения -> вид_движения).
@@ -6912,6 +6914,7 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 		DateColumns:       dateColumns,
 		RefColumns:        refOutputColumns(projectionPlan, tr.refCols),
 		TypedColumns:      typedColumns,
+		JoinNumbers:       joinNumbers(projectionPlan, tr.sourceRefs, opts.Entities),
 		DSLColumnAliases:  dslColumnAliases,
 	}, nil
 }
@@ -6936,6 +6939,55 @@ type typedProjectionSource struct {
 	qualifiers map[string]bool
 	system     map[string]bool
 	self       typedempty.Descriptor
+}
+
+// Only qualified entity fields have unambiguous provenance here. A wildcard
+// or an unknown output can shadow a numeric key in the driver's row map.
+func joinNumbers(plan ProjectionPlan, sources []SourceOccurrence, entities []*metadata.Entity) []string {
+	if !plan.Simple || len(sources) < 2 {
+		return nil
+	}
+	counts := map[string]int{}
+	for _, col := range plan.Columns {
+		if col.Star || col.Output == "" {
+			return nil
+		}
+		counts[col.Output]++
+	}
+	byAlias := map[string]SourceOccurrence{}
+	for _, src := range sources {
+		key := lowerFast(src.Qualifier)
+		if _, exists := byAlias[key]; exists {
+			return nil
+		}
+		byAlias[key] = src
+	}
+	var out []string
+	for _, col := range plan.Columns {
+		if len(col.Path) != 2 || counts[col.Output] != 1 {
+			continue
+		}
+		src, ok := byAlias[lowerFast(col.Path[0])]
+		if !ok || src.Virtual || src.TablePart != "" || (src.Kind != "document" && src.Kind != "catalog") {
+			continue
+		}
+		for _, e := range entities {
+			if e == nil || string(e.Kind) != src.Kind || !strings.EqualFold(e.Name, src.Name) {
+				continue
+			}
+			for i := range e.Fields {
+				f := &e.Fields[i]
+				if strings.EqualFold(f.Name, col.Path[1]) {
+					if desc, ok := typedempty.FromField(f); ok && desc.Type == metadata.FieldTypeNumber {
+						out = append(out, col.Output)
+					}
+					break
+				}
+			}
+			break
+		}
+	}
+	return out
 }
 
 // typedProjectionColumns proves a result type only for a direct field of one

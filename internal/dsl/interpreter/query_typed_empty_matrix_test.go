@@ -10,8 +10,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ivantit66/onebase/internal/dbtest"
+	"github.com/ivantit66/onebase/internal/dsl/interpreter"
+	"github.com/ivantit66/onebase/internal/dsl/lexer"
+	"github.com/ivantit66/onebase/internal/dsl/parser"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/query"
+	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
 )
 
@@ -107,5 +111,68 @@ func TestQueryTypedEmpty_СистемныеПоляРегистраДоступ�
 			Возврат Запрос.Выполнить()[0].ВидДвижения;
 		КонецПроцедуры`, db, repository)
 		assert.Equal(t, "Приход", movementResult)
+	})
+}
+
+func TestQueryJoinNumber(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		es := typedQueryEntities()
+		es[0].Fields = append(es[0].Fields, metadata.Field{ID: "code", Name: "Сумма", Type: metadata.FieldTypeString})
+		require.NoError(t, db.Migrate(ctx, es))
+		for _, tc := range []struct {
+			name   string
+			amount any
+			want   string
+		}{
+			{"Десять", 10, "Число|20"}, {"Ноль", 0, "Число|0"}, {"Дробь", 1.25, "Число|2.5"}, {"Пусто", nil, "Неопределено"}, {"Нет", nil, "Неопределено"},
+		} {
+			id := uuid.New()
+			require.NoError(t, db.Upsert(ctx, "Проекты", id, map[string]any{"Наименование": tc.name, "Сумма": "10"}, es[0]))
+			if tc.name != "Нет" {
+				require.NoError(t, db.Upsert(ctx, "Работы", uuid.New(), map[string]any{"Номер": tc.name, "Проект": id.String(), "Сумма": tc.amount}, es[1]))
+			}
+			for _, alias := range []string{"", " КАК Итог"} {
+				key := "Сумма"
+				if alias != "" {
+					key = "Итог"
+				}
+				expr := "ТипЗнч(Х)"
+				if tc.amount != nil {
+					expr += ` + "|" + Строка(Х + Х)`
+				}
+				run := func(sql string) any {
+					return runOnDBEntities(t, db, es, `Процедура Тест()
+ Запрос = Новый Запрос;
+ Запрос.Текст = "`+sql+`";
+ Стр = Запрос.Выполнить()[0];
+ Х = Стр.`+key+`;
+ Возврат `+expr+`;
+ КонецПроцедуры`)
+				}
+				if tc.amount != nil {
+					assert.Equal(t, tc.want, run("ВЫБРАТЬ Р.Сумма"+alias+" ИЗ Документ.Работы КАК Р ГДЕ Р.Номер = '"+tc.name+"'"))
+				}
+				expr += ` + "|" + ТипЗнч(Стр.Код) + "|" + Стр.Код`
+				assert.Equal(t, tc.want+"|Строка|10", run("ВЫБРАТЬ Р.Сумма"+alias+", П.Сумма КАК Код ИЗ Справочник.Проекты КАК П ЛЕВОЕ СОЕДИНЕНИЕ Документ.Работы КАК Р ПО П.Ссылка = Р.Проект ГДЕ П.Наименование = '"+tc.name+"'"))
+			}
+		}
+
+		const masked = `Процедура Тест()
+ Запрос = Новый Запрос;
+ Запрос.Текст = "ВЫБРАТЬ Р.Сумма ИЗ Справочник.Проекты КАК П ЛЕВОЕ СОЕДИНЕНИЕ Документ.Работы КАК Р ПО П.Ссылка = Р.Проект ГДЕ Р.Номер = 'Десять'";
+ Возврат Запрос.Выполнить()[0].Сумма;
+ КонецПроцедуры`
+		prog, err := parser.New(lexer.New(masked, "test.os")).ParseProgram()
+		require.NoError(t, err)
+		guard := func(_ context.Context, _ query.Result, rows []map[string]any) (interpreter.GuardedColumns, error) {
+			require.Len(t, rows, 1)
+			rows[0]["сумма"] = "000"
+			return interpreter.GuardedColumns{{"сумма": {}}}, nil
+		}
+		factory := interpreter.NewQueryFactoryGuarded(ctx, db, &entityReg{entities: es}, nil, guard)
+		var result any
+		require.NoError(t, interpreter.New().RunWithResult(prog.Procedures[0], runtime.NewObject("Test", metadata.KindDocument), &result, map[string]any{"__factory_Запрос": factory}))
+		assert.Equal(t, "000", result)
 	})
 }
