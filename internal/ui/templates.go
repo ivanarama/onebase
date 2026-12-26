@@ -691,6 +691,9 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		"tabTitleStyle": func(pages, page *metadata.FormElement) template.CSS {
 			return template.CSS(metadata.FormTabTitleCSS(pages, page)) //nolint:gosec // G203: validated colors and fixed declarations
 		},
+		"elGroupBorderColor": func(el *metadata.FormElement) template.CSS {
+			return template.CSS(metadata.FormGroupBorderColorCSS(el)) //nolint:gosec // G203: csssafe.Color validates the value.
+		},
 		"elBackground": func(el *metadata.FormElement) template.CSS {
 			return template.CSS(metadata.FormElementBackgroundCSS(el)) //nolint:gosec // G203: значение прошло csssafe.Color, иначе пустая строка
 		},
