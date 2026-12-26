@@ -10,9 +10,10 @@ import (
 // sources remain distinct even when they have identical metadata. A source with
 // unknown columns prevents inference of unqualified names from another source.
 type columnSource struct {
-	tokenPos  int // source identity is independent of its SQL qualifier
-	qualifier string
-	fields    map[string]metadata.FieldType
+	tokenPos       int // source identity is independent of its SQL qualifier
+	qualifier      string
+	generatedAlias string // SQL-only name, never a DSL qualifier
+	fields         map[string]metadata.FieldType
 }
 
 func indexColumnSources(tokens []tok, opts CompileOpts, ctx sourceContext) map[int][]columnSource {
@@ -43,6 +44,12 @@ func indexColumnSources(tokens []tok, opts CompileOpts, ctx sourceContext) map[i
 				_, info := infoVTKinds[vt]
 				if (accum && (isAccumRegType(kind) || isAccountRegType(kind))) || (info && isInfoRegType(kind)) {
 					source.fields = virtualColumnTypes(kind, name, vt, opts)
+					switch {
+					case isInfoRegType(kind):
+						source.generatedAlias = virtualAlias(infoVTKinds[vt], name)
+					case isAccumRegType(kind):
+						source.generatedAlias = virtualAlias(accumVTKinds[vt], name)
+					}
 				}
 				depth := 1
 				end += 3
@@ -77,6 +84,23 @@ func indexColumnSources(tokens []tok, opts CompileOpts, ctx sourceContext) map[i
 		}
 	}
 	return out
+}
+
+// SELECT is translated before FROM. Use the same aliases as the generators.
+func virtualAlias(kind, name string) string {
+	switch kind {
+	case "last_slice":
+		return "срезпоследних_" + lowerFast(name)
+	case "first_slice":
+		return "срезпервых_" + lowerFast(name)
+	case "balances":
+		return "остатки_" + lowerFast(name)
+	case "turnovers":
+		return "обороты_" + lowerFast(name)
+	case "balances_turnovers":
+		return "остаткиоборотов_" + lowerFast(name)
+	}
+	return ""
 }
 
 func virtualColumnTypes(kind, name, vt string, opts CompileOpts) map[string]metadata.FieldType {

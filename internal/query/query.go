@@ -2909,7 +2909,7 @@ func (tr *translator) genAccountTurnovers(ar *metadata.AccountRegister, args [][
 
 func (tr *translator) genBalances(reg *metadata.Register, args [][]tok) (string, string, error) {
 	tableName := metadata.RegisterTableName(reg.Name)
-	alias := "остатки_" + lowerFast(reg.Name)
+	alias := virtualAlias("balances", reg.Name)
 
 	// План 80: быстрый путь через предрасчитанные помесячные итоги вместо SUM по
 	// всей истории. Включается только когда заведомо эквивалентен on-the-fly:
@@ -3166,7 +3166,7 @@ func (tr *translator) genBalancesAndTurnoversFromTotals(reg *metadata.Register, 
 
 func (tr *translator) genTurnovers(reg *metadata.Register, args [][]tok) (string, string, error) {
 	tableName := metadata.RegisterTableName(reg.Name)
-	alias := "обороты_" + lowerFast(reg.Name)
+	alias := virtualAlias("turnovers", reg.Name)
 	d := dialectOrDefault(tr.opts.Dialect)
 	dims := dimCols(reg.Dimensions)
 	selDims := dimSelCols(reg.Dimensions)
@@ -3285,7 +3285,7 @@ func (tr *translator) filterPresent(tokens []tok) bool {
 
 func (tr *translator) genBalancesAndTurnovers(reg *metadata.Register, args [][]tok) (string, string, error) {
 	tableName := metadata.RegisterTableName(reg.Name)
-	alias := "остаткиоборотов_" + lowerFast(reg.Name)
+	alias := virtualAlias("balances_turnovers", reg.Name)
 	dims := dimCols(reg.Dimensions)
 	selDims := dimSelCols(reg.Dimensions)
 
@@ -3424,10 +3424,10 @@ func attributeAggCols(attrs []metadata.Field, dialect storage.Dialect) []string 
 // direction: "DESC" → СрезПоследних (last); "ASC" → СрезПервых (first).
 // For non-periodic info registers, DISTINCT semantics are unnecessary —
 // we just SELECT FROM the table with WHERE filter.
-func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, direction string, aliasPrefix string) (string, string, error) {
+func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, direction string, kind string) (string, string, error) {
 	d := dialectOrDefault(tr.opts.Dialect)
 	tableName := metadata.InfoRegTableName(ir.Name)
-	alias := aliasPrefix + lowerFast(ir.Name)
+	alias := virtualAlias(kind, ir.Name)
 	dims := dimCols(ir.Dimensions)
 	selDims := dimSelCols(ir.Dimensions)
 
@@ -3495,11 +3495,11 @@ func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, dire
 }
 
 func (tr *translator) genLastSlice(ir *metadata.InfoRegister, args [][]tok) (string, string, error) {
-	return tr.genInfoSlice(ir, args, "DESC", "срезпоследних_")
+	return tr.genInfoSlice(ir, args, "DESC", "last_slice")
 }
 
 func (tr *translator) genFirstSlice(ir *metadata.InfoRegister, args [][]tok) (string, string, error) {
-	return tr.genInfoSlice(ir, args, "ASC", "срезпервых_")
+	return tr.genInfoSlice(ir, args, "ASC", "first_slice")
 }
 
 // --- reference dimension auto-join ---
@@ -5023,8 +5023,13 @@ func (tr *translator) qualifyOwn(col, lower string) string {
 		return col
 	}
 	if len(tr.refDims) > 0 {
-		if _, owner, known := tr.columnTypeAt(idx, lower, ""); known && owner != "" {
-			return owner + "." + col
+		if _, source, known := tr.columnSourceAt(idx, lower, ""); known {
+			if source.qualifier != "" {
+				return source.qualifier + "." + col
+			}
+			if source.generatedAlias != "" {
+				return source.generatedAlias + "." + col
+			}
 		}
 	}
 	return col
