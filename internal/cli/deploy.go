@@ -158,6 +158,11 @@ func applyDeployment(ctx context.Context, db *storage.DB, cfgRepo *configdb.Repo
 		return nil, fmt.Errorf("load project: %w", err)
 	}
 	defer proj.Close()
+	// До миграций: конфигурацию, с которой сервер не запустится, незачем
+	// мигрировать, а прежняя версия так и остаётся рабочей (#2874).
+	if err := checkServerStartup(proj); err != nil {
+		return nil, err
+	}
 
 	outln("→ Применение DDL-миграций...")
 	// Check all object kinds before the first application-table ALTER.

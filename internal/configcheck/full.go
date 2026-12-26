@@ -74,6 +74,15 @@ func RunFullWithOptions(dir string, opts Options) Result {
 		if rolesErr != nil && !AlreadyReported(issues, rolesErr.Error()) {
 			issues = append(issues, Issue{Message: "roles: " + rolesErr.Error()})
 		}
+		// На чём сервер откажется стартовать — той же функцией, что проверяет
+		// deploy (#2874). Разбор app.yaml и ролей уже назван выше и здесь не
+		// повторяется; новое — регламентные задания, которые не примет
+		// планировщик.
+		for _, issue := range StartupIssues(dir, proj.ScheduledJobs) {
+			if !AlreadyReported(issues, issue.Message) {
+				issues = append(issues, issue)
+			}
+		}
 		issues = append(issues, CheckCrossRefs(proj, roles)...)
 		issues = append(issues, CheckUserCardPolicies(dir, proj, roles)...)
 		warnings = append(warnings, CheckFieldTypes(proj)...)
