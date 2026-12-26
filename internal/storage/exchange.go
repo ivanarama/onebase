@@ -77,7 +77,7 @@ func (db *DB) EnsureExchangeSchema(ctx context.Context) error {
 	if err := db.AddColumnIfMissing(ctx, "_exchange_changes", "kind", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return fmt.Errorf("exchange: add _exchange_changes.kind: %w", err)
 	}
-	if _, err := db.Exec(ctx,
+	if err := db.ensureIndex(ctx,
 		`CREATE INDEX IF NOT EXISTS idx_exchange_changes_node ON _exchange_changes (plan, node_code)`); err != nil {
 		return fmt.Errorf("exchange: index _exchange_changes: %w", err)
 	}

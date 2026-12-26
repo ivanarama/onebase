@@ -209,7 +209,7 @@ func (db *DB) EnsureFullTextSchema(ctx context.Context) (needBackfill bool, err 
 	// предикате нет, и обе СУБД брали бы полный скан общего индекса, растущий
 	// вместе со всей базой (#623). IF NOT EXISTS — индекс нужен и существующим
 	// базам, поэтому здесь же, где CREATE TABLE.
-	if _, err := db.Exec(ctx, fmt.Sprintf(
+	if err := db.ensureIndex(ctx, fmt.Sprintf(
 		"CREATE INDEX IF NOT EXISTS %s_owner_id ON %s (owner_id)", ftsTable, ftsTable)); err != nil {
 		return false, fmt.Errorf("полнотекстовый индекс: индекс по owner_id: %w", err)
 	}

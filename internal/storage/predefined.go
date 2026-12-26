@@ -42,7 +42,7 @@ func (db *DB) EnsurePredefinedColumns(ctx context.Context, entities []*metadata.
 		idxSQL := fmt.Sprintf(
 			`CREATE UNIQUE INDEX IF NOT EXISTS %s ON %s (_predefined_name) WHERE _is_predefined = %s`,
 			idxName, table, boolTrue)
-		if _, err := db.Exec(ctx, idxSQL); err != nil {
+		if err := db.ensureIndex(ctx, idxSQL); err != nil {
 			return fmt.Errorf("ensure predefined index %s: %w", e.Name, err)
 		}
 	}

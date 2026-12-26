@@ -410,7 +410,7 @@ func (db *DB) ensureStageIndex(ctx context.Context, e *metadata.Entity) error {
 			return fmt.Errorf("migrate %s: перенос индекса этапа: %w", e.Name, err)
 		}
 	}
-	if _, err := db.Exec(ctx, "CREATE INDEX IF NOT EXISTS "+name+" ON "+table+" ("+col+")"); err != nil {
+	if err := db.ensureIndex(ctx, "CREATE INDEX IF NOT EXISTS "+name+" ON "+table+" ("+col+")"); err != nil {
 		return fmt.Errorf("migrate %s: индекс этапа: %w", e.Name, err)
 	}
 	return nil

@@ -98,9 +98,12 @@ func (db *DB) EnsureAuditSchema(ctx context.Context) error {
 	// decision_id связывает привилегированное lifecycle-событие с решением,
 	// которым оно санкционировано (CC-RULE-005).
 	_ = db.AddColumnIfMissing(ctx, "_audit", "decision_id", "TEXT NOT NULL DEFAULT ''")
-	_, _ = db.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_audit_record ON _audit (entity_name, record_id)`)
-	_, _ = db.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_audit_user ON _audit (user_id, at DESC)`)
-	_, _ = db.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_audit_at ON _audit (at DESC)`)
+	// Журнал пишет каждая запись объекта, поэтому существующий индекс не
+	// трогаем: CREATE INDEX IF NOT EXISTS ждал бы каждую открытую транзакцию
+	// записи на сервере, а очередь за ним — все следующие (#2867).
+	_ = db.ensureIndex(ctx, `CREATE INDEX IF NOT EXISTS idx_audit_record ON _audit (entity_name, record_id)`)
+	_ = db.ensureIndex(ctx, `CREATE INDEX IF NOT EXISTS idx_audit_user ON _audit (user_id, at DESC)`)
+	_ = db.ensureIndex(ctx, `CREATE INDEX IF NOT EXISTS idx_audit_at ON _audit (at DESC)`)
 	// Настройки журнала регистрации живут рядом — создаём заодно.
 	return db.EnsureSettingsSchema(ctx)
 }

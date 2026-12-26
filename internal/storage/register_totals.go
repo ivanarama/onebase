@@ -184,11 +184,42 @@ func (db *DB) syncRegisterTotals(ctx context.Context, reg *metadata.Register) er
 		if !reg.TotalsUsable() {
 			return db.saveTotalsState(ctx, reg.Name, "disabled:"+fingerprint)
 		}
+		upToDate, err := db.totalsUpToDate(ctx, metadata.RegisterTotalsTableLogical(reg.Name), metadata.RegisterTotalsTableName(reg.Name),
+			reg.Name, fingerprint, logicalColumnNames(append(append([]metadata.Field{}, reg.Dimensions...), reg.Resources...)))
+		if err != nil || upToDate {
+			return err
+		}
 		if err := db.AdvisoryXactLock(ctx, []string{"register-totals|" + strings.ToLower(reg.Name)}); err != nil {
 			return err
 		}
 		return db.ensureRegisterTotals(ctx, reg, fingerprint)
 	})
+}
+
+// totalsUpToDate — таблица итогов уже построена по этой схеме, и
+// ensure*Totals ничего бы не сделал: переименовывать нечего, состояние
+// активно с тем же отпечатком, таблица на месте.
+//
+// Проверка идёт без ключа итогов. Этот ключ берёт каждое проведение по
+// регистру, а в транзакции deploy он держался бы до COMMIT, и проведение
+// стояло бы всё время публикации, даже когда итоги не меняются (#2867).
+// Состояние и таблицу итогов меняет только перестройка, и та — под этим же
+// ключом: если по зафиксированному состоянию перестраивать нечего, ключ не
+// нужен, а перестройка, начатая кем-то параллельно, сама доведёт свою работу.
+func (db *DB) totalsUpToDate(ctx context.Context, logical, table, metaKey, fingerprint string, columns []string) (bool, error) {
+	action, err := db.planLegacyTable(ctx, logical, nil)
+	if err != nil || action != nil {
+		return false, err
+	}
+	renames, err := db.planLegacyColumns(ctx, table, columns)
+	if err != nil || len(renames) > 0 {
+		return false, err
+	}
+	state, err := db.totalsState(ctx, metaKey)
+	if err != nil || state != "active:"+fingerprint {
+		return false, err
+	}
+	return db.dialect.ColumnExists(ctx, db, table, totalsMonthCol)
 }
 
 func (db *DB) ensureRegisterTotals(ctx context.Context, reg *metadata.Register, fingerprint string) error {

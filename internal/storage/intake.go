@@ -78,7 +78,7 @@ func (db *DB) EnsureIntakeSchema(ctx context.Context) error {
 		)`); err != nil {
 		return fmt.Errorf("intake: create _intake_log: %w", err)
 	}
-	if _, err := db.Exec(ctx,
+	if err := db.ensureIndex(ctx,
 		`CREATE INDEX IF NOT EXISTS idx_intake_log_ttl ON _intake_log (ttl_expires_at)`); err != nil {
 		return fmt.Errorf("intake: index _intake_log ttl: %w", err)
 	}
@@ -100,7 +100,7 @@ func (db *DB) EnsureIntakeSchema(ctx context.Context) error {
 	if _, err := db.Exec(ctx, ddl); err != nil {
 		return fmt.Errorf("intake: create _intake_dlq: %w", err)
 	}
-	if _, err := db.Exec(ctx,
+	if err := db.ensureIndex(ctx,
 		`CREATE INDEX IF NOT EXISTS idx_intake_dlq_open ON _intake_dlq (intake, replay_state)`); err != nil {
 		return fmt.Errorf("intake: index _intake_dlq open: %w", err)
 	}
