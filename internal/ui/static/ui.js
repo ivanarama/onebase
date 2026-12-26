@@ -3525,6 +3525,45 @@ function obToast(text, kind) {
 window.obToast = obToast;
 // END onebase-messages-popup
 
+// Both notification transports share the UI session. EventSource does not
+// expose the status of a failed response, so the message poll confirms a 401.
+var obMessagesRequest = null;
+var obSessionEnding = false;
+
+function obIsApplicationPage() {
+  var path = window.location.pathname;
+  return path === '/ui' || path.indexOf('/ui/') === 0;
+}
+
+function obCheckSessionResponse(response) {
+  if (response.status !== 401) return response.ok;
+  if (obIsApplicationPage() && !obSessionEnding) {
+    obSessionEnding = true;
+    if (window.__obEvents) {
+      window.__obEvents.close();
+      window.__obEvents = null;
+    }
+    window.location.replace('/login');
+  }
+  return false;
+}
+
+function obFetchMessages() {
+  if (obSessionEnding) return Promise.resolve(null);
+  if (!obMessagesRequest) {
+    obMessagesRequest = fetch('/ui/messages', {
+      cache: 'no-store', headers: { Accept: 'application/json' }
+    }).then(function (response) {
+      return obCheckSessionResponse(response) ? response.json() : null;
+    }).catch(function () {
+      return null;
+    }).finally(function () {
+      obMessagesRequest = null;
+    });
+  }
+  return obMessagesRequest;
+}
+
 (function () {
   if (window.__obMsgInit) return;
   window.__obMsgInit = true;
@@ -3536,7 +3575,8 @@ window.obToast = obToast;
     var seenAt = 0;
     try { seenAt = parseInt(sessionStorage.getItem('obMsgSeenAtV2'), 10) || 0; } catch (e) {}
     function load() {
-      return fetch('/ui/messages').then(function (r) { return r.json(); }).then(function (d) {
+      return obFetchMessages().then(function (d) {
+        if (!d) return;
         var serverNow = Date.parse(d.serverTime);
         if (!isFinite(serverNow)) return;
         // A fresh session shows the recent server history. Never compare the
@@ -3634,10 +3674,14 @@ window.obToast = obToast;
     });
     btnClear.addEventListener('click', function (e) {
       e.stopPropagation();
-      fetch('/ui/messages/clear', { method: 'POST' }).then(function () { render([]); });
+      if (obSessionEnding) return;
+      fetch('/ui/messages/clear', { method: 'POST' }).then(function (response) {
+        if (obCheckSessionResponse(response)) render([]);
+      }).catch(function () {});
     });
     function load() {
-      fetch('/ui/messages').then(function (r) { return r.json(); }).then(function (d) {
+      obFetchMessages().then(function (d) {
+        if (!d) return;
         render(d.messages || []);
       }).catch(function () {});
     }
@@ -6444,10 +6488,10 @@ window.onebaseDevice = {
   }
   // END onebase-dev-system-handler
   var sseOpened = false;
+  var sseRetry = null;
   var devState = { generation: null };
   function connect() {
-    if (typeof EventSource === 'undefined') return;
-    if (window.__obEvents) return;
+    if (typeof EventSource === 'undefined' || obSessionEnding || window.__obEvents) return;
     var es = new EventSource('/ui/events');
     window.__obEvents = es;
     es.onopen = function () {
@@ -6480,7 +6524,21 @@ window.onebaseDevice = {
         toast(typeof msg.data === 'string' ? msg.data : JSON.stringify(msg.data));
       }
     };
-    es.onerror = function () {};
+    es.onerror = function () {
+      if (!obIsApplicationPage() || obSessionEnding || window.__obEvents !== es) return;
+      return obFetchMessages().then(function () {
+        // CONNECTING is already retried by the browser. A terminal HTTP
+        // response closes the stream and needs a new EventSource.
+        if (obSessionEnding || window.__obEvents !== es ||
+            es.readyState !== EventSource.CLOSED || sseRetry !== null) return;
+        sseRetry = setTimeout(function () {
+          sseRetry = null;
+          if (obSessionEnding || window.__obEvents !== es) return;
+          window.__obEvents = null;
+          connect();
+        }, 3000);
+      });
+    };
   }
   // Вкладочная оболочка (issue #322/#323): единственный SSE-поток /ui/events
   // держит верхнее окно оболочки. Во фрейме не подключаемся — иначе N вкладок =
@@ -6493,6 +6551,10 @@ window.onebaseDevice = {
     // otherwise block the next page on HTTP/1.1. A restored document reconnects
     // and uses the existing reconnect refresh path to catch up on live data.
     window.addEventListener('pagehide', function () {
+      if (sseRetry !== null) {
+        clearTimeout(sseRetry);
+        sseRetry = null;
+      }
       if (window.__obEvents) window.__obEvents.close();
       window.__obEvents = null;
     });
