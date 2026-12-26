@@ -6914,7 +6914,7 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 		DateColumns:       dateColumns,
 		RefColumns:        refOutputColumns(projectionPlan, tr.refCols),
 		TypedColumns:      typedColumns,
-		JoinNumbers:       joinNumbers(projectionPlan, tr.sourceRefs, opts.Entities),
+		JoinNumbers:       joinNumbers(projectionPlan, tr.sourceRefs, projectionKeys, longLabels),
 		DSLColumnAliases:  dslColumnAliases,
 	}, nil
 }
@@ -6943,16 +6943,32 @@ type typedProjectionSource struct {
 
 // Only qualified entity fields have unambiguous provenance here. A wildcard
 // or an unknown output can shadow a numeric key in the driver's row map.
-func joinNumbers(plan ProjectionPlan, sources []SourceOccurrence, entities []*metadata.Entity) []string {
+func joinNumbers(plan ProjectionPlan, sources []SourceOccurrence, keys *projectionKeyResolver, longLabels map[string]string) []string {
 	if !plan.Simple || len(sources) < 2 {
 		return nil
 	}
+	// Сравниваем физические имена до RestoreLongLabels, а DSL получает
+	// ключ строки после восстановления длинных имён.
+	start, ok := singleSelectStart(keys.tokens)
+	if !ok {
+		return nil
+	}
+	from := selectProjectionStart(keys.tokens, start)
+	items := splitProjectionItems(keys.tokens[from:topLevelFrom(keys.tokens, start)])
+	if len(items) != len(plan.Columns) {
+		return nil
+	}
+	physical := make([]string, len(items))
 	counts := map[string]int{}
-	for _, col := range plan.Columns {
-		if col.Star || col.Output == "" {
+	for i, col := range plan.Columns {
+		to := from + len(items[i])
+		key, known := keys.outputSQLKey(col, from, to)
+		if col.Star || !known || key == "" {
 			return nil
 		}
-		counts[col.Output]++
+		physical[i] = metadata.SQLIdent(key)
+		counts[physical[i]]++
+		from = to + 1
 	}
 	byAlias := map[string]SourceOccurrence{}
 	for _, src := range sources {
@@ -6963,15 +6979,16 @@ func joinNumbers(plan ProjectionPlan, sources []SourceOccurrence, entities []*me
 		byAlias[key] = src
 	}
 	var out []string
-	for _, col := range plan.Columns {
-		if len(col.Path) != 2 || counts[col.Output] != 1 {
+	for index, col := range plan.Columns {
+		key := physical[index]
+		if len(col.Path) != 2 || counts[key] != 1 {
 			continue
 		}
 		src, ok := byAlias[lowerFast(col.Path[0])]
 		if !ok || src.Virtual || src.TablePart != "" || (src.Kind != "document" && src.Kind != "catalog") {
 			continue
 		}
-		for _, e := range entities {
+		for _, e := range keys.opts.Entities {
 			if e == nil || string(e.Kind) != src.Kind || !strings.EqualFold(e.Name, src.Name) {
 				continue
 			}
@@ -6979,7 +6996,10 @@ func joinNumbers(plan ProjectionPlan, sources []SourceOccurrence, entities []*me
 				f := &e.Fields[i]
 				if strings.EqualFold(f.Name, col.Path[1]) {
 					if desc, ok := typedempty.FromField(f); ok && desc.Type == metadata.FieldTypeNumber {
-						out = append(out, col.Output)
+						if full, ok := longLabels[key]; ok {
+							key = full
+						}
+						out = append(out, key)
 					}
 					break
 				}
