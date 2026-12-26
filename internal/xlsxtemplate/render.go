@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ivantit66/onebase/internal/excel"
 	"github.com/ivantit66/onebase/internal/printform"
 	"github.com/shopspring/decimal"
 	"github.com/xuri/excelize/v2"
@@ -189,6 +190,10 @@ func setNumberCell(f *excelize.File, sheet, axis string, value any, format strin
 		return false, nil
 	}
 	if decimals < 0 {
+		text := fmt.Sprint(value)
+		if _, exact := excel.ExactNumber(text); !exact {
+			return true, f.SetCellStr(sheet, axis, text)
+		}
 		bitSize := 64
 		if _, ok := value.(float32); ok {
 			bitSize = 32
@@ -217,9 +222,13 @@ func setNumberCell(f *excelize.File, sheet, axis string, value any, format strin
 	if style.NumFmt == 49 || (style.CustomNumFmt != nil && *style.CustomNumFmt == "@") {
 		return true, f.SetCellStr(sheet, axis, rounded)
 	}
-	number, err = strconv.ParseFloat(rounded, 64)
-	if err != nil {
-		return true, fmt.Errorf("parse formatted number for %s: %w", axis, err)
+	literal := rounded
+	if decimals > 0 {
+		literal = strings.TrimSuffix(strings.TrimRight(literal, "0"), ".")
+	}
+	number, exact := excel.ExactNumber(literal)
+	if !exact {
+		return true, f.SetCellStr(sheet, axis, rounded)
 	}
 	if err := f.SetCellFloat(sheet, axis, number, -1, 64); err != nil {
 		return true, err

@@ -1,6 +1,7 @@
 package printform
 
 import (
+	"github.com/shopspring/decimal"
 	"regexp"
 	"strings"
 )
@@ -148,9 +149,9 @@ func cutPrefixFold(s, prefix string) (string, bool) {
 // sumColumn суммирует числовую колонку field табличной части tpName.
 // Результат мемоизируется в ctx.sumCache по ключу (ТЧ, поле) — повторные вызовы
 // (например Итог внутри repeat-строки) возвращают кэш без повторного прохода.
-func sumColumn(ctx *RenderContext, tpName, field string) float64 {
+func sumColumn(ctx *RenderContext, tpName, field string) decimal.Decimal {
 	if ctx == nil {
-		return 0
+		return decimal.Zero
 	}
 	cacheKey := strings.ToLower(tpName) + "\x00" + field
 	if ctx.sumCache != nil {
@@ -159,16 +160,16 @@ func sumColumn(ctx *RenderContext, tpName, field string) float64 {
 		}
 	}
 	rows := lookupTablePart(ctx, tpName)
-	total := 0.0
+	total := decimal.Zero
 	for _, r := range rows {
 		if v, ok := r[field]; ok {
-			if f, ok2 := toFloat(v); ok2 {
-				total += f
+			if d, numeric := printDecimal(v); numeric {
+				total = total.Add(d)
 			}
 		}
 	}
 	if ctx.sumCache == nil {
-		ctx.sumCache = make(map[string]float64)
+		ctx.sumCache = make(map[string]decimal.Decimal)
 	}
 	ctx.sumCache[cacheKey] = total
 	return total

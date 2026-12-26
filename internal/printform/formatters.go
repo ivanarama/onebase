@@ -2,11 +2,11 @@ package printform
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ivantit66/onebase/internal/report/compose"
 	"github.com/shopspring/decimal"
 )
 
@@ -64,14 +64,14 @@ func formatDateTime(v any) string {
 }
 
 func formatNumber(v any, decimals int) string {
-	f, ok := toFloat(v)
-	if !ok {
+	d, ok := printDecimal(v)
+	if !ok || decimals < 0 || decimals > 1_000_000 {
 		return anyToString(v)
 	}
 	if decimals == 0 {
-		return fmt.Sprintf("%d", int64(math.Round(f)))
+		return d.StringFixed(0)
 	}
-	return fmt.Sprintf("%.*f", decimals, f)
+	return d.StringFixedBank(int32(decimals)) //nolint:gosec // precision is bounded above as in fmt
 }
 
 func toTime(v any) (time.Time, bool) {
@@ -88,29 +88,11 @@ func toTime(v any) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func toFloat(v any) (float64, bool) {
-	switch t := v.(type) {
-	case decimal.Decimal:
-		// Числовые поля приходят из хранилища как decimal.Decimal
-		// (storage.normalizeNumber), и без этой ветки формат «number:2» молча
-		// не применялся, а Итог.<ТЧ>.<Поле> всегда давал 0 — включая
-		// поставляемые примеры («Итого: 0.00» в АктСписания).
-		return t.InexactFloat64(), true
-	case float64:
-		return t, true
-	case float32:
-		return float64(t), true
-	case int:
-		return float64(t), true
-	case int64:
-		return float64(t), true
-	case int32:
-		return float64(t), true
-	case string:
-		f, err := strconv.ParseFloat(strings.ReplaceAll(t, ",", "."), 64)
-		return f, err == nil
+func printDecimal(v any) (decimal.Decimal, bool) {
+	if s, ok := v.(string); ok {
+		v = strings.ReplaceAll(s, ",", ".")
 	}
-	return 0, false
+	return compose.ExportToDecimal(v)
 }
 
 func anyToString(v any) string {

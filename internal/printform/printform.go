@@ -1,6 +1,7 @@
 package printform
 
 import (
+	"github.com/shopspring/decimal"
 	"strings"
 
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -83,7 +84,7 @@ type RenderContext struct {
 	// использовании Итог внутри repeat-строки наивный sumColumn пересчитывал бы
 	// сумму на каждой строке (O(N²)). Лениво инициализируется в sumColumn;
 	// контекст создаётся заново на каждый рендер, поэтому глобального состояния нет.
-	sumCache map[string]float64
+	sumCache map[string]decimal.Decimal
 }
 
 // isRichTextField сообщает, является ли поле expr (после отбрасывания формата)

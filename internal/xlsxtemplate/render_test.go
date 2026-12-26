@@ -194,6 +194,11 @@ func TestRenderBytesWritesNumericTagsAsNumbers(t *testing.T) {
 	must(f.SetCellStr(sheet, "G1", "{{ИНН | number:0}}"))
 	must(f.SetCellStr(sheet, "H1", "Итого: {{Сумма | number:2}}"))
 	must(f.SetCellStr(sheet, "I1", "{{Итог.Товары.Сумма | number:2}}"))
+	must(f.SetCellStr(sheet, "J1", "{{КрупнаяСумма | currency}}"))
+	must(f.SetCellStr(sheet, "K1", "{{КрупнаяСумма}}"))
+	must(f.SetCellStr(sheet, "L1", "{{Amount}}"))
+	must(f.SetCellStr(sheet, "M1", "{{Amount | number:0}}"))
+	must(f.SetCellStr(sheet, "N1", "{{Amount | currency}}"))
 	must(f.SetCellStr(sheet, "A3", "{{Товары.Количество}}"))
 	must(f.SetCellStr(sheet, "B3", "{{Товары.Сумма | number:2}}"))
 	custom := "#,##0.00\" руб.\""
@@ -207,8 +212,10 @@ func TestRenderBytesWritesNumericTagsAsNumbers(t *testing.T) {
 
 	result, err := RenderBytes(input.Bytes(), &printform.RenderContext{
 		Document: map[string]any{
-			"Сумма": decimal.RequireFromString("1250.456"),
-			"ИНН":   "0012345678",
+			"Сумма":        decimal.RequireFromString("1250.456"),
+			"Amount":       decimal.RequireFromString("1000000000000000"),
+			"КрупнаяСумма": decimal.RequireFromString("999999999999999.99"),
+			"ИНН":          "0012345678",
 		},
 		TableParts: map[string][]map[string]any{
 			"Товары": {
@@ -232,6 +239,7 @@ func TestRenderBytesWritesNumericTagsAsNumbers(t *testing.T) {
 
 	for axis, want := range map[string]string{
 		"A1": "1250.456", "B1": "1250.46", "C1": "1250.46", "D1": "1250", "E1": "1250.46",
+		"L1": "1000000000000000", "M1": "1000000000000000", "N1": "1000000000000000",
 		"I1": "300.75", "A3": "2", "B3": "100.5", "A4": "3", "B4": "200.25",
 	} {
 		assertNumberCell(t, out, sheet, axis, want)
@@ -246,6 +254,8 @@ func TestRenderBytesWritesNumericTagsAsNumbers(t *testing.T) {
 	// сколько просили в теге; свой формат автора бланка не перетирается.
 	assertNumFmt(t, out, sheet, "B1", "0.00")
 	assertNumFmt(t, out, sheet, "D1", "0")
+	assertTextCell(t, out, sheet, "J1", "999999999999999.99")
+	assertTextCell(t, out, sheet, "K1", "999999999999999.99")
 	assertNumFmt(t, out, sheet, "E1", custom)
 	if got, _ := out.GetCellValue(sheet, "B1"); got != "1250.46" {
 		t.Errorf("B1 formatted = %q, want 1250.46", got)
@@ -378,11 +388,11 @@ func TestRenderBytesNumericRoundingMatchesMixedText(t *testing.T) {
 		format string
 		want   string
 	}{
-		{"decimal number", decimal.RequireFromString("2.675"), "number:2", "2.67"},
-		{"decimal currency", decimal.RequireFromString("2.675"), "currency", "2.67"},
-		{"negative number", decimal.RequireFromString("-2.675"), "number:2", "-2.67"},
-		{"negative currency", decimal.RequireFromString("-2.675"), "currency", "-2.67"},
-		{"float number", 2.675, "number:2", "2.67"},
+		{"decimal number", decimal.RequireFromString("2.675"), "number:2", "2.68"},
+		{"decimal currency", decimal.RequireFromString("2.675"), "currency", "2.68"},
+		{"negative number", decimal.RequireFromString("-2.675"), "number:2", "-2.68"},
+		{"negative currency", decimal.RequireFromString("-2.675"), "currency", "-2.68"},
+		{"float number", 2.675, "number:2", "2.68"},
 		{"half even", 2.625, "number:2", "2.62"},
 		{"half away positive", 2.5, "number:0", "3"},
 		{"half away negative", -2.5, "number:0", "-3"},
