@@ -120,7 +120,7 @@ func TestRollup_OpeningRowsKeepDecimalPrecision(t *testing.T) {
 	}
 
 	cutoff := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	aux, _ := db.resolveAuxAccount(ctx, ar.Accounts)
+	aux, _ := db.resolveAuxAccount(ctx, ar.Accounts, "")
 	rows, err := db.accountOpeningRows(ctx, ar, aux, cutoff)
 	if err != nil {
 		t.Fatalf("accountOpeningRows: %v", err)
