@@ -92,3 +92,31 @@ func windowSessionPhase(s *windowSession) windowPhase {
 	defer s.mu.Unlock()
 	return s.phase
 }
+
+func TestCloseFailureExitText(t *testing.T) {
+	if got := closeFailureExitText("ru"); got != "\n\nЛаунчер завершится через 5 с." {
+		t.Errorf("Russian notice: %q", got)
+	}
+	if got := closeFailureExitText("en"); got != "\n\nThe launcher will close in 5 seconds." {
+		t.Errorf("English notice: %q", got)
+	}
+}
+
+func TestShortcutAcknowledgesOnlyUsableWindows(t *testing.T) {
+	s := newWindowSession(0, 0, nil)
+	if !s.canActivate() || !s.beginCloseCheck() || s.canActivate() {
+		t.Fatal("only the idle window can acknowledge activation")
+	}
+	s.cancelCloseCheck()
+	if !s.canActivate() {
+		t.Fatal("window cannot acknowledge activation after cancellation")
+	}
+	s.lifetime = &nativeWindowLifetime{open: 1}
+	if s.canActivate() {
+		t.Fatal("main window acknowledged while a child window was still settling")
+	}
+	s.lifetime = &nativeWindowLifetime{closing: true}
+	if s.canActivate() {
+		t.Fatal("main window acknowledged while last-window shutdown was pending")
+	}
+}
