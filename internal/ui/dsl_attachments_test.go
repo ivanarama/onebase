@@ -60,7 +60,7 @@ func TestDSLAttachments_FullCycle(t *testing.T) {
 	}
 
 	vars := map[string]any{}
-	s.registerAttachmentBuiltins(vars, txState.Ctx)
+	s.registerAttachmentBuiltins(vars, txState)
 
 	call := func(name string, args ...any) any {
 		fn := vars[name].(interpreter.BuiltinFunc)
@@ -103,7 +103,7 @@ func TestDSLAttachments_FullCycle(t *testing.T) {
 	}
 	interpreter.SetFileSandbox(sandboxDir)
 	defer interpreter.SetFileSandbox("")
-	resolver := s.emailAttachmentPathResolver(txState.Ctx)
+	resolver := s.emailAttachmentPathResolver(txState)
 	if resolved, err := resolver(path); err != nil || resolved != path {
 		t.Fatalf("stored attachment path rejected: path=%q resolved=%q err=%v", path, resolved, err)
 	}

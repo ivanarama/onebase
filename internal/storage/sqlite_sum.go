@@ -40,6 +40,12 @@ func init() {
 			return &exactSum{}, nil
 		},
 	})
+	sqlite.MustRegisterFunction("ob_rollup_sum", &sqlite.FunctionImpl{
+		NArgs: 2, Deterministic: true,
+		MakeAggregate: func(sqlite.FunctionContext) (sqlite.AggregateFunction, error) {
+			return &rollupSum{}, nil
+		},
+	})
 }
 
 var errSumIntegerOverflow = errors.New("integer overflow")
@@ -435,3 +441,33 @@ func subInt64(a, b int64) (int64, bool) {
 	r := a - b
 	return r, (a >= 0 && b < 0 && r < 0) || (a < 0 && b > 0 && r >= 0)
 }
+
+// rollupSum returns exact decimal text for writing opening movements back to
+// SQLite. Ordinary SQL SUM retains its public INTEGER/REAL result contract.
+type rollupSum struct{ total decimal.Decimal }
+
+func (s *rollupSum) add(args []driver.Value, inverse bool) error {
+	if args[0] == nil {
+		return nil
+	}
+	n, ok := normalizeNumber(args[0]).(decimal.Decimal)
+	if !ok {
+		return errors.New("invalid numeric rollup resource")
+	}
+	if (args[1] == "Приход") != inverse {
+		s.total = s.total.Add(n)
+	} else {
+		s.total = s.total.Sub(n)
+	}
+	return nil
+}
+func (s *rollupSum) Step(_ *sqlite.FunctionContext, args []driver.Value) error {
+	return s.add(args, false)
+}
+func (s *rollupSum) WindowInverse(_ *sqlite.FunctionContext, args []driver.Value) error {
+	return s.add(args, true)
+}
+func (s *rollupSum) WindowValue(*sqlite.FunctionContext) (driver.Value, error) {
+	return s.total.String(), nil
+}
+func (*rollupSum) Final(*sqlite.FunctionContext) {}
