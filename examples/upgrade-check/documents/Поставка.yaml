@@ -1,0 +1,4 @@
+name: Поставка
+fields:
+  - {name: КлючПоставки, type: string}
+  - {name: Срок, type: date}

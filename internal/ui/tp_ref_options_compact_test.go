@@ -46,6 +46,9 @@ func TestManagedForm_TPRefOptionsCompactAndOnce(t *testing.T) {
 		Elements: []*metadata.FormElement{{
 			Kind: metadata.FormElementTablePart, Name: "ТаблицаСтроки", DataPath: "Объект.Строки",
 			Children: []*metadata.FormElement{tpColumn("КолДеталь", "Деталь"), tpColumn("КолКоличество", "Количество")},
+		}, {
+			Kind: metadata.FormElementTablePart, Name: "Сводка", DataPath: "Объект.Строки", ReadOnly: true,
+			Children: []*metadata.FormElement{tpColumn("СводкаДеталь", "Деталь")},
 		}},
 	}}
 	if err := db.Migrate(ctx, []*metadata.Entity{деталь, заказ}); err != nil {
@@ -67,7 +70,10 @@ func TestManagedForm_TPRefOptionsCompactAndOnce(t *testing.T) {
 	s := &Server{store: db, reg: reg, messages: NewMessageStore(), widgetCache: widget.NewCache(time.Minute)}
 
 	html := tpColumnsFormHTML(t, s, заказ, заказID)
-	if strings.Contains(html, `id="ob-tp-ref-opts"`) {
+	if strings.Count(html, "data-sg-tp=\"Строки\"") != 2 || strings.Contains(html, "data-sg-ref=") || strings.Count(html, "id=\"ob-managed-tp-ref-opts\"") != 1 {
+		t.Fatal("для двух размещений ожидается один общий блок без копий на гридах")
+	}
+	if strings.Contains(html, "id=\"ob-tp-ref-opts\"") {
 		t.Fatal("на управляемой форме — второй блок вариантов ob-tp-ref-opts")
 	}
 	m := regexp.MustCompile(`(?s)<script type="application/json" id="ob-managed-tp-ref-opts">(.*?)</script>`).FindStringSubmatch(html)
@@ -79,7 +85,7 @@ func TestManagedForm_TPRefOptionsCompactAndOnce(t *testing.T) {
 		t.Fatalf("блок вариантов — не JSON: %v", err)
 	}
 	rows := opts["Строки"]["Деталь"]
-	if len(rows) == 0 {
+	if len(rows) != 1 || rows[0]["_label"] != "Вентилятор" || rows[0]["id"] != детальID.String() {
 		t.Fatalf("нет вариантов колонки «Деталь»: %s", m[1])
 	}
 	for _, row := range rows {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"strings"
@@ -11,6 +12,7 @@ import (
 // PromptPilot index remains the owner of candidate and recovery state.
 type tailBacklogHealth struct {
 	State                 string         `json:"state"`
+	Reason                string         `json:"reason,omitempty"`
 	Discovery             *tailDiscovery `json:"discovery,omitempty"`
 	Counts                map[string]int `json:"counts,omitempty"`
 	Completions           map[string]int `json:"completions,omitempty"`
@@ -48,19 +50,36 @@ func readTailBacklog(path, repository string, now time.Time) *tailBacklogHealth 
 		Base       string `json:"base"`
 	}
 	data, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(data, &snapshot) != nil ||
-		!strings.EqualFold(snapshot.Repository, repository) || snapshot.Base != "main" ||
-		snapshot.Counts == nil || snapshot.Completions == nil ||
+	if err != nil {
+		return &tailBacklogHealth{State: "unavailable", Reason: "file_unreadable"}
+	}
+	// Windows PowerShell 5.1 writes a UTF-8 BOM for Set-Content -Encoding UTF8.
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	if err := json.Unmarshal(data, &snapshot); err != nil {
+		return &tailBacklogHealth{State: "unavailable", Reason: "invalid_json"}
+	}
+	if snapshot.Repository == "" || snapshot.Base == "" || snapshot.Counts == nil || snapshot.Completions == nil ||
 		(snapshot.ProofUnavailableCount != nil && *snapshot.ProofUnavailableCount < 0) ||
 		(snapshot.RecheckDue != nil && *snapshot.RecheckDue < 0) {
-		return &tailBacklogHealth{State: "unavailable"}
+		return &tailBacklogHealth{State: "unavailable", Reason: "invalid_snapshot"}
+	}
+	if !strings.EqualFold(snapshot.Repository, repository) {
+		return &tailBacklogHealth{State: "unavailable", Reason: "repository_mismatch"}
+	}
+	if snapshot.Base != "main" {
+		return &tailBacklogHealth{State: "unavailable", Reason: "base_mismatch"}
 	}
 	observation := snapshot.tailBacklogHealth
+	observation.Reason = ""
 	observation.State = "not-observed"
 	if scan := observation.Discovery; scan != nil {
 		observation.State = "incomplete"
-		if scan.LastError != "" || (observation.ProofUnavailableCount != nil && *observation.ProofUnavailableCount > 0) {
+		if scan.LastError != "" {
 			observation.State = "unavailable"
+			observation.Reason = "discovery_error"
+		} else if observation.ProofUnavailableCount != nil && *observation.ProofUnavailableCount > 0 {
+			observation.State = "unavailable"
+			observation.Reason = "proof_unavailable"
 		} else if scan.State == "complete" && scan.PendingIntervals == 0 && !scan.VerifyPending &&
 			scan.CompleteThrough != "" && observation.Counts["pending-proof"] == 0 &&
 			observation.RecheckDue != nil && *observation.RecheckDue == 0 &&
@@ -75,7 +94,7 @@ func readTailBacklog(path, repository string, now time.Time) *tailBacklogHealth 
 	for _, counts := range []map[string]int{observation.Counts, observation.Completions} {
 		for state, count := range counts {
 			if count < 0 {
-				return &tailBacklogHealth{State: "unavailable"}
+				return &tailBacklogHealth{State: "unavailable", Reason: "invalid_snapshot"}
 			}
 			if count == 0 && observation.State != "complete" {
 				delete(counts, state)

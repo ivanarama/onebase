@@ -85,8 +85,12 @@ func main() {
 	}
 
 	fmt.Printf("featureage: созрело разделов — %d (выдержка %d недель)\n", len(ripe), *weeks)
+	origins, unavailable := catalogOrigins(*path)
+	cutoff := now.AddDate(0, 0, -7**weeks)
 	for _, v := range ripe {
 		fmt.Printf("  %s  %-16s %s\n", v.date.Format("2006-01-02"), "→ "+v.status, v.title)
+		detail := originReport(v, origins, unavailable, cutoff)
+		fmt.Printf("    %s\n", detail)
 	}
 	if skipped > 0 {
 		fmt.Printf("пропущено из-за ссылки на заявку: %d (обсуждение открыто — статус меняет человек)\n", skipped)

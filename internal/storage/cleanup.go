@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 
 	oblog "github.com/ivantit66/onebase/internal/logging"
 )
@@ -34,7 +35,17 @@ func discardPartial(f *os.File, path string) {
 
 // removeFile удаляет файл или каталог; отсутствие — не ошибка.
 func removeFile(path string) {
-	if err := os.RemoveAll(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	// Confine recursive removal to the parent directory. The final component
+	// cannot traverse outside it, including through a replaced symlink.
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			storageLog().Debug("не удалось открыть каталог временного пути", "path", path, "err", err)
+		}
+		return
+	}
+	defer closeRead("каталог временного пути", root)
+	if err := root.RemoveAll(filepath.Base(path)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		storageLog().Debug("не удалось удалить временный путь", "path", path, "err", err)
 	}
 }
