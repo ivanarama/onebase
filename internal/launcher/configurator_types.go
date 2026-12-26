@@ -170,12 +170,14 @@ type saveEntity struct {
 	// Именно yaml.Node значением, а не указателем: в указатель yaml.v3
 	// последовательность не разбирает («cannot unmarshal !!seq into yaml.Node»),
 	// а нулевой Node с omitempty не попадает в вывод.
-	Description   string    `yaml:"description,omitempty"`
-	Indexes       yaml.Node `yaml:"indexes,omitempty"`
-	ListMode      string    `yaml:"list_mode,omitempty"`
-	ListRefreshOn []string  `yaml:"list_refresh_on,omitempty"`
-	ListFilters   []string  `yaml:"list_filters,omitempty"`
-	NotifyChanges bool      `yaml:"notify_changes,omitempty"`
+	Description     string    `yaml:"description,omitempty"`
+	Indexes         yaml.Node `yaml:"indexes,omitempty"`
+	ListMode        string    `yaml:"list_mode,omitempty"`
+	ListRefreshOn   []string  `yaml:"list_refresh_on,omitempty"`
+	ListFilters     []string  `yaml:"list_filters,omitempty"`
+	ListFilterMode  string    `yaml:"list_filter_mode,omitempty"`
+	ListFilterApply string    `yaml:"list_filter_apply,omitempty"`
+	NotifyChanges   bool      `yaml:"notify_changes,omitempty"`
 	// InteractiveCreate — указатель: явное `false` обязано пережить round-trip.
 	InteractiveCreate *bool `yaml:"interactive_create,omitempty"`
 	// ChoiceRowStyle — choice_row_style справочника; редактор его не

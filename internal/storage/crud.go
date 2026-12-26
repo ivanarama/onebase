@@ -59,7 +59,17 @@ type FilterValue struct {
 	Value string // used for string and reference equality
 	From  string // used for date range start (inclusive)
 	To    string // used for date range end (inclusive)
+
+	ReferenceOperator string
+	ReferenceValues   []string
 }
+
+const (
+	// EmptyListReference is the URL value for an unset reference.
+	EmptyListReference = "__empty__"
+	// MaxListReferenceValues bounds the number of operands in one reference filter.
+	MaxListReferenceValues = 100
+)
 
 // Upsert inserts or updates the object fields.
 func (db *DB) Upsert(ctx context.Context, entityName string, id uuid.UUID, fields map[string]any, entity *metadata.Entity) error {
@@ -794,6 +804,13 @@ func (db *DB) listWhere(entityName string, entity *metadata.Entity, params ListP
 				}
 			}
 		case field.RefEntity != "":
+			if filter.ReferenceOperator != "" {
+				condition, values := referenceListCondition(d, column, argIdx, filter)
+				whereParts = append(whereParts, condition)
+				args = append(args, values...)
+				argIdx += len(values)
+				continue
+			}
 			if filter.Value != "" {
 				whereParts = append(whereParts, fmt.Sprintf("%s = %s", column, d.Placeholder(argIdx)))
 				if id, err := uuid.Parse(filter.Value); err == nil {
