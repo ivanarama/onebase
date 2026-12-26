@@ -761,7 +761,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 		// подсвечено, активна «Главная», сайдбар плоский (см. buildNav).
 		sub := r.URL.Query().Get("subsystem")
 		data["Nav"] = s.buildNav(r, sub)
-		data["Subsystems"] = s.visibleSubsystems(r)
+		subs := s.visibleSubsystems(r)
+		data["Subsystems"] = subs
+		data["VisibleNavigationSubsystem"] = visibleSubsystemName(sub, subs)
 		data["CurrentSubsystem"] = sub
 		// Скрытая глобальная «Главная» (issue #304): убрать ведущую ссылку из
 		// панели разделов на всех страницах.
