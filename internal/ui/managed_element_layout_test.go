@@ -639,3 +639,34 @@ func firstFormGroup(body string) string {
 	}
 	return body[i:end]
 }
+
+func TestManagedLayout_FormHandlerAppliesCompactWidth(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		width     int
+		wantStyle bool
+	}{
+		{name: "default"},
+		{name: "explicit", width: 924, wantStyle: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			entity := layoutTestEntity(&metadata.FormElement{
+				Kind: metadata.FormElementField, Name: "ПолеНаименование", DataPath: "Объект.Наименование",
+			})
+			entity.Forms[0].CompactWidth = test.width
+			server, ctx := newSubmitTestServer(t, []*metadata.Entity{entity})
+			router := chi.NewRouter()
+			server.Mount(router)
+			request := httptest.NewRequest("GET", "/ui/catalog/клиент/new", nil).WithContext(ctx)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != 200 {
+				t.Fatalf("GET managed form: %d", response.Code)
+			}
+			body := response.Body.String()
+			if got := strings.Contains(body, "max-width:924px"); got != test.wantStyle || strings.Contains(body, "max-width:0px") {
+				t.Fatalf("form width applied: got %t, want %t", got, test.wantStyle)
+			}
+		})
+	}
+}
