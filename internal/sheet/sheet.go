@@ -11,6 +11,8 @@ package sheet
 import (
 	"fmt"
 	"strings"
+
+	"github.com/ivantit66/onebase/internal/format1c"
 )
 
 // Cell — одна ячейка табличного документа со стилями и спанами.
@@ -69,6 +71,14 @@ type Cell struct {
 // и колонки). Заменяет прежние строковые ключи "row,col": убирает Sprintf при
 // записи и Sscanf при чтении границ. На порядок HTML-рендера не влияет — обход
 // идёт по индексам строк/колонок, а не по карте.
+// DisplayText is the cell value as shown in the viewer or printout.
+func (c *Cell) DisplayText() string {
+	if value, ok := c.Value.(bool); ok {
+		return format1c.Bool(value)
+	}
+	return c.Text
+}
+
 type CellKey struct {
 	Row, Col int
 }

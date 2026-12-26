@@ -117,11 +117,11 @@ func TestTypedCellDisplay_СписокОдинаковНаДиалектах_107
 		cells := tcd1076Cells(t, getBody(t, ts.URL+"/ui/catalog/"+url.PathEscape(ent.Name)))
 		measured[dialect] = cells
 
-		if !tcd1076Has(cells, "✓") {
-			t.Errorf("[%s] в списке нет галочки для истины, ячейки: %q", dialect, cells)
+		if !tcd1076Has(cells, "Да") {
+			t.Errorf("[%s] в списке нет «Да» для истины, ячейки: %q", dialect, cells)
 		}
-		if !tcd1076Has(cells, "—") {
-			t.Errorf("[%s] в списке нет прочерка для лжи, ячейки: %q", dialect, cells)
+		if !tcd1076Has(cells, "Нет") {
+			t.Errorf("[%s] в списке нет «Нет» для лжи, ячейки: %q", dialect, cells)
 		}
 		// Внутреннее представление булева не должно доезжать до страницы.
 		for _, bad := range []string{"1", "0", "true", "false"} {
@@ -163,10 +163,10 @@ func TestFieldDisplayText_ТипРешаетВид_1076(t *testing.T) {
 		want  string
 	}{
 		// Обе формы, в которых булево приходит из драйверов.
-		{"булево из pgx", boolField, true, "✓"},
-		{"булево из pgx (ложь)", boolField, false, "—"},
-		{"булево из SQLite", boolField, int64(1), "✓"},
-		{"булево из SQLite (ложь)", boolField, int64(0), "—"},
+		{"булево из pgx", boolField, true, "Да"},
+		{"булево из pgx (ложь)", boolField, false, "Нет"},
+		{"булево из SQLite", boolField, int64(1), "Да"},
+		{"булево из SQLite (ложь)", boolField, int64(0), "Нет"},
 		{"дата из SQLite (UTC)", dateField, time.Date(1985, 3, 13, 21, 0, 0, 0, time.UTC), "14.03.1985"},
 		{"дата из pgx (местная зона)", dateField, time.Date(1985, 3, 14, 0, 0, 0, 0, time.Local), "14.03.1985"},
 		{"nil → пусто", dateField, nil, ""},

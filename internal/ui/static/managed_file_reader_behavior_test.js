@@ -572,7 +572,10 @@ test('table round-trip keeps readonly controls display-only and guarded', () => 
   window.applyFormTables({Подбор: [{Флаг: true, Комментарий: 'текст'}]});
   const vtRow = vtBody.children[0];
   assert.equal(vtRow.children[0].children[0].disabled, true, 'bool remained enabled');
-  assert.equal(vtRow.children[0].children.length, 1, 'readonly bool regained a successful hidden mirror');
+  const boolCell = vtRow.children[0];
+  assert.equal(descendants(boolCell).filter(node => node.tagName === 'INPUT').length, 1,
+    'readonly bool regained a successful hidden mirror');
+  assert.deepEqual(boolCell.children[1].children.map(node => node.textContent), ['Да', 'Нет']);
   assert.equal(vtRow.children[1].children[0].disabled, true, 'text remained successful');
   assert.equal(vtRow.children[2].children[0].disabled, true, 'VT delete remained enabled');
 

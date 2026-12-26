@@ -66,6 +66,22 @@ func colExprForDoc(jcol metadata.JournalColumn, entity *metadata.Entity) (string
 	return "COALESCE(" + strings.Join(cols, ", ") + ")", found[0].f
 }
 
+func journalBooleanColumn(col metadata.JournalColumn, entity *metadata.Entity, expr string, field *metadata.Field) bool {
+	if field == nil || field.Type != metadata.FieldTypeBool {
+		return false
+	}
+	if strings.HasPrefix(expr, "COALESCE(") {
+		for _, fallback := range col.Fallback {
+			for _, f := range entity.Fields {
+				if strings.EqualFold(f.Name, fallback) && f.Type != metadata.FieldTypeBool {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 // ColRefMap maps journal column names (lowercase) to the ref entity name (if the column is a reference).
 type ColRefMap map[string]string
 
@@ -95,6 +111,7 @@ func (db *DB) JournalQuery(
 
 	// Build one SELECT per document
 	var selects []string
+	boolColumnsByDoc := make(map[string]map[int]bool)
 	for _, docName := range j.Documents {
 		entity, ok := docs[docName]
 		if !ok {
@@ -108,6 +125,12 @@ func (db *DB) JournalQuery(
 		}
 		for i, jcol := range j.Columns {
 			expr, f := colExprForDoc(jcol, entity)
+			if journalBooleanColumn(jcol, entity, expr, f) {
+				if boolColumnsByDoc[docName] == nil {
+					boolColumnsByDoc[docName] = make(map[int]bool)
+				}
+				boolColumnsByDoc[docName][i] = true
+			}
 			alias := outCols[i]
 			parts = append(parts, fmt.Sprintf("%s AS %s", expr, alias))
 			// Populate colRefMap from first doc that has a ref field for this column
@@ -240,8 +263,14 @@ func (db *DB) JournalQuery(
 		row := make(map[string]any, n)
 		row["_doc_kind"] = normalizeValue(dest[0])
 		row["id"] = normalizeValue(dest[1])
+		docName, _ := row["_doc_kind"].(string)
 		for i, jcol := range j.Columns {
-			row[jcol.Field] = normalizeValue(dest[i+2])
+			value := dest[i+2]
+			if value != nil && boolColumnsByDoc[docName][i] {
+				row[jcol.Field] = normalizeBool(value)
+			} else {
+				row[jcol.Field] = normalizeValue(value)
+			}
 		}
 		rows = append(rows, row)
 	}

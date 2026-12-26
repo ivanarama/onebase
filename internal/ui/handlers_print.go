@@ -18,6 +18,7 @@ import (
 	"github.com/ivantit66/onebase/internal/dsl/parser"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/printform"
+	"github.com/ivantit66/onebase/internal/query"
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/sheet"
 	"github.com/ivantit66/onebase/internal/xlsxtemplate"
@@ -126,9 +127,11 @@ func (s *Server) loadPrintContext(r *http.Request, entity *metadata.Entity, id u
 	}
 	// План 88: маска ПДн применяется до генерации печатной формы/PDF.
 	s.maskRecord(r.Context(), entity, row)
+	normalizePrintBooleans(entity.Fields, row)
 	tpRows := make(map[string][]map[string]any)
 	for _, tp := range entity.TableParts {
 		rows, _ := s.store.GetTablePartRows(r.Context(), entity.Name, tp.Name, id, tp)
+		normalizePrintBooleans(tp.Fields, rows...)
 		tpRows[tp.Name] = rows
 	}
 	refs := s.buildPrintRefs(r.Context(), row, entity, tpRows)
@@ -141,6 +144,20 @@ func (s *Server) loadPrintContext(r *http.Request, entity *metadata.Entity, id u
 		Refs:           refs,
 		RichTextFields: printform.RichTextFields(entity),
 	}, nil
+}
+
+// Normalize only typed print values: SQLite returns stored booleans as 0/1.
+func normalizePrintBooleans(fields []metadata.Field, rows ...map[string]any) {
+	for _, field := range fields {
+		if field.Type != metadata.FieldTypeBool {
+			continue
+		}
+		for _, row := range rows {
+			if value, ok := query.ToBoolValue(row[field.Name]); ok {
+				row[field.Name] = value
+			}
+		}
+	}
 }
 
 // BuildDeclarativeSheet — общий сервис рендера для UI и REST. Вызывающий
@@ -225,6 +242,7 @@ func (s *Server) buildPrintRefs(ctx context.Context, row map[string]any, entity 
 		// форму/PDF (декларативный и DSL-пути) — иначе полное значение поля
 		// ссылки утекло бы в готовый документ в обход маски основной записи.
 		s.maskRecord(ctx, refEntity, refRow)
+		normalizePrintBooleans(refEntity.Fields, refRow)
 		refs[idStr] = refRow
 	}
 	for _, f := range entity.Fields {
@@ -471,10 +489,12 @@ func (s *Server) buildDSLPF(w http.ResponseWriter, r *http.Request, entity *meta
 	// План 88: маска ПДн применяется и в DSL-печати — иначе печатная форма стала
 	// бы каналом обхода маскирования для оператора.
 	s.maskRecord(r.Context(), entity, row)
+	normalizePrintBooleans(entity.Fields, row)
 
 	tpRows := make(map[string][]map[string]any)
 	for _, tp := range entity.TableParts {
 		rows, _ := s.store.GetTablePartRows(r.Context(), entity.Name, tp.Name, id, tp)
+		normalizePrintBooleans(tp.Fields, rows...)
 		tpRows[tp.Name] = rows
 	}
 
