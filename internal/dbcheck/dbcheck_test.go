@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/project"
 	"github.com/ivantit66/onebase/internal/storage"
 )
@@ -35,7 +36,7 @@ fields:
 title: Реализация
 fields:
   - { name: Контрагент, type: reference:Контрагенты }
-  - { name: Сумма, type: number(15,2) }
+  - { name: Сумма, type: 'number(15,2)' }
 `)
 	write("registers/остатки.yaml", `name: Остатки
 title: Остатки
@@ -43,14 +44,14 @@ totals: { enabled: true }
 dimensions:
   - { name: Контрагент, type: reference:Контрагенты }
 resources:
-  - { name: Сумма, type: number(15,2) }
+  - { name: Сумма, type: 'number(15,2)' }
 `)
 	write("inforegs/ценыконтрагентов.yaml", `name: ЦеныКонтрагентов
 title: Цены контрагентов
 dimensions:
   - { name: Контрагент, type: reference:Контрагенты }
 resources:
-  - { name: Цена, type: number(15,2) }
+  - { name: Цена, type: 'number(15,2)' }
 `)
 	write("accounts/основной.yaml", `name: Основной
 title: Основной план счетов
@@ -65,7 +66,7 @@ totals: { enabled: true }
 subconto:
   - { name: Контрагент, type: reference:Контрагенты }
 resources:
-  - { name: Сумма, type: number(15,2) }
+  - { name: Сумма, type: 'number(15,2)' }
 `)
 
 	proj, err := project.Load(dir)
@@ -73,6 +74,27 @@ resources:
 		t.Fatal(err)
 	}
 	t.Cleanup(proj.Close)
+
+	checkNumber := func(fields []metadata.Field, name string) {
+		t.Helper()
+		for _, f := range fields {
+			if f.Name == name {
+				if f.Type != metadata.FieldTypeNumber || f.Length != 15 || f.Scale != 2 {
+					t.Fatalf("%s: ожидался number(15,2), получено %+v", name, f)
+				}
+				return
+			}
+		}
+		t.Fatalf("нет поля %s", name)
+	}
+	for _, e := range proj.Entities {
+		if e.Name == "Реализация" {
+			checkNumber(e.Fields, "Сумма")
+		}
+	}
+	checkNumber(proj.Registers[0].Resources, "Сумма")
+	checkNumber(proj.InfoRegisters[0].Resources, "Цена")
+	checkNumber(proj.AccountRegisters[0].Resources, "Сумма")
 
 	ctx := context.Background()
 	db, err := storage.ConnectSQLite(ctx, filepath.Join(dir, "test.db"))

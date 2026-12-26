@@ -5749,7 +5749,7 @@ onebase backup --sqlite base.db --out ./backups      # предупрежден�
 
 ```yaml
 fields:
-  - { id: f_price, name: ЦенаПродажи, type: number(15,2) }   # было: name: Цена
+  - { id: f_price, name: ЦенаПродажи, type: 'number(15,2)' }   # было: name: Цена
 ```
 
 `onebase migrate` переименует колонку вместе с данными, преобразует значения при смене
