@@ -13,3 +13,8 @@ func OpenWindow(url, title string, done <-chan struct{}, cc CloseCoordinator) er
 	WaitForClose(done)
 	return nil
 }
+
+// OpenEnterpriseWindow opens the browser fallback when native windows are unavailable.
+func OpenEnterpriseWindow(url, title string) error {
+	return OpenWindow(url, title, nil, nil)
+}
