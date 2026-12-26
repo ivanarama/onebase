@@ -130,7 +130,7 @@ func reportSupportsRuntimeSettings(rep *reportpkg.Report) bool {
 	if rep == nil {
 		return false
 	}
-	if rep.Composition != nil {
+	if strings.TrimSpace(rep.Query) != "" || rep.Composition != nil {
 		return true
 	}
 	for i := range rep.Variants {
@@ -215,9 +215,6 @@ func reportSettingsPanelState(rep *reportpkg.Report, s *reportpkg.UserReportSett
 		return nil
 	}
 	comp := effectiveComposition(rep, s)
-	if comp == nil {
-		return nil
-	}
 	out := &reportpkg.UserReportSettings{}
 	if s != nil {
 		out.Variant = s.Variant
@@ -410,36 +407,6 @@ func firstNonEmpty(v, fallback string) string {
 	return fallback
 }
 
-func reportGroupChecked(rep *reportpkg.Report, settings *reportpkg.UserReportSettings, field string) bool {
-	state := reportSettingsPanelState(rep, settings)
-	if state == nil || state.Composition == nil {
-		return false
-	}
-	return containsFold(state.Composition.Groupings, field)
-}
-
-func reportMeasureChecked(rep *reportpkg.Report, settings *reportpkg.UserReportSettings, field string) bool {
-	state := reportSettingsPanelState(rep, settings)
-	if state == nil || state.Composition == nil {
-		return false
-	}
-	for _, m := range state.Composition.Measures {
-		if strings.EqualFold(m.Field, field) {
-			return true
-		}
-	}
-	return false
-}
-
-func containsFold(values []string, want string) bool {
-	for _, v := range values {
-		if strings.EqualFold(v, want) {
-			return true
-		}
-	}
-	return false
-}
-
 // safeAppearance канонизирует оформление из пользовательского ввода (__settings —
 // JSON, минует compform.normLines): Lines сводится к известным значениям, иначе
 // "" (исторический вид). Рендер (appearanceClass) и так игнорирует неизвестный
@@ -578,6 +545,10 @@ func (s *Server) reportSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st = reportSettingsWithRequestVariant(r, st)
+	if err := s.validateReportFilterSettings(r, rep, st); err != nil {
+		http.Error(w, s.errText(r, err), http.StatusBadRequest)
+		return
+	}
 	canon := ""
 	if normalized := reportSettingsPanelState(rep, st); normalized != nil {
 		if canon, err = normalized.JSON(); err != nil {
