@@ -80,6 +80,10 @@ func scalarProjectionTypes(tokens []tok, ctx sourceContext, scopeID int,
 			}
 		}
 	}
+	// Only the outer result of a single entity source may acquire a date
+	// through its auto-JOIN. Keep derived exports and explicit JOINs unchanged.
+	scope := ctx.scopes[scopeID]
+	referenceDates := scope.parent < 0 && scope.main == sourceClassEntity && scope.sourceCount == 1
 	stars := projectionKeySet{counts: map[string]int{}, complete: true}
 	complete := true
 	physicalCounts := map[string]int{}
@@ -104,6 +108,11 @@ func scalarProjectionTypes(tokens []tok, ctx sourceContext, scopeID int,
 				}
 			}
 			typ = scalarProjectionFieldTypeAt(tokens, ctx, from, from+len(expr), fields, qualified)
+			// Prove the target field before the common SQL-key collision checks.
+			if referenceDates && typ == "" && len(column.Path) >= 2 &&
+				referenceProjectionFieldType(tokens, keys.opts, ctx, scopeID, column.Path) == metadata.FieldTypeDate {
+				typ = metadata.FieldTypeDate
+			}
 			if column.Output == "" {
 				start, end := trimProjectionParentheses(tokens, from, to)
 				direct, _ := parseProjectionItem(tokens[start:end])
