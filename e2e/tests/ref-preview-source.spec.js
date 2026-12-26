@@ -49,6 +49,7 @@ for (const owner of ['Заявка', 'НаправлениеОбслуживан
       expect(new URL(requests[0].url).pathname).toBe('/ui/_ref-options/' + encodeURIComponent(target) + '/page');
       for (const request of requests) expect(request.body).toEqual({
         q: '', limit: 50, offset: 0,
+        picker_view: 'tree', picker_parent: '',
         source: {entity: owner, element: 'ПолеНаправление'},
         context: {Филиал: 'current-branch'},
         filters: {Владелец: 'owner-id'},
