@@ -130,7 +130,7 @@ func reportSupportsRuntimeSettings(rep *reportpkg.Report) bool {
 	if rep == nil {
 		return false
 	}
-	if rep.Composition != nil {
+	if strings.TrimSpace(rep.Query) != "" || rep.Composition != nil {
 		return true
 	}
 	for i := range rep.Variants {
@@ -188,10 +188,31 @@ func effectiveComposition(rep *reportpkg.Report, s *reportpkg.UserReportSettings
 	if base == nil {
 		return nil
 	}
-	if s == nil || s.Composition == nil {
+	if s == nil {
 		return base
 	}
-	return mergeUserComposition(base, s.Composition)
+	comp := base
+	if s.Composition != nil {
+		comp = mergeUserComposition(base, s.Composition)
+	}
+	if len(s.Sort) == 0 {
+		return comp
+	}
+	out := *comp
+	out.Sort = append([]reportpkg.SortKey(nil), s.Sort...)
+	for i := range out.Sort {
+		for _, grouping := range out.Groupings {
+			if strings.EqualFold(out.Sort[i].Field, grouping) {
+				out.Sort[i].Field = grouping
+			}
+		}
+		for _, measure := range out.Measures {
+			if strings.EqualFold(out.Sort[i].Field, measure.Field) {
+				out.Sort[i].Field = measure.Field
+			}
+		}
+	}
+	return &out
 }
 
 // reportSettingsPanelJSON возвращает JSON, которым панель «Настройка отчёта»
@@ -214,19 +235,26 @@ func reportSettingsPanelState(rep *reportpkg.Report, s *reportpkg.UserReportSett
 	if !reportSupportsRuntimeSettings(rep) {
 		return nil
 	}
-	comp := effectiveComposition(rep, s)
-	if comp == nil {
-		return nil
+	// The panel stores a user order separately. Copying that effective order
+	// into the legacy Composition field would resurrect it when all sort
+	// rows are deleted and the Author variant's order should take over.
+	baseSettings := s
+	if s != nil && len(s.Sort) != 0 {
+		copy := *s
+		copy.Sort = nil
+		baseSettings = &copy
 	}
+	comp := effectiveComposition(rep, baseSettings)
 	out := &reportpkg.UserReportSettings{}
 	if s != nil {
 		out.Variant = s.Variant
 		out.Filters = append([]reportpkg.Filter(nil), s.Filters...)
+		out.Sort = append([]reportpkg.SortKey(nil), s.Sort...)
 	}
 	if comp != nil {
 		out.Composition = panelComposition(comp)
 	}
-	if out.Variant == "" && out.Composition == nil && len(out.Filters) == 0 {
+	if out.Variant == "" && out.Composition == nil && len(out.Filters) == 0 && len(out.Sort) == 0 {
 		return nil
 	}
 	return out
@@ -410,36 +438,6 @@ func firstNonEmpty(v, fallback string) string {
 	return fallback
 }
 
-func reportGroupChecked(rep *reportpkg.Report, settings *reportpkg.UserReportSettings, field string) bool {
-	state := reportSettingsPanelState(rep, settings)
-	if state == nil || state.Composition == nil {
-		return false
-	}
-	return containsFold(state.Composition.Groupings, field)
-}
-
-func reportMeasureChecked(rep *reportpkg.Report, settings *reportpkg.UserReportSettings, field string) bool {
-	state := reportSettingsPanelState(rep, settings)
-	if state == nil || state.Composition == nil {
-		return false
-	}
-	for _, m := range state.Composition.Measures {
-		if strings.EqualFold(m.Field, field) {
-			return true
-		}
-	}
-	return false
-}
-
-func containsFold(values []string, want string) bool {
-	for _, v := range values {
-		if strings.EqualFold(v, want) {
-			return true
-		}
-	}
-	return false
-}
-
 // safeAppearance канонизирует оформление из пользовательского ввода (__settings —
 // JSON, минует compform.normLines): Lines сводится к известным значениям, иначе
 // "" (исторический вид). Рендер (appearanceClass) и так игнорирует неизвестный
@@ -578,6 +576,10 @@ func (s *Server) reportSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st = reportSettingsWithRequestVariant(r, st)
+	if err := s.validateReportFilterSettings(r, rep, st); err != nil {
+		http.Error(w, s.errText(r, err), http.StatusBadRequest)
+		return
+	}
 	canon := ""
 	if normalized := reportSettingsPanelState(rep, st); normalized != nil {
 		if canon, err = normalized.JSON(); err != nil {
