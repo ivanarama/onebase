@@ -1696,6 +1696,13 @@ aside details.navfolder>summary{text-transform:none;font-size:12px;margin-top:8p
 aside .navfolder-title{margin-left:12px;text-transform:none}
 aside .navfolder-items>a{padding-left:26px}
 main{flex:1;padding:28px;overflow-y:auto;min-height:0;min-width:0}
+@media screen {
+  .ob-report-fill{display:flex;flex-direction:column}
+  .ob-report-fill>*{flex-shrink:0}
+  .ob-report-fill>.ob-report-data:not(details),.ob-report-fill>.ob-report-data[open]{flex:1 0 auto}
+  .ob-report-results-toolbar{flex-wrap:wrap;gap:4px;margin-bottom:4px}
+  .ob-report-results-toolbar .btn{padding:2px 7px;font-size:12px;line-height:18px}
+}
 h2{font-size:22px;font-weight:600;margin-bottom:20px;color:#1e293b}
 h3{font-size:16px;font-weight:600;margin:24px 0 10px;color:#1e293b}
 .card{background:#fff;border-radius:10px;padding:24px;box-shadow:0 1px 3px rgba(0,0,0,.1);max-width:1400px}
@@ -2960,7 +2967,7 @@ const tplReport = `
 {{$q := settingsQuery (presetQuery (variantQuery (reportParamQuery .Report.Params .ParamValues) .ActiveVariant) .ActivePresetID) .ReportSettingsJSON .UserSettings}}
 {{$excel := printf "/ui/report/%s/export/excel%s" (lower .Report.Name) $q}}
 {{$pdf := printf "/ui/report/%s/export/pdf%s" (lower .Report.Name) $q}}
-<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:8px">
+<div class="ob-report-results-toolbar" style="display:flex;justify-content:flex-end">
   {{if eq (lower .Report.OutputFormat) "pdf"}}
   <a class="btn btn-sm" href="{{$pdf}}" style="background:#dc2626;color:#fff" title="{{t $.Lang "Запустить выгрузку PDF"}}">{{t $.Lang "PDF"}}</a>
   <a class="btn btn-sm" href="{{$excel}}" style="background:#16a34a;color:#fff" title="{{t $.Lang "Запустить выгрузку Excel"}}">{{t $.Lang "Excel"}}</a>
@@ -3036,7 +3043,7 @@ const tplReport = `
 {{end}}
 {{define "page-report"}}
 {{template "head" .}}{{template "nav" .}}
-<main>
+<main{{if or .Cols .ComposedHTML}} class="ob-report-fill"{{end}}>
 <h2>{{.Report.DisplayName $.Lang}}</h2>
 <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
   <a class="btn btn-sm" href="/ui/export-jobs">{{t $.Lang "Мои выгрузки"}}</a>
@@ -3227,7 +3234,7 @@ const tplReport = `
 {{if .Capped}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{t $.Lang "Показаны первые строки — данных больше потолка."}}</div>{{end}}
 {{if .ComposeWarnings}}<div class="card" style="background:#fef2f2;border-color:#fecaca;margin-bottom:8px;padding:8px 12px"><strong>{{t $.Lang "Предупреждения компоновки:"}}</strong><ul style="margin:4px 0 0;padding-left:20px">{{range .ComposeWarnings}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
 {{template "report-export-buttons" .}}
-<details class="card report-block" data-block="data" open>
+<details class="card report-block ob-report-data" data-block="data" open>
 <summary>{{t $.Lang "Данные"}}</summary>
 <div class="rc-toolbar" style="margin-bottom:8px;display:flex;gap:8px"><button type="button" id="rc-expand" class="btn btn-sm">{{t $.Lang "Развернуть всё"}}</button><button type="button" id="rc-collapse" class="btn btn-sm">{{t $.Lang "Свернуть всё"}}</button></div>
 {{.ComposedHTML}}
@@ -3235,7 +3242,7 @@ const tplReport = `
 {{end}}
 {{if .Cols}}
 {{template "report-export-buttons" .}}
-<div class="card">
+<div class="card ob-report-data">
 {{if .Rows}}
 <table><thead><tr>{{range .Cols}}<th>{{.}}</th>{{end}}</tr></thead>
 <tbody>
