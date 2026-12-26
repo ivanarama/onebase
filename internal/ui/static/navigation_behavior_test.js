@@ -19,16 +19,17 @@ function detail(id, legacy, open = true) {
   };
 }
 
-function initialize(details, values) {
+function initialize(details, values, controls = {}) {
   const classList = {contains() { return false; }, toggle() {}};
   const document = {
     documentElement: {classList}, body: {classList}, addEventListener() {},
     getElementById() { return null; },
     querySelector() { return null; },
     querySelectorAll(selector) { return selector === 'aside details.navsec' ? details : []; },
+    ...controls.document,
   };
   const sandbox = {
-    window: {matchMedia() { return {matches: false, addEventListener() {}}; }}, document,
+    window: {matchMedia() { return {matches: false, addEventListener() {}}; }, ...controls.window}, document,
     obReady(fn) { fn(); },
     localStorage: {
       getItem(key) { return values.has(key) ? values.get(key) : null; },
@@ -65,4 +66,67 @@ test('legacy preferences migrate once; stable identity takes precedence', () => 
   initialize([translated], saved);
   assert.equal(translated.open, true);
   assert.equal(saved.get('navsec:Catalogs'), '0');
+});
+
+test('system dropdown dismisses outside or on Escape and remains usable inside', () => {
+  const handlers = {click: [], keydown: []};
+  const classes = new Set();
+  const picker = {closest() { return null; }};
+  const outside = {closest() { return null; }};
+  let expanded = 'false';
+  let focused = false;
+  let blur;
+  const wrapper = {contains(node) { return node === picker || node === button; }};
+  const button = {
+    closest(selector) { return selector === '.sys-menu' ? wrapper : selector === '[data-ob-toggle-target]' ? button : null; },
+    getAttribute() { return 'sysd'; },
+    setAttribute(name, value) { assert.equal(name, 'aria-expanded'); expanded = value; },
+    focus() { focused = true; },
+  };
+  const dropdown = {classList: {
+    toggle(name) {
+      if (classes.delete(name)) return false;
+      classes.add(name);
+      return true;
+    },
+    remove(name) { classes.delete(name); },
+    contains(name) { return classes.has(name); },
+  }};
+  const document = {
+    activeElement: button,
+    addEventListener(name, fn, capture) { handlers[name][capture ? 'unshift' : 'push'](fn); },
+    querySelector(selector) { return selector === '[data-ob-toggle-target="sysd"]' ? button : null; },
+    getElementById(id) { return id === 'sysd' ? dropdown : null; },
+  };
+  initialize([], new Map(), {
+    document, window: {
+      addEventListener(name, fn) { assert.equal(name, 'blur'); blur = fn; },
+      setTimeout(fn) { fn(); },
+    },
+  });
+  const click = target => handlers.click.forEach(fn => fn({target, preventDefault() {}}));
+  const key = value => handlers.keydown.forEach(fn => fn({key: value}));
+  const state = open => {
+    assert.equal(classes.has('open'), open);
+    assert.equal(expanded, String(open));
+  };
+  click(button);
+  state(true);
+  click(picker);
+  key('Enter');
+  state(true);
+  click(outside);
+  state(false);
+  assert.equal(focused, false);
+  click(button);
+  key('Escape');
+  state(false);
+  assert.equal(focused, true);
+  click(button);
+  click(button);
+  state(false);
+  click(button);
+  document.activeElement.tagName = 'IFRAME';
+  blur();
+  state(false);
 });

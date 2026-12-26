@@ -906,6 +906,23 @@ function obReadJSONScript(id, fallback) {
     // В разметке у кнопки aria-expanded="false", а на широком экране панель по
     // умолчанию раскрыта — приводим атрибут к факту и следим за брейкпоинтом.
     syncNavExpanded();
+    var systemToggle = document.querySelector('[data-ob-toggle-target="sysd"]');
+    var systemMenu = systemToggle && systemToggle.closest('.sys-menu');
+    var systemDropdown = document.getElementById('sysd');
+    function closeSystemMenu() {
+      if (!systemToggle || !systemDropdown || !systemDropdown.classList.contains('open')) return false;
+      systemDropdown.classList.remove('open');
+      systemToggle.setAttribute('aria-expanded', 'false');
+      return true;
+    }
+    if (systemMenu && systemDropdown) {
+      // Клик по форме во вкладке происходит в другом документе.
+      window.addEventListener('blur', function () {
+        window.setTimeout(function () {
+          if (document.activeElement && document.activeElement.tagName === 'IFRAME') closeSystemMenu();
+        }, 0);
+      });
+    }
     try {
       var mq = window.matchMedia(NAV_NARROW);
       if (mq.addEventListener) mq.addEventListener('change', syncNavExpanded);
@@ -923,13 +940,17 @@ function obReadJSONScript(id, fallback) {
       if (toggle) {
         e.preventDefault();
         var target = document.getElementById(toggle.getAttribute('data-ob-toggle-target') || '');
-        if (target) target.classList.toggle('open');
+        if (target) {
+          var open = target.classList.toggle('open');
+          if (toggle === systemToggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
         return;
       }
       var prevent = e.target.closest('[data-ob-prevent]');
       if (prevent) e.preventDefault();
     });
     document.addEventListener('click', function (e) {
+      if (systemMenu && !systemMenu.contains(e.target)) closeSystemMenu();
       if (!document.body.classList.contains('nav-open')) return;
       if (e.target.closest && e.target.closest('.nav-toggle')) return;
       var as = document.getElementById('ob-nav');
@@ -937,7 +958,9 @@ function obReadJSONScript(id, fallback) {
       setNav(false);
     }, true);
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && document.body.classList.contains('nav-open')) setNav(false);
+      if (e.key !== 'Escape') return;
+      if (closeSystemMenu()) systemToggle.focus();
+      if (document.body.classList.contains('nav-open')) setNav(false);
     });
     window.obInitNavSections(document);
   });

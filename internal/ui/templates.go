@@ -1892,7 +1892,7 @@ const tplNav = `
     {{end}}
   </form>{{end}}
   <div class="sys-menu">
-    <button class="sys-btn" type="button" data-ob-toggle-target="sysd">&#9881; {{t $.Lang "Система"}} &#9660;</button>
+    <button class="sys-btn" type="button" data-ob-toggle-target="sysd" aria-controls="sysd" aria-expanded="false">&#9881; {{t $.Lang "Система"}} &#9660;</button>
     <div class="sys-drop" id="sysd">
       <a href="/ui/about">{{t $.Lang "О программе"}}</a>
       {{if .HasHelp}}<a href="/ui/help" target="_blank" rel="noopener">{{t $.Lang "Руководство пользователя"}}</a>{{end}}
