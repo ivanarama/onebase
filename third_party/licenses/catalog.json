@@ -140,6 +140,15 @@
         }
       ]
     },
+    "github.com/jloor/go-excel-reader": {
+      "license": "MIT",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "370c5a10eda76fa9994e0b71621ee096a3343eeb2d36d2bae97ab2a9b2a0c151"
+        }
+      ]
+    },
     "github.com/mattn/go-isatty": {
       "license": "MIT",
       "files": [
