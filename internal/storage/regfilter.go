@@ -37,6 +37,11 @@ func (f RegFilter) IsEmpty() bool {
 // includeFrom/includeTo управляют включением границ периода (для остатков
 // From игнорируется). startIdx — номер первого плейсхолдера (с 1).
 func dimWhereClause(d Dialect, dims []metadata.Field, f RegFilter, startIdx int, includeFrom, includeTo bool) (string, []any, error) {
+	return dimWhereClauseWithPeriod(d, dims, f, startIdx, includeFrom, includeTo, func(p time.Time) any { return p })
+}
+
+// Границы должны иметь тот же формат, что и период при записи регистра.
+func dimWhereClauseWithPeriod(d Dialect, dims []metadata.Field, f RegFilter, startIdx int, includeFrom, includeTo bool, periodArg func(time.Time) any) (string, []any, error) {
 	var conds []string
 	var args []any
 	idx := startIdx
@@ -99,12 +104,12 @@ func dimWhereClause(d Dialect, dims []metadata.Field, f RegFilter, startIdx int,
 
 	if includeFrom && f.From != nil {
 		conds = append(conds, fmt.Sprintf("period >= %s", d.Placeholder(idx)))
-		args = append(args, *f.From)
+		args = append(args, periodArg(*f.From))
 		idx++
 	}
 	if includeTo && f.To != nil {
 		conds = append(conds, fmt.Sprintf("period <= %s", d.Placeholder(idx)))
-		args = append(args, *f.To)
+		args = append(args, periodArg(*f.To))
 	}
 
 	if len(conds) == 0 {

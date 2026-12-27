@@ -395,7 +395,7 @@ func (db *DB) InfoRegCount(ctx context.Context, ir *metadata.InfoRegister, f Reg
 // предикат доступа. Вынесено отдельно, чтобы страница и счётчик не могли
 // разойтись условиями.
 func (db *DB) infoRegWhere(ir *metadata.InfoRegister, f RegFilter, table string) (string, []any, error) {
-	where, args, err := dimWhereClause(db.dialect, ir.Dimensions, f, 1, ir.Periodic, ir.Periodic)
+	where, args, err := dimWhereClauseWithPeriod(db.dialect, ir.Dimensions, f, 1, ir.Periodic, ir.Periodic, db.infoRegPeriodArg)
 	if err != nil {
 		return "", nil, fmt.Errorf("info reg list %s: %w", ir.Name, err)
 	}
@@ -963,7 +963,7 @@ func (db *DB) InfoRegDeleteByFilter(ctx context.Context, ir *metadata.InfoRegist
 	if f.IsEmpty() {
 		return fmt.Errorf("info reg delete by filter %s: пустой отбор", ir.Name)
 	}
-	where, args, err := dimWhereClause(db.dialect, ir.Dimensions, f, 1, ir.Periodic, ir.Periodic)
+	where, args, err := dimWhereClauseWithPeriod(db.dialect, ir.Dimensions, f, 1, ir.Periodic, ir.Periodic, db.infoRegPeriodArg)
 	if err != nil {
 		return fmt.Errorf("info reg delete by filter %s: %w", ir.Name, err)
 	}
@@ -1025,7 +1025,7 @@ func (db *DB) InfoRegDeleteByFilterReturning(ctx context.Context, ir *metadata.I
 	if f.IsEmpty() {
 		return nil, fmt.Errorf("info reg delete by filter %s: пустой отбор", ir.Name)
 	}
-	where, args, err := dimWhereClause(db.dialect, ir.Dimensions, f, 1, ir.Periodic, ir.Periodic)
+	where, args, err := dimWhereClauseWithPeriod(db.dialect, ir.Dimensions, f, 1, ir.Periodic, ir.Periodic, db.infoRegPeriodArg)
 	if err != nil {
 		return nil, fmt.Errorf("info reg delete by filter %s: %w", ir.Name, err)
 	}
