@@ -6963,12 +6963,17 @@ func joinNumbers(plan ProjectionPlan, sources []SourceOccurrence, keys *projecti
 	for i, col := range plan.Columns {
 		to := from + len(items[i])
 		key, known := keys.outputSQLKey(col, from, to)
-		if col.Star || !known || key == "" {
+		if col.Star || !known {
 			return nil
+		}
+		from = to + 1
+		// SQLite называет известный вызов без псевдонима текстом
+		// выражения. Такое имя не совпадает с идентификатором поля.
+		if key == "" {
+			continue
 		}
 		physical[i] = metadata.SQLIdent(key)
 		counts[physical[i]]++
-		from = to + 1
 	}
 	byAlias := map[string]SourceOccurrence{}
 	for _, src := range sources {
