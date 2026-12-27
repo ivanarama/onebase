@@ -6964,7 +6964,31 @@ func (r *projectionKeyResolver) joinOutputKey(col ProjectionColumn, from, to int
 			}
 		}
 	}
-	return r.outputSQLKey(col, from, to)
+	return r.resolveOutputSQLKey(col, from, to, true)
+}
+
+// Для сложных шаблонов учитываем имя только в прямой проекции JOIN.
+// Подзапросы и прочие потребители сохраняют прежнюю консервативную проверку.
+func joinRewriteKey(dialect, name string) (string, bool) {
+	// SQLite сохраняет текст всего преобразования, включая скобки.
+	// Такое имя не совпадает с идентификатором даже для CAST и вложенных вызовов.
+	if dialect == "sqlite" {
+		return "", true
+	}
+	if dialect != "postgres" {
+		return "", false
+	}
+	// PostgreSQL наследует имя EXTRACT через CAST. У арифметики
+	// КонецДня выход ?column?, недоступный как идентификатор DSL.
+	switch name {
+	case "год", "year", "месяц", "month", "день", "day":
+		return "extract", true
+	case "началодня", "startofday", "началомесяца", "startofmonth", "началогода", "startofyear":
+		return "date_trunc", true
+	case "конецдня", "endofday":
+		return "", true
+	}
+	return "", false
 }
 
 // Only qualified entity fields have unambiguous provenance here. A wildcard

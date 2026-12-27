@@ -118,6 +118,7 @@ func TestQueryJoinNumber(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		ctx := context.Background()
 		es := typedQueryEntities()
+		es[1].Fields = append(es[1].Fields, metadata.Field{ID: "moment", Name: "Момент", Type: metadata.FieldTypeDate})
 		es[0].Fields = append(es[0].Fields, metadata.Field{ID: "code", Name: "Сумма", Type: metadata.FieldTypeString})
 		require.NoError(t, db.Migrate(ctx, es))
 		for _, tc := range []struct {
@@ -130,7 +131,7 @@ func TestQueryJoinNumber(t *testing.T) {
 			id := uuid.New()
 			require.NoError(t, db.Upsert(ctx, "Проекты", id, map[string]any{"Наименование": tc.name, "Сумма": "10"}, es[0]))
 			if tc.name != "Нет" {
-				require.NoError(t, db.Upsert(ctx, "Работы", uuid.New(), map[string]any{"Номер": tc.name, "Проект": id.String(), "Сумма": tc.amount}, es[1]))
+				require.NoError(t, db.Upsert(ctx, "Работы", uuid.New(), map[string]any{"Номер": tc.name, "Проект": id.String(), "Сумма": tc.amount, "Момент": time.Date(2026, 3, 15, 12, 0, 0, 0, time.UTC)}, es[1]))
 			}
 			for _, alias := range []string{"", " КАК Итог", " КАК ОченьДлинноеИмяЧисловогоПоляДляПроверкиВосстановления"} {
 				key := "Сумма"
@@ -161,7 +162,16 @@ func TestQueryJoinNumber(t *testing.T) {
 					assert.Equal(t, tc.want+"|Строка|10", run("ВЫБРАТЬ "+columns+suffix), columns)
 				}
 				check(field + ", " + code)
-				for _, extra := range []string{"1", "-1.25", "(1)", "'сумма'", "NULL", "ПУСТО", "АБС(1)", "АБС(2) КАК Функция", "1 КАК Один", "'10' КАК Текст", "NULL КАК Пропуск"} {
+				if tc.name == "Десять" {
+					// При совпадении физических имён последнее строковое поле не типизируется.
+					assert.Equal(t, "Строка|1010|Строка|10", run("ВЫБРАТЬ "+field+", Цел(1.25), П.Сумма КАК "+key+", "+code+suffix))
+				}
+				for _, extra := range []string{
+					"Цел(1.25)", "Цел(1.25) КАК Округлено", "АБС(Цел(-1.25))", "Цел(Окр(1.25))",
+					"ЕстьNULL(Цел(1.25), 0)", "ВРег(НРег('abc'))", "Год(НачалоМесяца(Р.Момент))",
+					"НачалоГода(Р.Момент)", "КонецДня(Р.Момент)", "Месяц(Р.Момент)", "День(НачалоДня(Р.Момент))",
+					"1", "-1.25", "(1)", "'сумма'", "NULL", "ПУСТО", "АБС(1)", "АБС(2) КАК Функция", "1 КАК Один", "'10' КАК Текст", "NULL КАК Пропуск",
+				} {
 					check(field + ", " + extra + ", " + code)
 					if tc.name == "Десять" {
 						check(extra + ", " + field + ", " + code)
@@ -175,6 +185,7 @@ func TestQueryJoinNumber(t *testing.T) {
 		// не должна получить тип числового поля работы (1.25).
 		for _, tc := range []struct{ projection, want string }{
 			{"Р.Сумма КАК Ссылка", "Число|1.25"},
+			{"Р.Сумма КАК id, Цел(1.25), '10' КАК id", "Строка|10"},
 			{"Р.Сумма КАК id, '10' КАК id", "Строка|10"},
 			{"Р.Сумма КАК id, П.Сумма КАК Ссылка", "Строка|10"},
 		} {

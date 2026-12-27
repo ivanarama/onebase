@@ -97,6 +97,11 @@ func TestJoinNumberOutputKeys(t *testing.T) {
 			{"а.Цена КАК id, б.Цена КАК Ссылка", nil},
 			{"а.Цена, б.*", nil},
 			{"а.Цена, 1 + 2", nil},
+			{"а.Цена, Цел(1) + (2)", nil},
+			{"а.Цена, Неизвестная(1)", nil},
+			{"а.Цена КАК trunc, Цел(1.25)", map[string][]string{"sqlite": {"trunc"}}[dialect.Name()]},
+			{"а.Цена КАК extract, Год(б.Дата)", map[string][]string{"sqlite": {"extract"}}[dialect.Name()]},
+			{"а.Цена КАК date_trunc, НачалоДня(б.Дата)", map[string][]string{"sqlite": {"date_trunc"}}[dialect.Name()]},
 			{"а.Цена, АБС(1) КАК Цена", nil},
 			{"а.Цена КАК abs, АБС(1)", map[string][]string{"sqlite": {"abs"}}[dialect.Name()]},
 		} {
