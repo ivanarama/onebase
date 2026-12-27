@@ -411,6 +411,8 @@ func (s *Server) Mount(r chi.Router) {
 	// Lazy-load детей узла иерархического справочника для tree-view.
 	r.Get("/ui/_tree-children/{entity}", s.treeChildrenJSON)
 	r.Get("/ui/{kind}/{entity}/{id}", withServerTiming(s.formEdit))
+	r.Get("/ui/{kind}/{entity}/{id}/subordination", s.subordination(false))
+	r.Get("/ui/{kind}/{entity}/{id}/subordination/children", s.subordination(true))
 	r.Post("/ui/{kind}/{entity}/{id}", s.submitEdit)
 	// Рантайм событий управляемых форм (план 37, этап 8): обработчики
 	// кнопок (Нажатие) и полей (ПриИзменении). Возвращает JSON с

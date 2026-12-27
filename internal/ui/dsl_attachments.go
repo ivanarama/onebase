@@ -62,7 +62,7 @@ func (s *Server) resolveStoredAttachmentOwner(att *storage.Attachment) (*metadat
 // the exact storage path of an attachment after checking its owner through
 // RLS. This makes ПутьКВложению → ПисьмоEmail.ПрисоединитьФайл work in demo
 // mode without opening the whole attachment directory to arbitrary DSL reads.
-func (s *Server) emailAttachmentPathResolver(ctxFn func() context.Context) interpreter.EmailFileResolver {
+func (s *Server) emailAttachmentPathResolver(txState *interpreter.TxState) interpreter.EmailFileResolver {
 	return func(path string) (string, error) {
 		if safe, err := interpreter.ResolveSafePath(path); err == nil {
 			return safe, nil
@@ -72,7 +72,7 @@ func (s *Server) emailAttachmentPathResolver(ctxFn func() context.Context) inter
 			if parseErr != nil {
 				return "", sandboxErr
 			}
-			ctx := ctxFn()
+			ctx := txState.Ctx()
 			att, getErr := s.store.GetAttachment(ctx, id)
 			if getErr != nil {
 				return "", sandboxErr
@@ -88,9 +88,7 @@ func (s *Server) emailAttachmentPathResolver(ctxFn func() context.Context) inter
 			if matErr != nil {
 				return "", matErr
 			}
-			if cleanup != nil {
-				context.AfterFunc(ctx, cleanup)
-			}
+			trackAttachmentCleanup(txState, ctx, cleanup)
 			// S3-вложение: локального «настоящего» пути нет, каждая материализация
 			// даёт новый temp-путь. Доступ уже авторизован RLS-проверкой выше —
 			// отдаём свежую материализацию (её basename = ИД вложения).
@@ -120,7 +118,8 @@ func (s *Server) attachmentMaxBytes() int64 {
 
 // registerAttachmentBuiltins добавляет функции вложений в DSL-окружение.
 // ctxFn отдаёт живой контекст (по образцу txState в buildDSLVars).
-func (s *Server) registerAttachmentBuiltins(vars map[string]any, ctxFn func() context.Context) {
+func (s *Server) registerAttachmentBuiltins(vars map[string]any, txState *interpreter.TxState) {
+	ctxFn := txState.Ctx
 	attachFn := interpreter.BuiltinFunc(func(args []any, _ string, _ int) (any, error) {
 		if len(args) < 2 {
 			return nil, fmt.Errorf("ПрисоединитьФайл(Ссылка, ПутьКФайлу[, ИмяФайла]): недостаточно аргументов")
@@ -221,10 +220,7 @@ func (s *Server) registerAttachmentBuiltins(vars map[string]any, ctxFn func() co
 		if err != nil {
 			return nil, fmt.Errorf("ПутьКВложению: %w", err)
 		}
-		// Для S3 путь — временный файл; чистим его по завершении запроса/прогона.
-		if cleanup != nil {
-			context.AfterFunc(ctx, cleanup)
-		}
+		trackAttachmentCleanup(txState, ctx, cleanup)
 		return p, nil
 	})
 
@@ -262,4 +258,17 @@ func (s *Server) registerAttachmentBuiltins(vars map[string]any, ctxFn func() co
 	vars["AttachmentPath"] = pathFn
 	vars["УдалитьВложение"] = delFn
 	vars["DeleteAttachment"] = delFn
+}
+
+// Finish и Rollback освобождают копию и при фоновом контексте procrun.
+// Отмена запроса может сработать раньше, cleanup хранилища идемпотентен.
+func trackAttachmentCleanup(tx *interpreter.TxState, ctx context.Context, cleanup func()) {
+	if cleanup == nil {
+		return
+	}
+	stop := context.AfterFunc(ctx, cleanup)
+	tx.AddExecutionCleanup(func() {
+		stop()
+		cleanup()
+	})
 }
