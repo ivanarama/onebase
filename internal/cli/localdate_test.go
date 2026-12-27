@@ -13,6 +13,7 @@ import (
 
 	"github.com/ivantit66/onebase/internal/dbtest"
 	"github.com/ivantit66/onebase/internal/storage"
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 )
 
@@ -230,4 +231,63 @@ func TestRunWatchRejectsLocalDate(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { require.NoError(t, resp.Body.Close()) }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
+func TestLocalDateTestCommand(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		dir := t.TempDir()
+		writeProcrunFixture(t, dir, "config/app.yaml", "name: CalendarApp\n")
+		writeProcrunFixture(t, dir, "processors/Probe.yaml", "name: Probe\nkind: test\n")
+		writeProcrunFixture(t, dir, "src/Probe.proc.os", "Процедура Выполнить()\n Зап = Справочники.Calendar.Создать();\n Зап.Birthday = \"not-a-date\";\n Ссылка = Зап.Записать();\n Утверждать.Заполнено(Ссылка, \"запись\");\nКонецПроцедуры\n")
+		writeProcrunFixture(t, dir, "catalogs/Calendar.yaml", "name: Calendar\nfields: [{name: Birthday, type: localdate}]\n")
+		ctx := t.Context()
+		_, err := db.Exec(ctx, "CREATE TABLE sentinel (value INTEGER)")
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, "INSERT INTO sentinel VALUES (42)")
+		require.NoError(t, err)
+		modes := []string{"none", "transaction"}
+		if db.IsPostgres() {
+			modes = append(modes, "schema")
+		}
+		for _, mode := range modes {
+			cmd := userReferenceCLICommand(t, db, dir, true)
+			require.NoError(t, cmd.Flags().Set("isolation", mode))
+			require.ErrorContains(t, testCmd.RunE(cmd, nil), "Calendar.Birthday: выполнение с localdate", mode)
+			exists, err := db.TableExists(ctx, "calendar")
+			require.NoError(t, err)
+			require.False(t, exists)
+			var value int
+			require.NoError(t, db.QueryRow(ctx, "SELECT value FROM sentinel").Scan(&value))
+			require.Equal(t, 42, value)
+		}
+		writeProcrunFixture(t, dir, "catalogs/Calendar.yaml", "name: Calendar\nfields: [{name: Birthday, type: date}]\n")
+		writeProcrunFixture(t, dir, "src/Probe.proc.os", "Процедура Выполнить()\n Утверждать.Истина(Истина, \"date\");\nКонецПроцедуры\n")
+		for _, mode := range modes {
+			cmd := userReferenceCLICommand(t, db, dir, true)
+			require.NoError(t, cmd.Flags().Set("isolation", mode))
+			require.NoError(t, testCmd.RunE(cmd, nil), mode)
+		}
+	})
+}
+
+func TestLocalDateRuntimeCommands(t *testing.T) {
+	dir := writeExchangeProject(t)
+	writeProcrunFixture(t, dir, "catalogs/Calendar.yaml", "name: Calendar\nfields: [{name: Birthday, type: localdate}]\n")
+	writeProcrunFixture(t, dir, "widgets/Probe.yaml", "name: Probe\ntype: list\nquery: ВЫБРАТЬ 1 КАК N\n")
+	writeProcrunFixture(t, dir, "reports/Probe.yaml", "name: Probe\nquery: ВЫБРАТЬ 1 КАК N\n")
+	path := filepath.Join(t.TempDir(), "unopened.db")
+	const refusal = "Calendar.Birthday: выполнение с localdate"
+	cmd := exCmd(path, dir, map[string]string{"plan": "Обмен", "to": "fil01", "out": filepath.Join(dir, "dump.json")})
+	require.ErrorContains(t, exchangeDumpCmd.RunE(cmd, nil), refusal)
+	require.ErrorContains(t, evalCmd.RunE(exCmd(path, dir, nil), []string{"1+1"}), refusal)
+	for _, explain := range []*cobra.Command{widgetExplainCmd, reportExplainCmd} {
+		cmd := exCmd(path, dir, nil)
+		cmd.Flags().Int("sample", 0, "")
+		cmd.Flags().String("params", "", "")
+		cmd.Flags().Bool("json", false, "")
+		require.NoError(t, explain.RunE(cmd, []string{"Probe"}))
+		require.NoError(t, cmd.Flags().Set("sample", "1"))
+		require.ErrorContains(t, explain.RunE(cmd, []string{"Probe"}), refusal)
+	}
+	require.NoFileExists(t, path)
 }

@@ -75,6 +75,15 @@ func runTest(cmd *cobra.Command, _ []string) error {
 	}
 	defer bc.Cleanup()
 
+	proj, err := project.Load(bc.Dir)
+	if err != nil {
+		return fmt.Errorf("load project: %w", err)
+	}
+	defer proj.Close()
+	if err := proj.CheckRuntimeDates(); err != nil {
+		return err
+	}
+
 	ctx := context.Background()
 
 	// schema-изоляция: весь прогон во временной схеме PostgreSQL, удаляемой
@@ -88,12 +97,6 @@ func runTest(cmd *cobra.Command, _ []string) error {
 	if cleanupSchema != nil {
 		defer cleanupSchema()
 	}
-
-	proj, err := project.Load(bc.Dir)
-	if err != nil {
-		return fmt.Errorf("load project: %w", err)
-	}
-	defer proj.Close()
 
 	// Тесты гоняются на готовой схеме: применяем миграции (идемпотентно) —
 	// иначе на свежей/`:memory:` базе запись справочников/документов падает на
