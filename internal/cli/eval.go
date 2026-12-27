@@ -66,6 +66,9 @@ func runEval(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("load project: %w", err)
 	}
 	defer proj.Close()
+	if err := proj.CheckRuntimeDates(); err != nil {
+		return err
+	}
 
 	reg := buildRuntimeRegistry(proj)
 	interp := interpreter.New()

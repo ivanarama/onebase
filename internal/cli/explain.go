@@ -108,6 +108,9 @@ func runWidgetExplain(cmd *cobra.Command, args []string) error {
 	sample, _ := cmd.Flags().GetInt("sample")
 	var db *storage.DB
 	if sample > 0 {
+		if err := proj.CheckRuntimeDates(); err != nil {
+			return err
+		}
 		db, err = bc.OpenDB(context.Background())
 		if err != nil {
 			return err
@@ -183,6 +186,9 @@ func runReportExplain(cmd *cobra.Command, args []string) error {
 	sample, _ := cmd.Flags().GetInt("sample")
 	var db *storage.DB
 	if sample > 0 {
+		if err := proj.CheckRuntimeDates(); err != nil {
+			return err
+		}
 		db, err = bc.OpenDB(context.Background())
 		if err != nil {
 			return err

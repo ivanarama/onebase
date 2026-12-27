@@ -15,11 +15,12 @@ const (
 type FieldType string
 
 const (
-	FieldTypeString   FieldType = "string"
-	FieldTypeDate     FieldType = "date"
-	FieldTypeNumber   FieldType = "number"
-	FieldTypeBool     FieldType = "bool"
-	FieldTypeRichText FieldType = "richtext"
+	FieldTypeString    FieldType = "string"
+	FieldTypeLocalDate FieldType = "localdate"
+	FieldTypeDate      FieldType = "date"
+	FieldTypeNumber    FieldType = "number"
+	FieldTypeBool      FieldType = "bool"
+	FieldTypeRichText  FieldType = "richtext"
 	// FieldTypeImage — поле-картинка. В колонке хранится ссылка (UUID бинарника
 	// в хранилище), сам файл лежит на диске или в БД (см. storage blob backend).
 	// Отдаётся отдельным HTTP-обработчиком; показывается превью на форме и плитке.
@@ -42,6 +43,7 @@ type Field struct {
 	// Titles — переводы синонима по языкам (lang code → перевод).
 	Titles    map[string]string
 	Type      FieldType
+	Precision string // localdate: day (по умолчанию) или second
 	RefEntity string // non-empty when Type starts with "reference:"
 	EnumName  string // non-empty when Type starts with "enum:"
 	// Length и Scale задают разрядность числового реквизита (Type=number),
@@ -948,6 +950,11 @@ func FieldSignature(f Field) string {
 		return "ref:" + f.RefEntity
 	case f.EnumName != "":
 		return "enum:" + f.EnumName
+	case f.Type == FieldTypeLocalDate:
+		if f.Precision == "" {
+			return "localdate(day)"
+		}
+		return "localdate(" + f.Precision + ")"
 	case f.Type == FieldTypeNumber && (f.Length > 0 || f.Scale > 0):
 		return fmt.Sprintf("number(%d,%d)", f.Length, f.Scale)
 	default:
@@ -964,4 +971,21 @@ func LogicalColumnName(f Field) string {
 		return col + "_id"
 	}
 	return col
+}
+
+// HasLocalDate reports whether a runtime reader needs wall-clock support.
+func (e *Entity) HasLocalDate() bool {
+	for _, f := range e.Fields {
+		if f.Type == FieldTypeLocalDate {
+			return true
+		}
+	}
+	for _, tp := range e.TableParts {
+		for _, f := range tp.Fields {
+			if f.Type == FieldTypeLocalDate {
+				return true
+			}
+		}
+	}
+	return false
 }

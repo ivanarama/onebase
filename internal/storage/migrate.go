@@ -77,41 +77,53 @@ func (db *DB) renameSnakeCols(ctx context.Context, table string, fields []metada
 
 // MigrateRegisters creates register tables.
 func (db *DB) MigrateRegisters(ctx context.Context, registers []*metadata.Register) error {
+	if err := db.CheckTemporalTypes(ctx, nil, registers, nil); err != nil {
+		return err
+	}
 	if err := db.CheckLongIdents(ctx, nil, registers, nil, nil); err != nil {
 		return err
 	}
 	d := db.dialect
 	for _, reg := range registers {
-		if err := db.renameLegacyTable(ctx, metadata.RegisterTableLogical(reg.Name)); err != nil {
-			return fmt.Errorf("migrate register %s: %w", reg.Name, err)
-		}
-		if _, err := db.Exec(ctx, CreateRegisterSQL(d, reg)); err != nil {
-			return fmt.Errorf("migrate register %s: %w", reg.Name, err)
-		}
-		table := metadata.RegisterTableName(reg.Name)
-		if err := db.AddColumnIfMissing(ctx, table, "period", d.TypeTimestamp()); err != nil {
-			return fmt.Errorf("migrate register %s.period: %w", reg.Name, err)
-		}
-		allFields := append(append([]metadata.Field{}, reg.Dimensions...), append(reg.Resources, reg.Attributes...)...)
-		if err := db.renameLegacyColumns(ctx, table, logicalColumnNames(allFields)); err != nil {
-			return fmt.Errorf("migrate register %s: %w", reg.Name, err)
-		}
-		if err := db.renameSnakeCols(ctx, table, allFields); err != nil {
-			return fmt.Errorf("migrate register %s: %w", reg.Name, err)
-		}
-		if err := db.restructureTable(ctx, table, allFields); err != nil {
-			return fmt.Errorf("migrate register %s: %w", reg.Name, err)
-		}
-		for _, f := range allFields {
-			if err := db.AddColumnIfMissing(ctx, table, metadata.ColumnName(f), fieldType(d, f)); err != nil {
-				return fmt.Errorf("migrate register %s.%s: %w", reg.Name, f.Name, err)
+		if err := db.WithTxScope(ctx, func(ctx context.Context) error {
+			fields := append(append(append([]metadata.Field{}, reg.Dimensions...), reg.Resources...), reg.Attributes...)
+			if err := db.temporalTable(ctx, metadata.RegisterTableName(reg.Name), fields, true); err != nil {
+				return err
 			}
-		}
-		if err := db.ensureRegisterIndexes(ctx, reg); err != nil {
-			return fmt.Errorf("migrate register %s indexes: %w", reg.Name, err)
-		}
-		if err := db.syncRegisterTotals(ctx, reg); err != nil {
-			return fmt.Errorf("migrate register %s totals: %w", reg.Name, err)
+			if err := db.renameLegacyTable(ctx, metadata.RegisterTableLogical(reg.Name)); err != nil {
+				return fmt.Errorf("migrate register %s: %w", reg.Name, err)
+			}
+			if _, err := db.Exec(ctx, CreateRegisterSQL(d, reg)); err != nil {
+				return fmt.Errorf("migrate register %s: %w", reg.Name, err)
+			}
+			table := metadata.RegisterTableName(reg.Name)
+			if err := db.AddColumnIfMissing(ctx, table, "period", d.TypeTimestamp()); err != nil {
+				return fmt.Errorf("migrate register %s.period: %w", reg.Name, err)
+			}
+			allFields := fields
+			if err := db.renameLegacyColumns(ctx, table, logicalColumnNames(allFields)); err != nil {
+				return fmt.Errorf("migrate register %s: %w", reg.Name, err)
+			}
+			if err := db.renameSnakeCols(ctx, table, allFields); err != nil {
+				return fmt.Errorf("migrate register %s: %w", reg.Name, err)
+			}
+			if err := db.restructureTable(ctx, table, allFields); err != nil {
+				return fmt.Errorf("migrate register %s: %w", reg.Name, err)
+			}
+			for _, f := range allFields {
+				if err := db.AddColumnIfMissing(ctx, table, metadata.ColumnName(f), fieldType(d, f)); err != nil {
+					return fmt.Errorf("migrate register %s.%s: %w", reg.Name, f.Name, err)
+				}
+			}
+			if err := db.ensureRegisterIndexes(ctx, reg); err != nil {
+				return fmt.Errorf("migrate register %s indexes: %w", reg.Name, err)
+			}
+			if err := db.syncRegisterTotals(ctx, reg); err != nil {
+				return fmt.Errorf("migrate register %s totals: %w", reg.Name, err)
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -141,11 +153,17 @@ func (db *DB) ensureRegisterIndexes(ctx context.Context, reg *metadata.Register)
 // KEY, выполняются атомарно. SQLite пересоздаёт таблицу, PostgreSQL меняет
 // constraint; разрушительное сужение ключа требует AllowDestructive.
 func (db *DB) MigrateInfoRegisters(ctx context.Context, regs []*metadata.InfoRegister) error {
+	if err := db.CheckTemporalTypes(ctx, nil, nil, regs); err != nil {
+		return err
+	}
 	if err := db.CheckLongIdents(ctx, nil, nil, regs, nil); err != nil {
 		return err
 	}
 	for _, ir := range regs {
 		if err := db.WithTxScope(ctx, func(txCtx context.Context) error {
+			if err := db.temporalTable(txCtx, metadata.InfoRegTableName(ir.Name), append(append([]metadata.Field{}, ir.Dimensions...), ir.Resources...), true); err != nil {
+				return err
+			}
 			return db.migrateInfoRegister(txCtx, ir)
 		}); err != nil {
 			return err
@@ -567,6 +585,9 @@ func (db *DB) Migrate(ctx context.Context, entities []*metadata.Entity) error {
 
 func (db *DB) migrateEntities(ctx context.Context, entities []*metadata.Entity) error {
 	// Read-only preflight precedes every service table, DDL and field-map write.
+	if err := db.CheckTemporalTypes(ctx, entities, nil, nil); err != nil {
+		return err
+	}
 	if err := db.CheckLongIdents(ctx, entities, nil, nil, nil); err != nil {
 		return err
 	}
@@ -685,6 +706,14 @@ func (db *DB) migrateEntities(ctx context.Context, entities []*metadata.Entity) 
 				// Validate legacy values before rename/retype can expose them in a
 				// driver conversion error. No data repair is implicit in migration.
 				if _, err := db.checkHeaderUsersReferences(ctx, usersRefs); err != nil {
+					return err
+				}
+			}
+			if err := db.temporalTable(ctx, table, e.Fields, true); err != nil {
+				return err
+			}
+			for _, tp := range e.TableParts {
+				if err := db.temporalTable(ctx, metadata.TablePartTableName(e.Name, tp.Name), tp.Fields, true); err != nil {
 					return err
 				}
 			}

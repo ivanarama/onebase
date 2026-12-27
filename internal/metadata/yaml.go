@@ -10,6 +10,7 @@ import (
 )
 
 type rawField struct {
+	Precision string `yaml:"precision"`
 	// ID — устойчивый идентификатор поля (план 81). Не меняется при
 	// переименовании, поэтому именно он связывает поле метаданных с колонкой
 	// таблицы: без него rename неотличим от «удалили одно, добавили другое».
@@ -697,6 +698,9 @@ func LoadConstantsFile(path string) ([]*Constant, error) {
 	}
 	var result []*Constant
 	for _, rc := range raw.Constants {
+		if IsLocalDateDeclaration(rc.Type) {
+			return nil, fmt.Errorf("константа %s: localdate не поддерживается", rc.Name)
+		}
 		c := &Constant{
 			Name:     rc.Name,
 			Type:     FieldType(rc.Type),
@@ -724,7 +728,7 @@ func parseField(rf rawField) Field {
 	if title == "" {
 		title = rf.Label
 	}
-	f := Field{ID: strings.TrimSpace(rf.ID), Name: rf.Name, Title: title, Titles: rf.Titles, Type: FieldType(rf.Type),
+	f := Field{Precision: rf.Precision, ID: strings.TrimSpace(rf.ID), Name: rf.Name, Title: title, Titles: rf.Titles, Type: FieldType(rf.Type),
 		AllowInlineCreate: rf.AllowInlineCreate, Required: rf.Required, Default: string(rf.Default), PII: rf.PII}
 	if strings.HasPrefix(rf.Type, "reference:") {
 		f.RefEntity = strings.TrimPrefix(rf.Type, "reference:")
@@ -768,4 +772,55 @@ func parseNumberSpec(typ string) (length, scale int, ok bool) {
 		}
 	}
 	return length, scale, true
+}
+
+// IsLocalDateDeclaration also recognizes the parameterized form syntax.
+func IsLocalDateDeclaration(s string) bool {
+	name, _, _ := strings.Cut(s, "(")
+	return strings.EqualFold(strings.TrimSpace(name), string(FieldTypeLocalDate))
+}
+
+func (f *rawField) UnmarshalYAML(n *yaml.Node) error {
+	type plain rawField
+	if err := n.Decode((*plain)(f)); err != nil {
+		return err
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == "precision" && f.Precision == "" {
+			return fmt.Errorf("%s: пустая precision", f.Name)
+		}
+	}
+	if IsLocalDateDeclaration(f.Type) && f.Type != "localdate" {
+		return fmt.Errorf("%s: используйте type: localdate и precision: day или second", f.Name)
+	}
+	if f.Type == "localdate" {
+		if f.Default != "" {
+			return fmt.Errorf("%s: default для localdate не поддерживается", f.Name)
+		}
+		if f.Precision == "" {
+			f.Precision = "day"
+		}
+		if f.Precision != "day" && f.Precision != "second" {
+			return fmt.Errorf("%s: localdate precision должен быть day или second", f.Name)
+		}
+	} else if f.Precision != "" {
+		return fmt.Errorf("%s: precision допустима только для localdate", f.Name)
+	}
+	return nil
+}
+
+func (a *FormAttribute) UnmarshalYAML(n *yaml.Node) error {
+	type plain FormAttribute
+	if err := n.Decode((*plain)(a)); err != nil {
+		return err
+	}
+	if IsLocalDateDeclaration(a.TypeRef) {
+		return fmt.Errorf("реквизит формы %s: localdate не поддерживается", a.Name)
+	}
+	for _, c := range a.Columns {
+		if c != nil && IsLocalDateDeclaration(c.TypeRef) {
+			return fmt.Errorf("колонка ValueTable %s.%s: localdate не поддерживается", a.Name, c.Name)
+		}
+	}
+	return nil
 }

@@ -109,6 +109,9 @@ func (db *DB) prepareEntityLegacyIdents(ctx context.Context, entities []*metadat
 				}
 			}
 		}
+		if err := db.CheckTemporalTypes(ctx, entities, nil, nil); err != nil {
+			return err
+		}
 		if err := db.CheckLongIdents(ctx, entities, nil, nil, nil); err != nil {
 			return err
 		}

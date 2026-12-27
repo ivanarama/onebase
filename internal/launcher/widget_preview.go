@@ -95,6 +95,10 @@ func (h *handler) configuratorWidgetPreview(w http.ResponseWriter, r *http.Reque
 	// просто пробуем выполнить запрос.
 	// A conflicting legacy name may belong to a different object kind.
 	// Refuse before any best-effort migration can rename that table.
+	if err := db.CheckTemporalTypes(r.Context(), proj.Entities, proj.Registers, proj.InfoRegisters); err != nil {
+		writeFormsJSON(w, widgetPreviewResponse{Error: err.Error()})
+		return
+	}
 	if err := db.CheckLongIdents(r.Context(), proj.Entities, proj.Registers, proj.InfoRegisters, proj.AccountRegisters); err != nil {
 		writeFormsJSON(w, widgetPreviewResponse{Error: "long identifiers: " + err.Error()})
 		return

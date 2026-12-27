@@ -158,6 +158,9 @@ func runDev(cmd *cobra.Command, _ []string) error {
 			return fmt.Errorf("load project: %w", lerr)
 		}
 		defer proj.Close()
+		if err := proj.CheckRuntimeDates(); err != nil {
+			return err
+		}
 		nextAppCfg, err := project.LoadConfig(proj.Dir)
 		if err != nil {
 			devLog.Warn("app config load failed", "err", err)
@@ -169,6 +172,9 @@ func runDev(cmd *cobra.Command, _ []string) error {
 		}
 
 		// Check all object kinds before the first application-table ALTER.
+		if err := db.CheckTemporalTypes(loadCtx, proj.Entities, proj.Registers, proj.InfoRegisters); err != nil {
+			return err
+		}
 		if err := db.CheckLongIdents(loadCtx, proj.Entities, proj.Registers, proj.InfoRegisters, proj.AccountRegisters); err != nil {
 			return fmt.Errorf("long identifiers: %w", err)
 		}

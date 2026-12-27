@@ -180,7 +180,15 @@ func (db *DB) applySchemaChange(ctx context.Context, c SchemaChange) error {
 	case ChangeRetype:
 		return db.applyRetype(ctx, c)
 	case ChangeDrop:
-		return db.dropColumn(ctx, c.Table, c.From)
+		if err := db.dropColumn(ctx, c.Table, c.From); err != nil {
+			return err
+		}
+		exists, err := db.TableExists(ctx, "_schema_temporal_types")
+		if err != nil || !exists {
+			return err
+		}
+		_, err = db.Exec(ctx, "DELETE FROM _schema_temporal_types WHERE table_name="+db.dialect.Placeholder(1)+" AND column_name="+db.dialect.Placeholder(2), c.Table, c.From)
+		return err
 	}
 	return fmt.Errorf("%s: неизвестный вид изменения %q", c.Table, c.Kind)
 }
@@ -192,6 +200,9 @@ func (db *DB) applySchemaChange(ctx context.Context, c SchemaChange) error {
 // миграцию посреди работы, либо, что хуже, молча подставляют ноль.
 func (db *DB) applyRetype(ctx context.Context, c SchemaChange) error {
 	d := db.dialect
+	if localSignature(c.From) || c.Field.Type == metadata.FieldTypeLocalDate {
+		return fmt.Errorf("%s.%s: смена типа %s → %s запрещена", c.Table, c.To, c.From, metadata.FieldSignature(c.Field))
+	}
 	oldSQL := sqlTypeForSignature(d, c.From)
 	newSQL := fieldType(d, c.Field)
 	sameStorage := strings.EqualFold(oldSQL, newSQL)

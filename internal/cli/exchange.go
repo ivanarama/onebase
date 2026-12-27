@@ -87,22 +87,29 @@ func init() {
 
 // openExchangeBase разрешает базу, открывает БД и грузит конфигурацию — общая
 // часть всех подкоманд exchange.
-func openExchangeBase(cmd *cobra.Command) (*baseConfig, *storageAndProject, error) {
+func openExchangeBase(cmd *cobra.Command, execute bool) (*baseConfig, *storageAndProject, error) {
 	bc, err := resolveBase(cmd)
 	if err != nil {
 		return nil, nil, err
 	}
 	ctx := context.Background()
-	db, err := bc.OpenDB(ctx)
-	if err != nil {
-		bc.Cleanup()
-		return nil, nil, err
-	}
 	proj, err := project.Load(bc.Dir)
 	if err != nil {
-		db.Close()
 		bc.Cleanup()
 		return nil, nil, fmt.Errorf("load project: %w", err)
+	}
+	if execute {
+		if err := proj.CheckRuntimeDates(); err != nil {
+			proj.Close()
+			bc.Cleanup()
+			return nil, nil, err
+		}
+	}
+	db, err := bc.OpenDB(ctx)
+	if err != nil {
+		proj.Close()
+		bc.Cleanup()
+		return nil, nil, err
 	}
 	if err := db.EnsureExchangeSchema(ctx); err != nil {
 		proj.Close()
@@ -162,7 +169,7 @@ func runExchangeInit(cmd *cobra.Command, _ []string) error {
 	if planName == "" || node == "" {
 		return fmt.Errorf("укажите --plan <имя плана> и --node <код узла>")
 	}
-	bc, sp, err := openExchangeBase(cmd)
+	bc, sp, err := openExchangeBase(cmd, false)
 	if err != nil {
 		return err
 	}
@@ -279,7 +286,7 @@ func runExchangeDump(cmd *cobra.Command, _ []string) error {
 	if planName == "" || to == "" || out == "" {
 		return fmt.Errorf("укажите --plan <имя>, --to <код узла> и --out <файл>")
 	}
-	bc, sp, err := openExchangeBase(cmd)
+	bc, sp, err := openExchangeBase(cmd, true)
 	if err != nil {
 		return err
 	}
@@ -319,7 +326,7 @@ func runExchangeLoad(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	bc, sp, err := openExchangeBase(cmd)
+	bc, sp, err := openExchangeBase(cmd, true)
 	if err != nil {
 		return err
 	}
@@ -346,7 +353,7 @@ func runExchangeStatus(cmd *cobra.Command, _ []string) error {
 	if planName == "" {
 		return fmt.Errorf("укажите --plan <имя плана>")
 	}
-	bc, sp, err := openExchangeBase(cmd)
+	bc, sp, err := openExchangeBase(cmd, false)
 	if err != nil {
 		return err
 	}
@@ -394,7 +401,7 @@ func runExchangeSync(cmd *cobra.Command, _ []string) error {
 	if planName == "" || with == "" {
 		return fmt.Errorf("укажите --plan <имя> и --with <код узла-партнёра>")
 	}
-	bc, sp, err := openExchangeBase(cmd)
+	bc, sp, err := openExchangeBase(cmd, true)
 	if err != nil {
 		return err
 	}

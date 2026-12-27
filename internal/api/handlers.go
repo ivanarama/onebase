@@ -583,6 +583,10 @@ func (h *handler) entityFromRoute(w http.ResponseWriter, r *http.Request, kind m
 		writeError(w, http.StatusNotFound, "unknown entity: "+entityName, "", 0)
 		return nil, entityName, false
 	}
+	if entity.HasLocalDate() {
+		writeError(w, http.StatusUnprocessableEntity, "localdate is not supported by REST yet", "", 0)
+		return nil, entityName, false
+	}
 	return entity, entityName, true
 }
 

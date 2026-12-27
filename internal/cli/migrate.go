@@ -215,6 +215,9 @@ func migrationPlanText(ctx context.Context, db *storage.DB, proj *project.Projec
 // migrate и раннером тестов (onebase test), которому нужна готовая схема на
 // свежей (в т.ч. :memory:) базе.
 func applyAllMigrations(ctx context.Context, db *storage.DB, proj *project.Project) error {
+	if err := db.CheckTemporalTypes(ctx, proj.Entities, proj.Registers, proj.InfoRegisters); err != nil {
+		return err
+	}
 	if err := db.CheckLongIdents(ctx, proj.Entities, proj.Registers, proj.InfoRegisters, proj.AccountRegisters); err != nil {
 		return err
 	}

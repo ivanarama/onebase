@@ -15,6 +15,11 @@ func fieldType(d Dialect, f metadata.Field) string {
 		return d.TypeUUID()
 	}
 	switch f.Type {
+	case metadata.FieldTypeLocalDate:
+		if f.Precision == "second" {
+			return d.TypeTimestampNaive()
+		}
+		return d.TypeDateOnly()
 	case metadata.FieldTypeDate:
 		return d.TypeTimestamp()
 	case metadata.FieldTypeNumber:

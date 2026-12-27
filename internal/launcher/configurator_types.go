@@ -20,6 +20,7 @@ func cfgUpsert(ctx context.Context, db *storage.DB, path string, content []byte)
 // ── YAML save structs ────────────────────────────────────────────────────────
 
 type saveField struct {
+	Precision string `yaml:"precision,omitempty"`
 	// ID — устойчивый идентификатор реквизита (план 81). Конфигуратор
 	// проставляет его сам и сохраняет при перезаписи файла: без него
 	// переименование реквизита отвязало бы данные от поля, а редактор,

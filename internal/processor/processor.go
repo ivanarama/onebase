@@ -1,6 +1,7 @@
 package processor
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -162,6 +163,11 @@ func ParseBytes(data []byte) (*Processor, error) {
 	if err := yaml.Unmarshal(data, &proc); err != nil {
 		return nil, err
 	}
+	for _, p := range proc.Params {
+		if metadata.IsLocalDateDeclaration(p.Type) {
+			return nil, fmt.Errorf("параметр обработки %s: localdate не поддерживается", p.Name)
+		}
+	}
 	// Processor table parts are unmarshaled directly into metadata.Field,
 	// unlike entity fields which pass through metadata.parseField. Restore the
 	// derived reference target so managed-form renderers can load picker
@@ -169,6 +175,9 @@ func ParseBytes(data []byte) (*Processor, error) {
 	for i := range proc.TableParts {
 		for j := range proc.TableParts[i].Fields {
 			field := &proc.TableParts[i].Fields[j]
+			if metadata.IsLocalDateDeclaration(string(field.Type)) {
+				return nil, fmt.Errorf("табличная часть обработки %s.%s: localdate не поддерживается", proc.TableParts[i].Name, field.Name)
+			}
 			if metadata.IsReference(field.Type) {
 				field.RefEntity = metadata.RefName(field.Type)
 			}

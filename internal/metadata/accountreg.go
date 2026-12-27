@@ -101,6 +101,9 @@ func LoadAccountRegisterFile(path string) (*AccountRegister, error) {
 		ar.Title = ar.Name
 	}
 	for _, r := range raw.Resources {
+		if IsLocalDateDeclaration(r.Type) {
+			return nil, fmt.Errorf("ресурс %s.%s: localdate не поддерживается в регистре бухгалтерии", raw.Name, r.Name)
+		}
 		if r.PII {
 			return nil, piiUnsupportedInAccountRegister(raw.Name, "ресурс", r.Name)
 		}
@@ -112,6 +115,9 @@ func LoadAccountRegisterFile(path string) (*AccountRegister, error) {
 		}))
 	}
 	for _, s := range raw.Subconto {
+		if IsLocalDateDeclaration(s.Type) {
+			return nil, fmt.Errorf("субконто %s.%s: localdate не поддерживается в регистре бухгалтерии", raw.Name, s.Name)
+		}
 		if s.PII {
 			return nil, piiUnsupportedInAccountRegister(raw.Name, "субконто", s.Name)
 		}
