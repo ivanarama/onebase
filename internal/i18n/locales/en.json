@@ -329,6 +329,7 @@
   "Заполнить из запроса": "Fill from query",
   "Заполняется из колонок запроса после предпросмотра; изменение правит YAML ниже.": "Filled from query columns after preview; editing updates the YAML below.",
   "Запрос": "Query",
+  "Запуск": "Run",
   "Запусков ещё не было": "No runs yet",
   "Запустить выгрузку Excel": "Start Excel export",
   "Запустить выгрузку PDF": "Start PDF export",

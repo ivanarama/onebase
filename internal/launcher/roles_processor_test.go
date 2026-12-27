@@ -240,3 +240,29 @@ func TestRoleProcessorEditorHTTP(t *testing.T) {
 		}
 	})
 }
+
+func TestRoleProcessorMatrixLanguageHTTP(t *testing.T) {
+	i18nBundleForTest(t)
+	h, dir := roleEditorBase(t, "")
+	writeCfgFileRv(t, dir, "processors", "import.yaml", "name: Import\n")
+	writeCfgFileRv(t, dir, "reports", "daily.yaml", "name: Daily\n")
+	for _, tc := range []struct{ lang, title, run string }{
+		{"en", "Processors", "Run"},
+		{"ru", "Обработки", "Запуск"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/bases/roles-editor/configurator/admin/roles", nil)
+			req.Header.Set("Accept-Language", tc.lang)
+			page := httptest.NewRecorder()
+			h.cfgAdminRoles(page, requestWithBaseID(req, "roles-editor"))
+			if page.Code != 200 {
+				t.Fatal(page.Code)
+			}
+			for _, want := range []string{">" + tc.title + " (1)</summary>", ">" + tc.run + `<br><input type="checkbox" data-colsel="1" data-sec="processor"`, `value="processor|Import|run"`, `value="report|Daily|run"`} {
+				if !strings.Contains(page.Body.String(), want) {
+					t.Errorf("missing %q", want)
+				}
+			}
+		})
+	}
+}

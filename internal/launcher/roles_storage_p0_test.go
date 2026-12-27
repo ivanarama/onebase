@@ -425,7 +425,7 @@ func TestStaleRolePermsOmitsRowsWithoutManagedOperations(t *testing.T) {
 	if got := stale["catalog"]; len(got) != 1 || got[0] != "ManagedGone" {
 		t.Fatalf("stale catalog rows = %v, want only ManagedGone", got)
 	}
-	html := roleMatrixHTML(&configuratorData{}, stale)
+	html := roleMatrixHTML("ru", &configuratorData{}, stale)
 	if bytes.Contains([]byte(html), []byte("CustomGone")) {
 		t.Fatal("custom-only stale permission was shown as removable by the matrix")
 	}

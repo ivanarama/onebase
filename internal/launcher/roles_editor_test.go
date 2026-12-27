@@ -210,7 +210,7 @@ func TestRoleMatrixShowsPermissionsForMissingObjects(t *testing.T) {
 		t.Fatalf("stale[document] = %v", got)
 	}
 
-	html := roleMatrixHTML(data, stale)
+	html := roleMatrixHTML("ru", data, stale)
 	for _, want := range []string{
 		`value="catalog|ЕдиницыИзмерения|read"`,
 		`value="catalog|ЕдиницыИзмерения|write"`,
@@ -247,7 +247,7 @@ func TestRoleMatrixCoversEveryManagedPermission(t *testing.T) {
 			managed[sec.Kind+"|"+op.Op] = true
 		}
 	}
-	html := roleMatrixHTML(data, staleRolePerms([]*auth.Role{role}, data))
+	html := roleMatrixHTML("ru", data, staleRolePerms([]*auth.Role{role}, data))
 	for _, triplet := range permTriplets(role.Permissions) {
 		parts := strings.SplitN(triplet, "|", 3)
 		if len(parts) != 3 || !managed[parts[0]+"|"+parts[2]] {

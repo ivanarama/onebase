@@ -190,7 +190,7 @@ func (h *handler) cfgAdminRoles(w http.ResponseWriter, r *http.Request) {
  <option value="map">%s</option>
  <option value="explicit-allow-all">%s</option></select></label>`,
 		escHTML(tr(lang, "Обработки")), escHTML(tr(lang, "Неявный запрет (старый формат)")), escHTML(tr(lang, "Запретить все обработки")), escHTML(tr(lang, "Выбрать обработки")), escHTML(tr(lang, "Разрешить все обработки, включая будущие")))
-	sb.WriteString(roleMatrixHTML(data, staleRolePerms(roles, data)))
+	sb.WriteString(roleMatrixHTML(lang, data, staleRolePerms(roles, data)))
 	fmt.Fprintf(&sb, `<details style="margin-top:10px"><summary>%s</summary><p>%s</p><pre>read:
   field: Филиал
   op: in
@@ -415,7 +415,7 @@ func rolePermMaps(p auth.Permission) map[string]map[string][]string {
 // roleMatrixHTML builds the entity × operation checkbox matrix. Объекты из
 // stale дописываются к своим секциям отдельными помеченными строками — только
 // так остаточное право на удалённый объект можно снять из интерфейса.
-func roleMatrixHTML(data *configuratorData, stale map[string][]string) string {
+func roleMatrixHTML(lang string, data *configuratorData, stale map[string][]string) string {
 	ents := roleObjectsByKind(data)
 
 	var sb strings.Builder
@@ -427,12 +427,12 @@ func roleMatrixHTML(data *configuratorData, stale map[string][]string) string {
 			continue
 		}
 		any = true
-		fmt.Fprintf(&sb, `<details style="margin-bottom:6px"><summary style="cursor:pointer;font-size:12px;font-weight:600;padding:4px 0">%s (%d)</summary>`, escHTML(sec.Title), len(list)+len(missing))
+		fmt.Fprintf(&sb, `<details style="margin-bottom:6px"><summary style="cursor:pointer;font-size:12px;font-weight:600;padding:4px 0">%s (%d)</summary>`, escHTML(tr(lang, sec.Title)), len(list)+len(missing))
 		sb.WriteString(`<div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:11px;margin:4px 0 8px">`)
 		sb.WriteString(`<tr style="background:#eef2f7"><th style="text-align:left;padding:3px 8px;font-weight:600">Объект</th>`)
 		for _, op := range sec.Ops {
 			fmt.Fprintf(&sb, `<th style="padding:3px 8px;font-weight:600;text-align:center">%s<br><input type="checkbox" data-colsel="1" data-sec="%s" data-op="%s" onclick="cfgRoleCol(this)" title="Выделить столбец"></th>`,
-				escHTML(op.Label), sec.Kind, op.Op)
+				escHTML(tr(lang, op.Label)), sec.Kind, op.Op)
 		}
 		sb.WriteString(`</tr>`)
 		row := func(ent string, ri int, gone bool) {
