@@ -132,10 +132,10 @@ func TestQueryJoinNumber(t *testing.T) {
 			if tc.name != "Нет" {
 				require.NoError(t, db.Upsert(ctx, "Работы", uuid.New(), map[string]any{"Номер": tc.name, "Проект": id.String(), "Сумма": tc.amount}, es[1]))
 			}
-			for _, alias := range []string{"", " КАК Итог"} {
+			for _, alias := range []string{"", " КАК Итог", " КАК ОченьДлинноеИмяЧисловогоПоляДляПроверкиВосстановления"} {
 				key := "Сумма"
 				if alias != "" {
-					key = "Итог"
+					key = alias[len(" КАК "):]
 				}
 				expr := "ТипЗнч(Х)"
 				if tc.amount != nil {
@@ -154,8 +154,19 @@ func TestQueryJoinNumber(t *testing.T) {
 					assert.Equal(t, tc.want, run("ВЫБРАТЬ Р.Сумма"+alias+" ИЗ Документ.Работы КАК Р ГДЕ Р.Номер = '"+tc.name+"'"))
 				}
 				expr += ` + "|" + ТипЗнч(Стр.Код) + "|" + Стр.Код`
-				for _, extra := range []string{"", ", АБС(1)"} {
-					assert.Equal(t, tc.want+"|Строка|10", run("ВЫБРАТЬ Р.Сумма"+alias+extra+", П.Сумма КАК Код ИЗ Справочник.Проекты КАК П ЛЕВОЕ СОЕДИНЕНИЕ Документ.Работы КАК Р ПО П.Ссылка = Р.Проект ГДЕ П.Наименование = '"+tc.name+"'"))
+				field := "Р.Сумма" + alias
+				const code = "П.Сумма КАК Код"
+				suffix := " ИЗ Справочник.Проекты КАК П ЛЕВОЕ СОЕДИНЕНИЕ Документ.Работы КАК Р ПО П.Ссылка = Р.Проект ГДЕ П.Наименование = '" + tc.name + "'"
+				check := func(columns string) {
+					assert.Equal(t, tc.want+"|Строка|10", run("ВЫБРАТЬ "+columns+suffix), columns)
+				}
+				check(field + ", " + code)
+				for _, extra := range []string{"1", "-1.25", "(1)", "'сумма'", "NULL", "ПУСТО", "АБС(1)", "АБС(2) КАК Функция", "1 КАК Один", "'10' КАК Текст", "NULL КАК Пропуск"} {
+					check(field + ", " + extra + ", " + code)
+					if tc.name == "Десять" {
+						check(extra + ", " + field + ", " + code)
+						check(code + ", " + field + ", " + extra)
+					}
 				}
 			}
 		}
@@ -164,6 +175,7 @@ func TestQueryJoinNumber(t *testing.T) {
 		// не должна получить тип числового поля работы (1.25).
 		for _, tc := range []struct{ projection, want string }{
 			{"Р.Сумма КАК Ссылка", "Число|1.25"},
+			{"Р.Сумма КАК id, '10' КАК id", "Строка|10"},
 			{"Р.Сумма КАК id, П.Сумма КАК Ссылка", "Строка|10"},
 		} {
 			got := runOnDBEntities(t, db, es, `Процедура Тест()
@@ -177,7 +189,7 @@ func TestQueryJoinNumber(t *testing.T) {
 
 		const masked = `Процедура Тест()
  Запрос = Новый Запрос;
- Запрос.Текст = "ВЫБРАТЬ Р.Сумма ИЗ Справочник.Проекты КАК П ЛЕВОЕ СОЕДИНЕНИЕ Документ.Работы КАК Р ПО П.Ссылка = Р.Проект ГДЕ Р.Номер = 'Десять'";
+ Запрос.Текст = "ВЫБРАТЬ Р.Сумма, 1 ИЗ Справочник.Проекты КАК П ЛЕВОЕ СОЕДИНЕНИЕ Документ.Работы КАК Р ПО П.Ссылка = Р.Проект ГДЕ Р.Номер = 'Десять'";
  Возврат Запрос.Выполнить()[0].Сумма;
  КонецПроцедуры`
 		prog, err := parser.New(lexer.New(masked, "test.os")).ParseProgram()

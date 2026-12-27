@@ -83,3 +83,26 @@ func TestTypedColumns_RegisterSystemFieldsAreExplicit(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, metadata.FieldTypeNumber, res.TypedColumns["период"].Type)
 }
+
+func TestJoinNumberOutputKeys(t *testing.T) {
+	entity := &metadata.Entity{Name: "Товар", Kind: metadata.KindCatalog, Fields: []metadata.Field{{Name: "Цена", Type: metadata.FieldTypeNumber}}}
+	for _, dialect := range []storage.Dialect{storage.SQLiteDialect{}, storage.PgDialect{}} {
+		opts := query.CompileOpts{Entities: []*metadata.Entity{entity}, Dialect: dialect}
+		for _, tc := range []struct {
+			columns string
+			want    []string
+		}{
+			{"а.Цена, 1, 'цена', NULL", []string{"цена"}},
+			{"а.Цена, 1 КАК Цена", nil},
+			{"а.Цена КАК id, б.Цена КАК Ссылка", nil},
+			{"а.Цена, б.*", nil},
+			{"а.Цена, 1 + 2", nil},
+			{"а.Цена, АБС(1) КАК Цена", nil},
+			{"а.Цена КАК abs, АБС(1)", map[string][]string{"sqlite": {"abs"}}[dialect.Name()]},
+		} {
+			res, err := query.Compile("ВЫБРАТЬ "+tc.columns+" ИЗ Справочник.Товар КАК а ЛЕВОЕ СОЕДИНЕНИЕ Справочник.Товар КАК б ПО а.Ссылка = б.Ссылка", opts)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, res.JoinNumbers, "%s: %s", dialect.Name(), tc.columns)
+		}
+	}
+}

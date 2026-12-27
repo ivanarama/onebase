@@ -6941,6 +6941,32 @@ type typedProjectionSource struct {
 	self       typedempty.Descriptor
 }
 
+// PostgreSQL names bare literals "?column?". SQLite keeps the SQL text:
+// numbers and quoted strings cannot shadow identifiers, but NULL can.
+// Only classify complete literals here, never an expression starting with one.
+func (r *projectionKeyResolver) joinOutputKey(col ProjectionColumn, from, to int) (string, bool) {
+	start, end := trimProjectionParentheses(r.tokens, from, to)
+	if end-start == 2 && r.tokens[start].kind == tOp && r.tokens[start+1].kind == tNum &&
+		(r.tokens[start].val == "-" || r.tokens[start].val == "+") {
+		return "", true
+	}
+	if end-start == 1 {
+		token := r.tokens[start]
+		switch token.kind {
+		case tNum, tStr:
+			return "", true
+		case tIdent:
+			if kw, ok := sqlKW(token.val); ok && kw == "NULL" {
+				if start == from && dialectOrDefault(r.opts.Dialect).Name() == "sqlite" {
+					return "null", true
+				}
+				return "", true
+			}
+		}
+	}
+	return r.outputSQLKey(col, from, to)
+}
+
 // Only qualified entity fields have unambiguous provenance here. A wildcard
 // or an unknown output can shadow a numeric key in the driver's row map.
 func joinNumbers(plan ProjectionPlan, sources []SourceOccurrence, keys *projectionKeyResolver, longLabels map[string]string) []string {
@@ -6962,13 +6988,12 @@ func joinNumbers(plan ProjectionPlan, sources []SourceOccurrence, keys *projecti
 	counts := map[string]int{}
 	for i, col := range plan.Columns {
 		to := from + len(items[i])
-		key, known := keys.outputSQLKey(col, from, to)
+		key, known := keys.joinOutputKey(col, from, to)
 		if col.Star || !known {
 			return nil
 		}
 		from = to + 1
-		// SQLite называет известный вызов без псевдонима текстом
-		// выражения. Такое имя не совпадает с идентификатором поля.
+		// Физическое имя заведомо не совпадает с идентификатором поля.
 		if key == "" {
 			continue
 		}
