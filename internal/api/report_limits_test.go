@@ -2,9 +2,12 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	goruntime "runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -21,7 +24,8 @@ import (
 // Pause immediately after admission, before either SQL path starts.
 type reportProbe struct {
 	Frontend
-	admitted func(context.Context)
+	admitted   func(context.Context)
+	beforePage func()
 }
 
 func (p *reportProbe) BeginReport(r *http.Request, name string) (context.Context, int, func(string, int), bool) {
@@ -29,7 +33,34 @@ func (p *reportProbe) BeginReport(r *http.Request, name string) (context.Context
 	if ok && p.admitted != nil {
 		p.admitted(ctx)
 	}
+	if ok && p.beforePage != nil {
+		ctx = &pageProbeContext{Context: ctx, write: p.beforePage}
+	}
 	return ctx, n, finish, ok
+}
+
+// Intercept the page query's context lookup before the driver executes SQL.
+// The count has finished, regardless of driver-specific cancellation checks.
+type pageProbeContext struct {
+	context.Context
+	once  sync.Once
+	write func()
+}
+
+func (c *pageProbeContext) Value(key any) any {
+	var pcs [24]uintptr
+	frames := goruntime.CallersFrames(pcs[:goruntime.Callers(2, pcs[:])])
+	for {
+		f, more := frames.Next()
+		if strings.HasSuffix(f.Function, "/query.RunPage") {
+			c.once.Do(c.write)
+			break
+		}
+		if !more {
+			break
+		}
+	}
+	return c.Context.Value(key)
 }
 
 func TestMountedReportBudget(t *testing.T) {
@@ -115,6 +146,34 @@ func TestMountedReportBudget(t *testing.T) {
 			probe.admitted = nil
 			request(path, 200)
 			request("/ui/report/Summary?__run=1", 200)
+
+			// SQLite uses a single connection per DB. Open another WAL session.
+			writer := db
+			if !db.IsPostgres() {
+				writer, err = storage.ConnectSQLite(ctx, db.SQLitePath())
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(writer.Close)
+			}
+			probe.beforePage = func() {
+				if err := writer.Upsert(ctx, cat.Name, uuid.New(), map[string]any{"Category": "B"}, cat); err != nil {
+					t.Fatal(err)
+				}
+			}
+			body := request("/api/v2/report/Summary?limit=10", 200)
+			var result struct {
+				Data []map[string]any
+				Meta struct{ Total int }
+			}
+			if err := json.Unmarshal([]byte(body), &result); err != nil {
+				t.Fatal(err)
+			}
+			if result.Meta.Total != 5 || len(result.Data) != 5 {
+				t.Fatal(body)
+			}
+			probe.beforePage = nil
+			request(path, 422)
 		}
 	})
 }

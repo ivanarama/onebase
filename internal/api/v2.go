@@ -515,7 +515,23 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid page", "", 0)
 			return
 		}
-		total, err := h.store.CountQuery(r.Context(), compiled.SQL, compiled.Args)
+		// Count and page must see the same rows even if another session
+		// commits between the budget check and the page query.
+		var total int
+		var rows []map[string]any
+		var cols []string
+		err = h.store.WithReadSnapshot(r.Context(), func(ctx context.Context) error {
+			var readErr error
+			total, readErr = h.store.CountQuery(ctx, compiled.SQL, compiled.Args)
+			if readErr != nil || (maxRows > 0 && total > maxRows) {
+				return readErr
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			rows, cols, readErr = query.RunPage(ctx, h.store, &compiled, limit, offset)
+			return readErr
+		})
 		if stopped() {
 			return
 		}
@@ -525,14 +541,6 @@ func (h *handler) runReportV2() http.HandlerFunc {
 		}
 		if maxRows > 0 && total > maxRows {
 			writeError(w, http.StatusUnprocessableEntity, "report_max_rows exceeded", "", 0)
-			return
-		}
-		rows, cols, err := query.RunPage(r.Context(), h.store, &compiled, limit, offset)
-		if stopped() {
-			return
-		}
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error(), "", 0)
 			return
 		}
 		truncated := offset < total && len(rows) < total-offset
