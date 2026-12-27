@@ -181,8 +181,9 @@ func renderValues(f *excelize.File, sheet string, rowNum int, values []string, c
 // текст. Строковые значения не трогаем — ИНН или артикул с ведущими нулями
 // должны остаться как есть. false означает «не число, пишите обычным путём».
 func setNumberCell(f *excelize.File, sheet, axis string, value any, format string) (bool, error) {
-	number, ok := numericValue(value)
-	if !ok {
+	switch value.(type) {
+	case decimal.Decimal, float64, float32, int, int64, int32:
+	default:
 		return false, nil
 	}
 	decimals, ok := numberFormatDecimals(format)
@@ -190,8 +191,9 @@ func setNumberCell(f *excelize.File, sheet, axis string, value any, format strin
 		return false, nil
 	}
 	if decimals < 0 {
-		text := fmt.Sprint(value)
-		if _, exact := excel.ExactNumber(text); !exact {
+		text := excel.NumberText(value)
+		number, exact := excel.ExactNumber(text)
+		if !exact {
 			return true, f.SetCellStr(sheet, axis, text)
 		}
 		bitSize := 64
@@ -251,24 +253,6 @@ func numberFormatDecimals(format string) (int, bool) {
 		return n, true
 	case "currency":
 		return 2, true
-	}
-	return 0, false
-}
-
-func numericValue(value any) (float64, bool) {
-	switch v := value.(type) {
-	case decimal.Decimal:
-		return v.InexactFloat64(), true
-	case float64:
-		return v, true
-	case float32:
-		return float64(v), true
-	case int:
-		return float64(v), true
-	case int64:
-		return float64(v), true
-	case int32:
-		return float64(v), true
 	}
 	return 0, false
 }

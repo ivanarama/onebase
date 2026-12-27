@@ -12,12 +12,12 @@ import (
 	"github.com/ivantit66/onebase/internal/metadata"
 )
 
-// excelNumberValue keeps values outside Excel's 15-digit precision as text.
+// excelNumberValue keeps values outside Excel's range or precision as text.
 func excelNumberValue(value any) any {
 	if value == nil {
 		return nil
 	}
-	text := fmt.Sprint(value)
+	text := excel.NumberText(value)
 	if number, ok := excel.ExactNumber(text); ok {
 		return number
 	}
