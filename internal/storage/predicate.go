@@ -343,6 +343,11 @@ func predicateSQLValue(d Dialect, entity *metadata.Entity, field *metadata.Field
 	}
 	if field.Type == metadata.FieldTypeDate {
 		if t, ok := predicateTimeValue(value); ok {
+			// Period keys preserve fractions even though other register dates
+			// use the ordinary whole-second SQLite binding.
+			if d.Name() == "sqlite" && entity != nil && strings.EqualFold(string(entity.Kind), "inforeg") && field.Name == "period" {
+				return sqliteInfoRegPeriod(t), nil
+			}
 			// Ordinary entity writes pass through fieldValueDialect and store
 			// SQLite dates as RFC3339. Register writes bind time.Time directly;
 			// the SQLite adapter stores those in sqliteTimeLayout instead. Match

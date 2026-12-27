@@ -140,7 +140,14 @@ func (s *Server) infoRegCheckRows(ctx context.Context, ir *metadata.InfoRegister
 	if allow == nil {
 		return nil
 	}
-	if existing, ok := s.infoRegExistingPolicyRow(ctx, ir, dims, period); ok {
+	existing, err := s.store.InfoRegGetExact(ctx, ir, dims, period)
+	if err != nil {
+		return err
+	}
+	if existing != nil {
+		if period != nil {
+			existing["period"] = *period
+		}
 		if err := allow(ctx, existing); err != nil {
 			return err
 		}
@@ -157,4 +164,46 @@ func infoRegCheckPeriod(ir *metadata.InfoRegister, period *time.Time) error {
 		return i18nerr.Errorf("регистр сведений %s непериодический: период указывать нельзя", ir.Name)
 	}
 	return nil
+}
+
+// EditInfoReg applies an authorized server-side edit without exposing an HTTP route.
+func (s *Server) EditInfoReg(ctx context.Context, ir *metadata.InfoRegister, e storage.InfoRegEdit) error {
+	if ir == nil || len(s.maskedInfoRegKeyFields(ctx, ir)) != 0 {
+		return storage.ErrInfoRegDenied
+	}
+	meta := storage.InfoRegisterPredicateEntity(ir)
+	permission := func(op string) (bool, *storage.Predicate) {
+		decision, err := s.rowDecisionFor(ctx, "inforeg", ir.Name, op, meta)
+		if err != nil || !decision.Allowed {
+			return false, nil
+		}
+		if decision.Unrestricted {
+			return true, nil
+		}
+		return decision.Predicate != nil, decision.Predicate
+	}
+	e.CanRead, e.Read = permission("read")
+	e.CanWrite, e.Write = permission("write")
+	e.CanDelete, e.Delete = permission("delete")
+	e.Protected = make(map[string]bool)
+	fields := s.fieldDecisionsFor(ctx, "inforeg", ir.Name, meta)
+	for _, f := range ir.Resources {
+		if d, ok := fieldDecisionByName(fields, f.Name); ok && d.Masked() {
+			e.Protected[f.Name] = true
+		}
+	}
+	e.Check = s.matchRowPredicate
+	plans := s.reg.ExchangePlans()
+	return s.store.InfoRegEdit(ctx, ir, e, func(tx context.Context, deleted map[string]any, key storage.InfoRegEditKey) error {
+		if deleted != nil && !ir.Periodic {
+			dims, err := infoRegReturnedKeyDimensions(s.store, ir, deleted)
+			if err != nil {
+				return err
+			}
+			if err = exchange.RegisterInfoRegOnSave(tx, s.store, plans, ir, dims, true); err != nil {
+				return err
+			}
+		}
+		return exchange.RegisterInfoRegOnSave(tx, s.store, plans, ir, key.Dimensions, false)
+	})
 }

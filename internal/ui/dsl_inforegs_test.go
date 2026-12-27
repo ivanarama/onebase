@@ -466,13 +466,6 @@ func TestInfoRegSet_ЦиклЧтениеЗаписьНаПериодическо
 			time.Date(2026, 8, 11, 12, 0, 0, int(500*time.Millisecond), time.Local),
 			time.Date(2026, 8, 12, 12, 0, 0, int(750*time.Millisecond), time.Local),
 		}
-		// SQLite канонически хранит секунды, PostgreSQL — микросекунды. Важно,
-		// чтобы read→write не терял точность, которую хранит конкретный dialect.
-		if db.Dialect().Name() == "sqlite" {
-			for i := range want {
-				want[i] = want[i].Truncate(time.Second)
-			}
-		}
 		for _, expected := range want {
 			found := false
 			for _, actual := range got {
@@ -1571,6 +1564,10 @@ func TestInfoRegRecordSet_DeletePeriodRLSUsesTypedPeriodMatrix(t *testing.T) {
 		}
 		if len(rows) != 1 || asString(rows[0]["Value"]) != "keep" {
 			t.Fatalf("display-string period bypassed delete RLS: %#v", rows)
+		}
+		key, _ := rows[0]["period_key"].(string)
+		if got, ok := storage.ParseRegPeriod(key); !ok || !got.Equal(period) {
+			t.Fatalf("hidden row period changed: got %q, want %s", key, period.Format(time.RFC3339Nano))
 		}
 	})
 }
