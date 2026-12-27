@@ -131,7 +131,7 @@ func TestRunProcessorCleansOwnedDSLTransaction(t *testing.T) {
 	}
 }
 
-func TestRunProcessorParameterContract(t *testing.T) {
+func TestExecuteJobOnceParameterContract(t *testing.T) {
 	db, _ := openSchedulerTestDB(t)
 	prog, err := parser.New(lexer.New("Процедура Выполнить(Region, Rate)\nСообщить(Region);\nСообщить(Rate);\nКонецПроцедуры", "budget.proc.os")).ParseProgram()
 	require.NoError(t, err)
@@ -143,7 +143,11 @@ func TestRunProcessorParameterContract(t *testing.T) {
 	}}})
 	s := New(db, reg, interpreter.New())
 	run := func(params map[string]any) (string, error) {
-		return s.runProcessor(t.Context(), &metadata.ScheduledJob{Name: "Daily", Processor: "budget", Params: params})
+		t.Helper()
+		require.NoError(t, s.LoadJobs([]*metadata.ScheduledJob{{
+			Name: "Daily", Processor: "budget", Schedule: "@every 1h", Enabled: true, Params: params,
+		}}))
+		return s.ExecuteJobOnce(t.Context(), "Daily", nil)
 	}
 	out, err := run(map[string]any{"region": "North"})
 	require.NoError(t, err)
@@ -153,8 +157,9 @@ func TestRunProcessorParameterContract(t *testing.T) {
 		require.ErrorContains(t, err, "Region")
 		require.Empty(t, out)
 	}
-	_, err = run(map[string]any{"region": "A", "REGION": "B"})
+	out, err = run(map[string]any{"region": "A", "REGION": "B"})
 	require.ErrorContains(t, err, "несколько раз")
+	require.Empty(t, out)
 }
 
 func TestExecuteJobOnceParameterOverrides(t *testing.T) {
