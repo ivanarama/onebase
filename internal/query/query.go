@@ -1939,7 +1939,7 @@ func (tr *translator) prevEndsOperand() bool {
 	case tNum, tStr, tRParen, tParam:
 		return true
 	case tIdent:
-		_, isKW := sqlKW(prev.val)
+		_, isKW := sqlKeywordAt(tr.tokens, tr.pos-2)
 		_, isAgg := sqlAgg(prev.val)
 		return !isKW && !isAgg
 	}
