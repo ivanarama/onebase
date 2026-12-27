@@ -1175,7 +1175,18 @@ const (
 	sourceClassUnknown sourceClass = iota
 	sourceClassEntity
 	sourceClassRegister
+	sourceClassAccountRegister
 )
+
+func (c sourceClass) isRegister() bool {
+	return c == sourceClassRegister || c == sourceClassAccountRegister
+}
+
+// В таблице проводок акк_* имя «регистратор» уже физическое. Оставляем его
+// и в проекциях подзапросов, чтобы внешний SELECT не искал recorder.
+func (c sourceClass) rewritesRegisterColumn(name string) bool {
+	return c.isRegister() && !(c == sourceClassAccountRegister && strings.EqualFold(name, "регистратор"))
+}
 
 // sourcePosition задаётся общим предсканом FROM/JOIN, включая производные
 // таблицы. Роль источника не зависит от глубины скобок выражений.
@@ -4865,7 +4876,7 @@ func (tr *translator) parameterReferenceAttributeType(reference metadata.FieldTy
 func parameterSystemRefType(scope sourceScope, qualifier, name string) metadata.FieldType {
 	class := scope.qualifiers[qualifier]
 	if (class == sourceClassEntity && isReferenceName(name)) ||
-		(class == sourceClassRegister && name == "регистратор") {
+		(class.isRegister() && name == "регистратор") {
 		return metadata.FieldType("reference:system")
 	}
 	return ""
@@ -4974,10 +4985,10 @@ func (tr *translator) registerFieldAt(idx int) bool {
 			return false
 		}
 		class, known := scope.qualifiers[qualifier]
-		return known && class == sourceClassRegister
+		return known && class.isRegister()
 	}
 	scope, ok := tr.sourceCtx.scopeAt(idx)
-	return ok && scope.main == sourceClassRegister
+	return ok && scope.main.isRegister()
 }
 
 func (tr *translator) timeParamAt(idx int) bool {
@@ -5494,7 +5505,9 @@ func preScanSourceContextWithOpts(tokens []tok, opts CompileOpts) sourceContext 
 		ctx.sources[i] = sourcePosition{scopeID: active[len(active)-1].id, main: isMain, alias: sourceToTable(typeUpper, tokens[i+2].val)}
 
 		class := sourceClassEntity
-		if isAccumRegType(typeUpper) || isInfoRegType(typeUpper) || isAccountRegType(typeUpper) {
+		if isAccountRegType(typeUpper) {
+			class = sourceClassAccountRegister
+		} else if isAccumRegType(typeUpper) || isInfoRegType(typeUpper) {
 			class = sourceClassRegister
 		}
 		if scope.main == sourceClassUnknown {
@@ -5742,7 +5755,7 @@ func (ctx sourceContext) projectionIsSystemColumn(
 			_, resolved := scope.entitySystemColumn(scope.mainTable, name)
 			return resolved
 		}
-		return scope.main == sourceClassRegister
+		return scope.main.rewritesRegisterColumn(name)
 	}
 	if end-start == 3 && tokens[start].kind == tIdent && tokens[start+1].kind == tDot &&
 		tokens[start+2].kind == tStar {
@@ -5753,7 +5766,7 @@ func (ctx sourceContext) projectionIsSystemColumn(
 				_, resolved := scope.entitySystemColumn(qualifier, name)
 				return resolved
 			}
-			return class == sourceClassRegister
+			return class.rewritesRegisterColumn(name)
 		}
 		if childID, derived := scope.derivedAliases[qualifier]; derived {
 			return ctx.scopeProjectsSystemColumn(tokens, childID, name, seen)
@@ -5840,7 +5853,7 @@ func (ctx sourceContext) systemColumnIdentifierAt(tokens []tok, tokenPos int, se
 			}
 		}
 		if class, known := scope.qualifiers[qualifier]; known {
-			if class == sourceClassRegister {
+			if class.rewritesRegisterColumn(name) {
 				return registerAlias
 			}
 			_, resolved := scope.entitySystemColumn(qualifier, name)
@@ -5854,7 +5867,7 @@ func (ctx sourceContext) systemColumnIdentifierAt(tokens []tok, tokenPos int, se
 	if childID, derived := scope.derivedAliases[scope.mainTable]; derived {
 		return ctx.scopeProjectsSystemColumn(tokens, childID, name, seen)
 	}
-	if registerAlias && scope.main == sourceClassRegister {
+	if registerAlias && scope.main.rewritesRegisterColumn(name) {
 		return true
 	}
 	_, resolved := scope.entitySystemColumn(scope.mainTable, name)
@@ -6054,7 +6067,7 @@ func (tr *translator) systemColumnAlias(name string, prevDot bool) (string, bool
 	if prevDot && tr.pos >= 3 {
 		qualifier := lowerFast(tr.tokens[tr.pos-3].val)
 		if class, known := scope.qualifiers[qualifier]; known {
-			return col, class == sourceClassRegister
+			return col, class.rewritesRegisterColumn(name)
 		}
 		if childID, derived := scope.derivedAliases[qualifier]; derived {
 			return col, tr.sourceCtx.scopeProjectsSystemColumn(
@@ -6078,7 +6091,7 @@ func (tr *translator) systemColumnAlias(name string, prevDot bool) (string, bool
 			map[int]bool{},
 		)
 	}
-	return col, scope.main == sourceClassRegister
+	return col, scope.main.rewritesRegisterColumn(name)
 }
 
 // projectionFieldNames extracts identifiers used by SELECT expressions before
