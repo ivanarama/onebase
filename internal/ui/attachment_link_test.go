@@ -4,20 +4,36 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/auth"
+	"github.com/ivantit66/onebase/internal/dbtest"
+	"github.com/ivantit66/onebase/internal/dsl/ast"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
+	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/ivantit66/onebase/internal/processor"
+	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
 )
 
 func TestAttachmentLinkHTTP(t *testing.T) {
-	s, e, router := newAttachmentHTTPServer(t)
+	dbtest.ForEachDialect(t, testAttachmentLinkHTTP)
+}
+
+func testAttachmentLinkHTTP(t *testing.T, db *storage.DB) {
+	e := ownerCatalog("Вложения")
+	s := newSubmitTestServerOn(t, db, []*metadata.Entity{e})
+	db.SetFilesDir(t.TempDir())
+	if err := db.EnsureAttachmentTable(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	s.Mount(router)
 	ctx := t.Context()
 	user := rowOwnerUser("alice", e.Name, "read", "write")
 	user.ID = uuid.NewString()
@@ -104,11 +120,39 @@ func TestAttachmentLinkHTTP(t *testing.T) {
 	if w := downloadAttachmentHTTP(router, a, user, nil); w.Code != 404 {
 		t.Fatal(w.Code)
 	}
-	vars := map[string]any{}
-	s.registerAttachmentBuiltins(vars, interpreter.NewTxState(auth.ContextWithUser(ctx, user)))
-	_, err = vars["ПутьКВложению"].(interpreter.BuiltinFunc)([]any{a.ID.String()}, "", 0)
-	if !errors.Is(err, storage.ErrAttachmentLink) {
-		t.Fatal(err)
+	proc := &processor.Processor{Name: "ПроверкаСсылки", Params: []processor.Param{{Name: "ИдВложения", Type: "string"}}}
+	const source = `Процедура Выполнить()
+    Если Не ПустаяСтрока(Параметры.ИдВложения) Тогда
+        Черновик.Письмо = Новый ПисьмоEmail();
+        Черновик.Письмо.Кому = "test@example.invalid";
+        Черновик.Письмо.Тема = "Проверка ссылки";
+        Черновик.Письмо.ПрисоединитьФайл(ПутьКВложению(Параметры.ИдВложения));
+    Иначе
+        Черновик.Письмо.Отправить();
+        Сообщить(Мок.Email.Количество());
+        Сообщить(Мок.Email[0].Вложений);
+    КонецЕсли;
+КонецПроцедуры`
+	s.reg.LoadProcessors([]*processor.Processor{proc})
+	s.reg.Load(runtime.LoadOptions{Entities: []*metadata.Entity{e}, Programs: map[string]*ast.Program{proc.Name: mustParse(t, source)}})
+	// Ошибка встроенной функции прерывает обработку. Сохраняем то же письмо
+	// для отправки через тестовый транспорт во втором запуске.
+	extra := interpreter.NewTestProfile().Vars()
+	extra["Черновик"] = &interpreter.MapThis{M: map[string]any{}}
+	run := func(id string) ([]string, error) {
+		t.Helper()
+		msgs, runErr, err := s.RunProcessor(auth.ContextWithUser(ctx, user), s.reg, proc.Name,
+			map[string]string{"ИдВложения": id}, nil, extra)
+		must(err)
+		return msgs, runErr
+	}
+	if _, err := run(a.ID.String()); err == nil || err.Error() != "ПутьКВложению: "+storage.ErrAttachmentLink.Error() {
+		t.Fatalf("ожидался отказ ПутьКВложению для локальной ссылки, получено %v", err)
+	}
+	msgs, err := run("")
+	must(err)
+	if len(msgs) != 2 || msgs[0] != "1" || msgs[1] != "0" {
+		t.Fatalf("ожидалось одно письмо без вложений, получено %q", msgs)
 	}
 	sess.Workstation = r.Workstation
 	control("challenge", struct{}{}, &r.LinkChallenge)
