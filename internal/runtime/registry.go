@@ -882,7 +882,7 @@ var eventAliases = map[string]string{
 // неквалифицированного вызова из чужого файла), по имени модуля (для
 // Модуль.Процедура) и по файлу (для «своё раньше чужого», см. GetSiblingProc).
 //
-// Плоская карта заполняется в порядке сортировки имён модулей, и первый занявший
+// В плоскую карту попадают только экспорты. Первый по сортировке модуль, занявший
 // имя его удерживает. Раньше это был обход map — то есть при совпадении имён в
 // двух модулях победитель выбирался случайно и МЕНЯЛСЯ ОТ ЗАПУСКА К ЗАПУСКУ:
 // конфигурация вела себя по-разному на одном и том же коде. Порядок по имени
@@ -902,7 +902,7 @@ func (r *Registry) LoadModules(modules map[string]*ast.Program) {
 		byModule[modKey] = make(map[string]*ast.ProcedureDecl, len(prog.Procedures))
 		for _, p := range prog.Procedures {
 			procKey := strings.ToLower(p.Name.Literal)
-			if _, taken := flat[procKey]; !taken {
+			if _, taken := flat[procKey]; p.Export && !taken {
 				flat[procKey] = p
 			}
 			byModule[modKey][procKey] = p
