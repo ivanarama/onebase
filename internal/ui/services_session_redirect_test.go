@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/httpservice"
 )
@@ -33,6 +35,9 @@ func TestServiceSessionAuth_BrowserRedirectsToLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	router := chi.NewRouter()
+	s.MountServices(router)
+
 	const browserAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 	const target = "/hs/tasks/2678?from=commit"
 	wantLocation := "/login?return=" + url.QueryEscape(target)
@@ -54,7 +59,7 @@ func TestServiceSessionAuth_BrowserRedirectsToLogin(t *testing.T) {
 			r.AddCookie(&http.Cookie{Name: "onebase_session", Value: cookie})
 		}
 		w := httptest.NewRecorder()
-		s.serviceDispatch(w, r)
+		router.ServeHTTP(w, r)
 		return w
 	}
 
@@ -79,6 +84,13 @@ func TestServiceSessionAuth_BrowserRedirectsToLogin(t *testing.T) {
 		{"browser HEAD without session", http.MethodHead, browserAccept, "", http.StatusFound, wantLocation, "", "", ""},
 		{"browser with stale session", http.MethodGet, browserAccept, "stale-token", http.StatusFound, wantLocation, "", "", ""},
 		{"no HTML", http.MethodGet, "application/json,text/html;q=0", "", http.StatusUnauthorized, "", "требуется аутентификация", "", ""},
+		{"quoted comma", http.MethodGet, `application/json;profile="a,text/html,b"`, "", http.StatusUnauthorized, "", "требуется аутентификация", "", ""},
+		{"escaped quote", http.MethodHead, `application/json;profile="a\",text/html,b"`, "", http.StatusUnauthorized, "", "", "", ""},
+		{"HTML after quoted parameter", http.MethodGet, `application/json;profile="a,b\\", text/html`, "", http.StatusFound, wantLocation, "", "", ""},
+		{"mode only", http.MethodGet, "text/html", "", http.StatusUnauthorized, "", "требуется аутентификация", "navigate", ""},
+		{"destination only", http.MethodGet, "text/html", "", http.StatusUnauthorized, "", "требуется аутентификация", "", "document"},
+		{"frame HEAD", http.MethodHead, "text/html", "", http.StatusFound, wantLocation, "", "navigate", "frame"},
+		{"valid session with mode only", http.MethodGet, "text/html", token, http.StatusOK, "", "ivan", "navigate", ""},
 		{"similar subtype", http.MethodGet, "text/html-extra", "", http.StatusUnauthorized, "", "требуется аутентификация", "", ""},
 		{"mixed case", http.MethodGet, "Text/HTML;q=0.8", "", http.StatusFound, wantLocation, "", "", ""},
 		{"fetch without session", http.MethodGet, "*/*", "", http.StatusUnauthorized, "", "требуется аутентификация", "", ""},
@@ -92,6 +104,9 @@ func TestServiceSessionAuth_BrowserRedirectsToLogin(t *testing.T) {
 			if w.Code != c.wantCode {
 				t.Fatalf("status=%d, want %d; body=%s", w.Code, c.wantCode, w.Body.String())
 			}
+			if c.wantCode == http.StatusUnauthorized && !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
+				t.Errorf("expected JSON, got %v", w.Header())
+			}
 			if got := w.Header().Get("Location"); got != c.wantLocation {
 				t.Errorf("Location=%q, want %q", got, c.wantLocation)
 			}
@@ -101,13 +116,13 @@ func TestServiceSessionAuth_BrowserRedirectsToLogin(t *testing.T) {
 		})
 	}
 
-	for name, value := range map[string]string{"Authorization": "Bearer test", "X-Requested-With": "XMLHttpRequest"} {
+	for name, value := range map[string]string{"Authorization": "Bearer test", "X-Requested-With": "XMLHttpRequest", "Sec-Fetch-Mode": "", "Sec-Fetch-Dest": ""} {
 		t.Run(name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, target, nil)
 			r.Header.Set("Accept", browserAccept)
 			r.Header.Set(name, value)
 			w := httptest.NewRecorder()
-			s.serviceDispatch(w, r)
+			router.ServeHTTP(w, r)
 			if w.Code != http.StatusUnauthorized || w.Header().Get("Location") != "" ||
 				!strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
 				t.Fatalf("status=%d headers=%v", w.Code, w.Header())
@@ -137,7 +152,7 @@ func TestServiceSessionAuth_BrowserRedirectsToLogin(t *testing.T) {
 			back.AddCookie(cookie)
 		}
 		final := httptest.NewRecorder()
-		s.serviceDispatch(final, back)
+		router.ServeHTTP(final, back)
 		if final.Code != http.StatusOK || final.Body.String() != "ivan" {
 			t.Fatalf("service after login: status=%d body=%q", final.Code, final.Body.String())
 		}

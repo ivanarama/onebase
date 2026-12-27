@@ -521,13 +521,16 @@ func redirectServiceToLogin(w http.ResponseWriter, r *http.Request) bool {
 	if !serviceAcceptsHTML(r.Header.Values("Accept")) {
 		return false
 	}
-	if mode := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Mode"))); mode != "" && mode != "navigate" {
-		return false
-	}
-	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Dest"))) {
-	case "", "document", "iframe", "frame":
-	default:
-		return false
+	modes, dests := r.Header.Values("Sec-Fetch-Mode"), r.Header.Values("Sec-Fetch-Dest")
+	if len(modes) != 0 || len(dests) != 0 {
+		if len(modes) != 1 || len(dests) != 1 || !strings.EqualFold(strings.TrimSpace(modes[0]), "navigate") {
+			return false
+		}
+		switch strings.ToLower(strings.TrimSpace(dests[0])) {
+		case "document", "iframe", "frame":
+		default:
+			return false
+		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, "/login?return="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
@@ -537,7 +540,9 @@ func redirectServiceToLogin(w http.ResponseWriter, r *http.Request) bool {
 // Требуется явное согласие на HTML. Маски */* и text/* часто присылают API-клиенты.
 func serviceAcceptsHTML(values []string) bool {
 	for _, value := range values {
-		for item := range strings.SplitSeq(value, ",") {
+		for value != "" {
+			var item string
+			item, value = cutServiceAccept(value)
 			mediaType, params, err := mime.ParseMediaType(item)
 			if err != nil || mediaType != "text/html" {
 				continue
@@ -552,6 +557,27 @@ func serviceAcceptsHTML(values []string) bool {
 		}
 	}
 	return false
+}
+
+// Запятая разделяет типы только вне кавычек. Внутри них обратная косая
+// черта экранирует следующий байт. Параметры разбирает mime.ParseMediaType.
+func cutServiceAccept(value string) (item, rest string) {
+	quoted := false
+	for i := 0; i < len(value); i++ {
+		switch value[i] {
+		case '"':
+			quoted = !quoted
+		case '\\':
+			if quoted {
+				i++
+			}
+		case ',':
+			if !quoted {
+				return value[:i], value[i+1:]
+			}
+		}
+	}
+	return value, ""
 }
 
 func (s *Server) denyBasic(w http.ResponseWriter) (context.Context, bool) {
