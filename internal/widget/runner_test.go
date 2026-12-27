@@ -13,6 +13,7 @@ import (
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
+	"github.com/shopspring/decimal"
 )
 
 func TestFormatKPI_Money(t *testing.T) {
@@ -53,17 +54,17 @@ func TestFormatKPI_DefaultFloat(t *testing.T) {
 }
 
 func TestGroupDigits(t *testing.T) {
-	cases := map[int64]string{
-		0:        "0",
-		7:        "7",
-		1234:     "1 234",
-		12345:    "12 345",
-		1000000:  "1 000 000",
-		12345678: "12 345 678",
+	cases := map[string]string{
+		"0":        "0",
+		"7":        "7",
+		"1234":     "1 234",
+		"12345":    "12 345",
+		"1000000":  "1 000 000",
+		"12345678": "12 345 678",
 	}
 	for in, want := range cases {
 		if got := groupDigits(in); got != want {
-			t.Errorf("groupDigits(%d) = %q, want %q", in, got, want)
+			t.Errorf("groupDigits(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -364,4 +365,26 @@ func newRowAccessRunner(t *testing.T) (context.Context, *Runner, *metadata.Entit
 		}}},
 	}
 	return ctx, runner, entity
+}
+
+func TestFormatKPIExactAmounts(t *testing.T) {
+	for _, tc := range []struct {
+		value        any
+		format, want string
+	}{
+		{decimal.RequireFromString("9007199254740993.125"), "money", "9 007 199 254 740 993,13 ₽"},
+		{"0.29", "money", "0,29 ₽"},
+		{19.99, "money", "19,99 ₽"},
+		{"10000000000000000000", "money", "10 000 000 000 000 000 000,00 ₽"},
+		{"-0.005", "money", "-0,01 ₽"},
+		{int64(9007199254740993), "number", "9 007 199 254 740 993"},
+		{"invalid", "money", "0,00 ₽"},
+		{"1e1000000", "number", "1e+1000000"},
+		{"-1e-1000000", "money", "0,00 ₽"},
+		{-1.5, "number", "-2"},
+	} {
+		if got := formatKPI(tc.value, tc.format); got != tc.want {
+			t.Errorf("%v (%s): got %q, want %q", tc.value, tc.format, got, tc.want)
+		}
+	}
 }
