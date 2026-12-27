@@ -16,7 +16,7 @@ func TestVT_DSL_BuildAndTotal(t *testing.T) {
   Стр2.Сумма = 250;
   Возврат Т.Итог("Сумма");
 КонецФункции`
-	if got := runFunc(t, src); got != float64(350) {
+	if got := runFunc(t, src); !numEq(got, 350) {
 		t.Fatalf("Итог через DSL: ожидалось 350, got %v", got)
 	}
 }

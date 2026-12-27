@@ -51,6 +51,7 @@ type yamlDocument struct {
 }
 
 type yamlRegister struct {
+	Kind       string      `yaml:"kind,omitempty"`
 	Name       string      `yaml:"name"`
 	Dimensions []yamlField `yaml:"dimensions"`
 	Resources  []yamlField `yaml:"resources"`
@@ -219,6 +220,13 @@ func WriteRegisters(regs []*parser1c.RegisterMeta, outDir string, notes *Convers
 			Resources:  convertFields(reg.Resources, notes),
 			Attributes: convertFields(reg.Attributes, notes),
 		}
+		switch strings.ToLower(reg.RegisterType) {
+		case "", "balance":
+		case "turnovers":
+			obj.Kind = "turnover"
+		default:
+			notes.TypeWarnings = append(notes.TypeWarnings, fmt.Sprintf("Регистр накопления %s: RegisterType=%q не распознан. Проверьте kind в YAML перед миграцией.", reg.Name, reg.RegisterType))
+		}
 		if err := writeYAML(filepath.Join(dir, fileName(reg.Name)+".yaml"), obj); err != nil {
 			return err
 		}
@@ -323,10 +331,17 @@ func WriteInfoRegisters(regs []*parser1c.InfoRegMeta, outDir string, notes *Conv
 	for _, reg := range regs {
 		obj := yamlInfoReg{
 			Name:       reg.Name,
-			Periodic:   reg.Periodic,
 			Dimensions: convertFields(reg.Dimensions, notes),
 			Resources:  convertFields(reg.Resources, notes),
 			Attributes: convertFields(reg.Attributes, notes),
+		}
+		switch strings.ToLower(reg.Periodicity) {
+		case "", "nonperiodical":
+		case "second", "day", "month", "quarter", "year", "recorderposition":
+			obj.Periodic = true
+			notes.TypeWarnings = append(notes.TypeWarnings, fmt.Sprintf("Регистр сведений %s: InformationRegisterPeriodicity=%q перенесено как periodic: true. Проверьте заполнение периода в обработчиках: точность и привязка к регистратору в YAML не задаются.", reg.Name, reg.Periodicity))
+		default:
+			notes.TypeWarnings = append(notes.TypeWarnings, fmt.Sprintf("Регистр сведений %s: InformationRegisterPeriodicity=%q не распознано. Уточните periodic в YAML перед миграцией.", reg.Name, reg.Periodicity))
 		}
 		if err := writeYAML(filepath.Join(dir, fileName(reg.Name)+".yaml"), obj); err != nil {
 			return err

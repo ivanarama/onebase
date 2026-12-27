@@ -1,51 +1,60 @@
 package ui
 
-import "testing"
+import (
+	"bytes"
+	"context"
+	"net/http/httptest"
+	"testing"
 
-// detail_link колонка хранит UUID регистратора для ссылки на документ; её UUID
-// нельзя подменять наименованием, иначе drill-down строит /ui/.../<имя> вместо
-// /<uuid> и ссылка ведёт в никуда (issue #87). applyResolvedLabels должна
-// пропускать указанную колонку.
-func TestApplyResolvedLabelsSkipsDetailLinkColumn(t *testing.T) {
-	id := "550e8400-e29b-41d4-a716-446655440000"
-	rows := []map[string]any{
-		{"Контрагент": id, "Регистратор": id},
-	}
-	labels := map[string]string{id: "ООО Ромашка"}
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/dbtest"
+	"github.com/ivantit66/onebase/internal/dsl/interpreter"
+	"github.com/ivantit66/onebase/internal/metadata"
+	reportpkg "github.com/ivantit66/onebase/internal/report"
+	"github.com/ivantit66/onebase/internal/runtime"
+	"github.com/ivantit66/onebase/internal/storage"
+	"github.com/xuri/excelize/v2"
+)
 
-	applyResolvedLabels(rows, labels, "Регистратор")
+func TestReportExcelReferenceAndStringUUID(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		id := uuid.New()
+		e := &metadata.Entity{Name: "Product", Kind: metadata.KindCatalog, Fields: []metadata.Field{{Name: "Наименование", Type: metadata.FieldTypeString}, {Name: "ExternalID", Type: metadata.FieldTypeString}}}
+		if err := db.Migrate(ctx, []*metadata.Entity{e}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Upsert(ctx, e.Name, id, map[string]any{"Наименование": "Widget", "ExternalID": id.String()}, e); err != nil {
+			t.Fatal(err)
+		}
+		rep := &reportpkg.Report{Name: "Identifiers", Query: "ВЫБРАТЬ ExternalID КАК ExternalCode, Ссылка КАК ProductRef ИЗ Справочник.Product"}
+		reg := runtime.NewRegistry()
+		reg.Load(runtime.LoadOptions{Entities: []*metadata.Entity{e}, Reports: []*reportpkg.Report{rep}})
+		s := New(reg, db, interpreter.New(), nil, Config{}, nil)
+		t.Cleanup(s.Close)
+		router := chi.NewRouter()
+		s.Mount(router)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", "/ui/report/Identifiers/excel", nil))
+		if w.Code != 200 {
+			t.Fatalf("HTTP %d: %s", w.Code, w.Body.String())
+		}
+		book, err := excelize.OpenReader(bytes.NewReader(w.Body.Bytes()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = book.Close() }()
+		rows, err := book.GetRows(book.GetSheetName(0))
+		if err != nil || len(rows) != 2 || len(rows[1]) != 2 || rows[1][0] != id.String() || rows[1][1] != "Widget" {
+			t.Fatalf("export: %v, %v", rows, err)
+		}
 
-	if got := rows[0]["Контрагент"]; got != "ООО Ромашка" {
-		t.Fatalf("обычная колонка должна резолвиться в имя: %v", got)
-	}
-	if got := rows[0]["Регистратор"]; got != id {
-		t.Fatalf("detail_link колонка должна сохранить UUID: %v", got)
-	}
-}
-
-// Без skipCol поведение прежнее — резолвятся все колонки.
-func TestApplyResolvedLabelsNoSkip(t *testing.T) {
-	id := "550e8400-e29b-41d4-a716-446655440000"
-	rows := []map[string]any{{"Контрагент": id}}
-	labels := map[string]string{id: "ООО Ромашка"}
-
-	applyResolvedLabels(rows, labels, "")
-
-	if got := rows[0]["Контрагент"]; got != "ООО Ромашка" {
-		t.Fatalf("без skip колонка должна резолвиться: %v", got)
-	}
-}
-
-// Сравнение имени пропускаемой колонки регистронезависимо: колонки запроса
-// приходят в нижнем регистре, а detail_link в composition — в исходном.
-func TestApplyResolvedLabelsSkipCaseInsensitive(t *testing.T) {
-	id := "550e8400-e29b-41d4-a716-446655440000"
-	rows := []map[string]any{{"регистратор": id}}
-	labels := map[string]string{id: "Накладная №1"}
-
-	applyResolvedLabels(rows, labels, "Регистратор")
-
-	if got := rows[0]["регистратор"]; got != id {
-		t.Fatalf("skip должен быть регистронезависимым, UUID сохранён: %v", got)
-	}
+		// detail_link keeps the raw identifier, regardless of alias case.
+		r := []map[string]any{{"Key": id.String(), "Other": id.String()}}
+		s.resolveReportReferences(ctx, r, map[string]string{"key": e.Name, "other": e.Name}, "KEY")
+		if r[0]["Key"] != id.String() || r[0]["Other"] != "Widget" {
+			t.Fatalf("detail link or ordinary reference changed: %v", r)
+		}
+	})
 }
