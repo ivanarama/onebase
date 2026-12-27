@@ -410,7 +410,12 @@ func (db *DB) writeMovementsInTx(ctx context.Context, regName, recorderType stri
 		if value != nil && value != "" {
 			direction = fmt.Sprint(value)
 		}
-		if !reg.IsTurnover() && direction != "Приход" && direction != "Расход" {
+		if reg.IsTurnover() {
+			// Для оборотов сохраняем прежнюю нормализацию после форматирования.
+			if direction == "" || direction == "<nil>" {
+				direction = "Приход"
+			}
+		} else if direction != "Приход" && direction != "Расход" {
 			return fmt.Errorf("%s, строка %d: неверный ВидДвижения %q, ожидается Приход или Расход", reg.Name, i+1, direction)
 		}
 		directions[i] = direction
