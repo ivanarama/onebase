@@ -86,7 +86,7 @@ const tplAllFunctions = `
 <div class="af-group" data-group="Константы">
   <div class="af-group-hd" data-ob-af-toggle>{{t $.Lang "Константы"}} <span class="af-cnt">{{len .Constants}}</span></div>
   <div class="af-group-body">
-  {{range .Constants}}<a class="af-link" href="/ui/constants" data-name="{{.Name}}">{{.DisplayLabel $.Lang}}</a>{{end}}
+  {{range .Constants}}<a class="af-link" href="/ui/constants{{if $.VisibleNavigationSubsystem}}?subsystem={{$.VisibleNavigationSubsystem}}{{end}}" data-name="{{.Name}}">{{.DisplayLabel $.Lang}}</a>{{end}}
   </div>
 </div>
 {{end}}

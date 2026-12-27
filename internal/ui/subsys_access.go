@@ -9,6 +9,7 @@ package ui
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -29,6 +30,16 @@ func (s *Server) visibleSubsystems(r *http.Request) []*metadata.Subsystem {
 		}
 	}
 	return out
+}
+
+// visibleSubsystemName returns the canonical name only for an available section.
+func visibleSubsystemName(name string, subs []*metadata.Subsystem) string {
+	for _, sub := range subs {
+		if strings.EqualFold(sub.Name, name) {
+			return sub.Name
+		}
+	}
+	return ""
 }
 
 func (s *Server) subsystemVisible(r *http.Request, u *auth.User, sub *metadata.Subsystem) bool {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -1013,7 +1014,11 @@ func (s *Server) constantsSave(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/ui/constants?saved=1", http.StatusSeeOther)
+	q := url.Values{"saved": {"1"}}
+	if sub := visibleSubsystemName(r.URL.Query().Get("subsystem"), s.visibleSubsystems(r)); sub != "" {
+		q.Set("subsystem", sub)
+	}
+	http.Redirect(w, r, "/ui/constants?"+q.Encode(), http.StatusSeeOther)
 }
 
 // validateConstant проверяет введённое значение константы против её описания:

@@ -1970,7 +1970,7 @@ const tplNav = `
       <details class="sys-group">
         <summary>{{t $.Lang "Инструменты разработчика"}}</summary>
         <div class="sys-group-body">
-          <a href="/ui/all-functions">{{t $.Lang "Все функции"}}</a>
+          <a href="/ui/all-functions{{if .VisibleNavigationSubsystem}}?subsystem={{.VisibleNavigationSubsystem}}{{end}}">{{t $.Lang "Все функции"}}</a>
           <a href="/ui/dev/query-console">{{t $.Lang "Консоль запросов"}}</a>
           <a href="/ui/dev/code-console">{{t $.Lang "Консоль кода"}}</a>
           <a href="/ui/dev/gengen">{{t $.Lang "Gengen"}}</a>
@@ -3900,7 +3900,7 @@ const tplConstants = `
 {{if .Saved}}<div style="background:#f0fdf4;border:1px solid #86efac;color:#15803d;padding:12px 16px;border-radius:7px;margin-bottom:16px;font-size:14px">✓ {{t $.Lang "Константы сохранены"}}</div>{{end}}
 {{if .Error}}<div style="background:#fef2f2;border:1px solid #fca5a5;color:#b91c1c;padding:12px 16px;border-radius:7px;margin-bottom:16px;font-size:14px">⚠ {{.Error}}</div>{{end}}
 <div class="card" style="max-width:700px">
-<form method="POST" action="/ui/constants">
+<form method="POST" action="/ui/constants{{if .VisibleNavigationSubsystem}}?subsystem={{.VisibleNavigationSubsystem}}{{end}}">
 {{range .Constants}}{{$c := .}}
 <div class="form-group">
   <label>{{.DisplayLabel $.Lang}}{{if .Required}} <span style="color:#dc2626" title="{{t $.Lang "Обязательное поле"}}">*</span>{{end}}</label>
