@@ -72,12 +72,8 @@ func (s *Server) navigationEditorLayerState(r *http.Request, sub string, persona
 	if err != nil {
 		return state, err
 	}
-	var raw []byte
-	if state.Setting.Exists {
-		raw = []byte(state.Setting.Raw)
-	}
 	state.adminBase = state.Base
-	state.Desired, state.Diagnostics = navigation.ComposeWithAdminBase(state.Base, s.adminNavigationValidationBase(state.Base), raw, nil)
+	state.Desired, state.Diagnostics = s.composeAdminNavigation(state.Base, state.Setting)
 	return state, nil
 }
 
