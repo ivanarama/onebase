@@ -620,7 +620,7 @@ func TestUI_ReferenceLabelsMaskFirstStringField(t *testing.T) {
 	uctx := auth.ContextWithUser(ctx, user)
 
 	reportRows := []map[string]any{{"Клиент": id.String()}}
-	s.resolveUUIDsInReport(uctx, reportRows, "")
+	s.resolveReportReferences(uctx, reportRows, map[string]string{"клиент": client.Name}, "")
 	if got := fmt.Sprint(reportRows[0]["Клиент"]); got == secret || got != "••••••" {
 		t.Fatalf("report UUID label = %q, want fixed mask", got)
 	}

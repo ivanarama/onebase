@@ -16,6 +16,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/ivantit66/onebase/internal/storage"
 )
 
 type accountTotalsCheck struct{}
@@ -44,10 +45,8 @@ func (c accountTotalsCheck) Run(ctx context.Context, env *Env) Result {
 			// обе стороны сверки (тот же приём, что в totalsCheck).
 			col := metadata.ColumnName(r)
 			moveExpr := "SUM(CAST(" + quoteIdent(col) + " AS NUMERIC))"
-			// Колонки оборотов в итогах — <ресурс>_дт и <ресурс>_кт (зеркалят
-			// storage.accountTotalsDebitCol/CreditCol).
-			debitExpr := "SUM(CAST(" + quoteIdent(col+"_дт") + " AS NUMERIC))"
-			creditExpr := "SUM(CAST(" + quoteIdent(col+"_кт") + " AS NUMERIC))"
+			debitExpr := "SUM(CAST(" + quoteIdent(storage.AccountTotalsDebitCol(r)) + " AS NUMERIC))"
+			creditExpr := "SUM(CAST(" + quoteIdent(storage.AccountTotalsCreditCol(r)) + " AS NUMERIC))"
 
 			// Оба источника читаем в одном снимке: проведение может идти одновременно.
 			q := "SELECT m.dt, m.kt, t.dt, t.kt FROM (SELECT " +

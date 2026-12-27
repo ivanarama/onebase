@@ -112,7 +112,7 @@ func (s *Server) buildDSLVarsTx(ctx context.Context, mc *runtime.MovementsCollec
 		ExecGuard:         s.execGuard(ctx),
 		Notifier:          s.notifier(),
 		Interp:            s.interp, // для hook-правила конфликта в ПланыОбмена.ЗагрузитьПакет
-		EmailFileResolver: s.emailAttachmentPathResolver(txState.Ctx),
+		EmailFileResolver: s.emailAttachmentPathResolver(txState),
 		// Подписи ссылочных констант: живой контекст, RowLabel, полевая
 		// политика роли — в отличие от доверенного StoreRefPresenter (#1536).
 		ConstantRefPresenter: s.constantsRefPresenter(txState),
@@ -350,7 +350,7 @@ func (s *Server) buildDSLVarsTx(ctx context.Context, mc *runtime.MovementsCollec
 	vars["FullTextSearch"] = fullTextSearchFn
 	// Вложения из DSL (план 105): ПрисоединитьФайл/СписокВложений/
 	// ПутьКВложению/УдалитьВложение. Живой контекст — как у транзакций.
-	s.registerAttachmentBuiltins(vars, txState.Ctx)
+	s.registerAttachmentBuiltins(vars, txState)
 	// Публикация вложений наружу (план 127): ОпубликоватьФайл/СсылкаНаФайл/
 	// СнятьПубликациюФайла. Рядом с остальными функциями вложений — тот же
 	// контур прав.

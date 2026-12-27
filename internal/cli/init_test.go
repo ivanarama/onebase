@@ -251,3 +251,44 @@ func TestWarehouseTemplatePostingWritesMovements(t *testing.T) {
 		t.Errorf("в регистре количество %v, ожидалось 7", qty)
 	}
 }
+
+func TestInitPreservesExistingProjectAndQuotesName(t *testing.T) {
+	for _, tmpl := range []string{"", "tasks"} {
+		t.Run("template="+tmpl, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "[Warehouse]")
+			runInitInto(t, dir, tmpl)
+			config, err := project.LoadConfig(dir)
+			if err != nil || config.Name != "[Warehouse]" {
+				t.Fatalf("project name: config=%+v err=%v", config, err)
+			}
+			files := map[string]string{
+				filepath.Join(dir, "config", "app.yaml"): "name: Custom\nversion: \"2.4\"\nauthor: Team\n",
+				filepath.Join(dir, "AGENTS.md"):          "Our build procedure",
+				filepath.Join(dir, "CLAUDE.md"):          "Our additional instructions",
+			}
+			for path, content := range files {
+				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			runInitInto(t, dir, tmpl)
+			for path, want := range files {
+				got, err := os.ReadFile(path)
+				if err != nil || string(got) != want {
+					t.Errorf("%s after repeated init: got %q, error %v", path, got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestInitTemplateRejectsDirectoryAtAppConfig(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "config", "app.yaml"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	withInitFlags(t, "tasks", false)
+	if err := runInit(&cobra.Command{}, []string{dir}); err == nil {
+		t.Fatal("init reported success with a directory at config/app.yaml")
+	}
+}
