@@ -2474,18 +2474,21 @@ func accountSubcontoSelect(ar *metadata.AccountRegister) (selCols []string, grou
 }
 
 // buildAccountVT generates a SQL subquery for an accounting register virtual table.
-func (tr *translator) buildAccountVT(vtKind, regName string, args [][]tok) (subq, alias string, err error) {
+func (tr *translator) buildAccountVT(vtName, regName string, args [][]tok) (subq, alias string, err error) {
+	var build func(*metadata.AccountRegister, [][]tok) (string, string, error)
+	switch accumVTKinds[upperFast(vtName)] {
+	case "balances":
+		build = tr.genAccountBalances
+	case "turnovers":
+		build = tr.genAccountTurnovers
+	default:
+		return "", "", i18nerr.Errorf("виртуальная таблица %q у регистра бухгалтерии не поддерживается. Доступны Остатки(), Обороты()", vtName)
+	}
 	ar := tr.findAccountRegister(regName)
 	if ar == nil {
 		return "", "", fmt.Errorf("accounting register %q not found; pass AccountRegs in CompileOpts", regName)
 	}
-	switch vtKind {
-	case "balances":
-		return tr.genAccountBalances(ar, args)
-	case "turnovers":
-		return tr.genAccountTurnovers(ar, args)
-	}
-	return "", "", fmt.Errorf("unknown accounting virtual table: %s", vtKind)
+	return build(ar, args)
 }
 
 func (tr *translator) genAccountBalances(ar *metadata.AccountRegister, args [][]tok) (string, string, error) {
@@ -6303,7 +6306,8 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 					continue
 				}
 
-				if vtKind, ok := accumVTKinds[vt4Upper]; ok && isAccountRegType(upper) {
+				if isAccountRegType(upper) {
+					vtName := tr.peek(4).val
 					tr.advance() // TypeName
 					tr.advance() // .
 					regName := tr.advance().val
@@ -6312,7 +6316,7 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 					tr.advance() // VTName
 					tr.advance() // (
 					vtArgs := tr.parseVTArgs()
-					subq, alias, err := tr.buildAccountVT(vtKind, regName, vtArgs)
+					subq, alias, err := tr.buildAccountVT(vtName, regName, vtArgs)
 					if err != nil {
 						return Result{}, err
 					}
@@ -6320,6 +6324,12 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 						return Result{}, err
 					}
 					continue
+				}
+				if isAccumRegType(upper) {
+					return Result{}, i18nerr.Errorf("виртуальная таблица %q у регистра накопления не поддерживается. Доступны Остатки(), Обороты(), ОстаткиИОбороты()", tr.peek(4).val)
+				}
+				if isInfoRegType(upper) {
+					return Result{}, i18nerr.Errorf("виртуальная таблица %q у регистра сведений не поддерживается. Доступны СрезПоследних(), СрезПервых()", tr.peek(4).val)
 				}
 			}
 
