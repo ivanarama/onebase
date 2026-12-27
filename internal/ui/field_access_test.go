@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/ivantit66/onebase/internal/query"
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
 	"github.com/xuri/excelize/v2"
@@ -620,7 +621,7 @@ func TestUI_ReferenceLabelsMaskFirstStringField(t *testing.T) {
 	uctx := auth.ContextWithUser(ctx, user)
 
 	reportRows := []map[string]any{{"Клиент": id.String()}}
-	s.resolveReportReferences(uctx, reportRows, map[string]string{"клиент": client.Name}, "")
+	s.resolveReportReferences(uctx, reportRows, &query.Result{RefTargets: map[string][]string{"клиент": {client.Name}}}, "")
 	if got := fmt.Sprint(reportRows[0]["Клиент"]); got == secret || got != "••••••" {
 		t.Fatalf("report UUID label = %q, want fixed mask", got)
 	}
