@@ -51,6 +51,18 @@ func TestDocumentAndRegisterDateColumns(t *testing.T) {
 				t.Errorf("%s: got %d rows, want %d", tc.predicate, len(rows), tc.count)
 			}
 		}
+		// The join and grouped parameter filter use different date indexes in one SELECT.
+		t.Run("mixed join with grouped parameter", func(t *testing.T) {
+			filter := opts
+			filter.Params = map[string]any{"ДатаОтбора": time.Date(2026, 11, 1, 12, 0, 0, 0, time.FixedZone("UTC+3", 3*3600))}
+			c, err := query.Compile(from+"Д.Срок = Р.Срок ГДЕ (Р.Срок) = (&ДатаОтбора)", filter)
+			require.NoError(t, err)
+			got, _, err := query.Run(ctx, db, &c)
+			require.NoError(t, err, c.SQL)
+			require.Len(t, got, 1)
+			require.Equal(t, "09", got[0]["ключ"])
+		})
+
 		// Both matches and mismatches survive DISTINCT when the comparison is projected.
 		compiled, err := query.Compile("ВЫБРАТЬ РАЗЛИЧНЫЕ Д.Срок = Р.Срок КАК Совпали ИЗ Документ.Док КАК Д СОЕДИНЕНИЕ РегистрСведений.Сроки КАК Р ПО 1 = 1", opts)
 		require.NoError(t, err)
