@@ -13,6 +13,9 @@ if (!$Project) { $Project = $PSScriptRoot }
 $projectDir = (Resolve-Path -LiteralPath $Project).Path
 $oldExe = (Get-Item -LiteralPath $Previous).FullName
 $newExe = (Get-Item -LiteralPath $Candidate).FullName
+# .NET resolves a relative path against the process directory, which `cd` in a
+# PowerShell session does not change. Resolve it against $PWD up front.
+$OutputDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 $folder = Join-Path $OutputDirectory ('onebase-upgrade-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($folder)
 $folder = (Resolve-Path -LiteralPath $folder).Path

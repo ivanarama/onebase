@@ -7,7 +7,7 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -66,17 +66,14 @@ func newMobileLayoutBrowser(t *testing.T, executable string, startup ...mobileLa
 	// The startup regression uses this test binary as a delayed launcher of the
 	// real browser. Ordinary callers pass the browser executable without a prefix.
 	args = append(append([]string(nil), fixture.commandPrefix...), args...)
-	cmd := exec.CommandContext(processCtx, executable, args...) //nolint:gosec // closed browser allow-list, owned profile and loopback targets
-	cmd.Stdout, cmd.Stderr = log, log
-	cmd.Stdin = fixture.stdin
-	stopTree, err := startMobileBrowserProcess(cmd)
+	proc, err := startMobileBrowserProcess(processCtx, executable, args, fixture.stdin, log)
 	if err != nil {
 		stop()
 		_ = log.Close()
 		t.Fatalf("start browser: %v", err)
 	}
-	b := &mobileLayoutBrowser{exited: make(chan struct{}), logPath: logPath, stopTree: stopTree}
-	go func() { b.waitErr = cmd.Wait(); close(b.exited) }()
+	b := &mobileLayoutBrowser{exited: make(chan struct{}), logPath: logPath, stopTree: proc.stop}
+	go func() { b.waitErr = proc.wait(); close(b.exited) }()
 	t.Cleanup(func() {
 		defer stop()
 		defer func() { _ = log.Close() }()

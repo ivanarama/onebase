@@ -247,7 +247,7 @@ func (h *handler) cfgLoginData(r *http.Request, b *Base) map[string]any {
 	}
 	if db, dbErr := getAuthDB(r.Context(), b); dbErr == nil {
 		repo := auth.NewRepo(db)
-		if users, uErr := repo.ListForSelection(r.Context()); uErr == nil {
+		if users, uErr := repo.ListForLogin(r.Context()); uErr == nil {
 			var admins []*auth.User
 			for _, u := range users {
 				if u.IsAdmin {
