@@ -8,7 +8,7 @@ import (
 	"os/exec"
 )
 
-func startMobileBrowserProcess(cmd *exec.Cmd) (func() error, error) {
+func startMobileCommand(cmd *exec.Cmd) (func() error, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
