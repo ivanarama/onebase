@@ -501,7 +501,24 @@ func allSchemas() map[string]map[string]any {
 		"subsystem": navigationContainerSchema(false),
 		"journal":   looseNamedSchema("OneBase document journal"),
 		"scheduled": looseNamedSchema("OneBase scheduled job"),
-		"accounts":  looseNamedSchema("OneBase chart of accounts"),
+		"accounts": {
+			"$schema":  "https://json-schema.org/draft/2020-12/schema",
+			"title":    "OneBase chart of accounts",
+			"type":     "object",
+			"required": []string{"name"},
+			"properties": map[string]any{
+				"name": stringSchema("Имя плана счетов"), "title": stringSchema("Синоним"), "titles": stringMapSchema(),
+				"accounts": arrayOf(map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"code": map[string]any{"type": []string{"string", "number"}, "description": "Код счёта"},
+						"name": stringSchema("Наименование счёта"), "names": stringMapSchema(),
+						"kind": stringSchema("Вид счёта"), "parent": map[string]any{"type": []string{"string", "number"}, "description": "Код родительского счёта"},
+						"off_balance": boolSchema("Забалансовый счёт: заполняется только дебет или только кредит проводки"),
+					},
+				}),
+			},
+		},
 		"accountreg": fieldGroupSchema("OneBase accounting register", accountRegField, []string{"resources", "subconto"}, map[string]any{
 			"accounts": stringSchema("Имя плана счетов"),
 		}),
@@ -614,6 +631,10 @@ func managedFormSchema() map[string]any {
 			"kind":                stringSchema("Вид элемента формы"),
 			"data_path":           stringSchema("Путь к значению элемента"),
 			"equal_columns":       boolSchema("Равная ширина детей горизонтальной ГруппаФормы без scroll_x; по умолчанию false"),
+			"label_color":         stringSchema("CSS-цвет подписи ПолеВвода"),
+			"title_color":         stringSchema("CSS-цвет заголовка Страница и нижней черты активной закладки"),
+			"title_bold":          boolSchema("Жирный заголовок закладки Страница"),
+			"tab_titles_bold":     boolSchema("Жирные заголовки всех закладок СтраницыФормы"),
 			"header_background":   stringSchema("CSS-цвет фона шапки ТабличнаяЧасть, включая сетку, простую таблицу и таблицу значений"),
 			"header_border_color": stringSchema("CSS-цвет границы шапки ТабличнаяЧасть"),
 			"choice_folders":      boolSchema("Разрешить выбор элементов и групп иерархического справочника в ссылочном поле; по умолчанию false"),

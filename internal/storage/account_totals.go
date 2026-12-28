@@ -11,22 +11,20 @@ import (
 
 // Итоги бухрегистра (план 80): таблица итоги_акк_<name> хранит ПОМЕСЯЧНЫЕ обороты
 // Дт и Кт каждого ресурса по ключу (счёт, субконто1…N, месяц YYYY-MM). В отличие
-// от регистра накопления, где строка движения относится к одному кортежу
-// измерений, проводка бухрегистра затрагивает ДВА счёта: сумма идёт в дебет счётдт
-// и в кредит счёткт. Поэтому итоги строятся разворотом каждой проводки на две
-// половины (UNION ALL по счётдт и счёткт).
+// от регистра накопления, проводка бухрегистра учитывается отдельно на каждой
+// заполненной стороне. У забалансовой проводки заполнена только одна сторона.
 //
 // Сальдо счёта = Σ(Дт − Кт) по месяцам (зеркалит query.genAccountBalances, где
 // остаток = SUM(CASE WHEN счётдт THEN res ELSE −res)); обороты за период — Σ Дт /
 // Σ Кт по месяцам. Месяц-ключ совпадает по формату с time.Format("2006-01"),
 // поэтому границу момента можно вычислять в Go (общий helper monthKeyExpr).
 
-// accountTotalsDebitCol / accountTotalsCreditCol — колонки оборота ресурса по
+// AccountTotalsDebitCol / AccountTotalsCreditCol — колонки оборота ресурса по
 // дебету и кредиту в таблице итогов бухрегистра.
-func accountTotalsDebitCol(r metadata.Field) string {
+func AccountTotalsDebitCol(r metadata.Field) string {
 	return metadata.SQLIdent(accountTotalsDebitLogical(r))
 }
-func accountTotalsCreditCol(r metadata.Field) string {
+func AccountTotalsCreditCol(r metadata.Field) string {
 	return metadata.SQLIdent(accountTotalsCreditLogical(r))
 }
 
@@ -57,7 +55,7 @@ func CreateAccountTotalsSQL(d Dialect, ar *metadata.AccountRegister) string {
 	}
 	cols = append(cols, totalsMonthCol+" TEXT NOT NULL")
 	for _, r := range ar.Resources {
-		cols = append(cols, accountTotalsDebitCol(r)+" NUMERIC", accountTotalsCreditCol(r)+" NUMERIC")
+		cols = append(cols, AccountTotalsDebitCol(r)+" NUMERIC", AccountTotalsCreditCol(r)+" NUMERIC")
 	}
 	var sb strings.Builder
 	sb.WriteString("CREATE TABLE IF NOT EXISTS ")
@@ -94,7 +92,7 @@ func insertAccountTotalsSelectSQL(d Dialect, ar *metadata.AccountRegister, where
 	groupCols := append([]string{"счёт"}, subCols...)
 	groupCols = append(groupCols, totalsMonthCol)
 	for _, r := range ar.Resources {
-		dc, cc := accountTotalsDebitCol(r), accountTotalsCreditCol(r)
+		dc, cc := AccountTotalsDebitCol(r), AccountTotalsCreditCol(r)
 		insertCols = append(insertCols, dc, cc)
 		outerSel = append(outerSel, "SUM("+dc+") AS "+dc, "SUM("+cc+") AS "+cc)
 	}
@@ -104,7 +102,7 @@ func insertAccountTotalsSelectSQL(d Dialect, ar *metadata.AccountRegister, where
 		sel = append(sel, monthExpr+" AS "+totalsMonthCol)
 		for _, r := range ar.Resources {
 			col := metadata.ColumnName(r)
-			dc, cc := accountTotalsDebitCol(r), accountTotalsCreditCol(r)
+			dc, cc := AccountTotalsDebitCol(r), AccountTotalsCreditCol(r)
 			if debit {
 				sel = append(sel, col+" AS "+dc, "0 AS "+cc)
 			} else {
@@ -114,6 +112,8 @@ func insertAccountTotalsSelectSQL(d Dialect, ar *metadata.AccountRegister, where
 		q := "SELECT " + strings.Join(sel, ", ") + " FROM " + src
 		if where != "" {
 			q += " WHERE " + where
+		} else {
+			q += " WHERE " + acctCol + " IS NOT NULL"
 		}
 		return q
 	}
@@ -235,8 +235,8 @@ func (db *DB) recalcAccountTotalsInTx(ctx context.Context, ar *metadata.AccountR
 
 // distinctAccountTuples возвращает уникальные кортежи (счёт, субконто…),
 // затронутые проводками регистратора. Счёт берётся и из счётдт, и из счёткт —
-// проводка бьёт по обоим счетам. Значения берутся из самой таблицы акк_ (уже
-// нормализованы), что совпадает с ключом итогов.
+// пустая сторона забалансовой проводки своего кортежа не образует. Значения из акк_ уже
+// нормализованы и совпадают с ключом итогов.
 func (db *DB) distinctAccountTuples(ctx context.Context, ar *metadata.AccountRegister, recorderID any) ([][]any, error) {
 	d := db.dialect
 	table := metadata.AccountRegTableName(ar.Name)
@@ -245,8 +245,8 @@ func (db *DB) distinctAccountTuples(ctx context.Context, ar *metadata.AccountReg
 		subSel.WriteString(", ")
 		subSel.WriteString(c)
 	}
-	sql := "SELECT DISTINCT счётдт" + subSel.String() + " FROM " + table + " WHERE регистратор = " + d.Placeholder(1) +
-		" UNION SELECT DISTINCT счёткт" + subSel.String() + " FROM " + table + " WHERE регистратор = " + d.Placeholder(2)
+	sql := "SELECT DISTINCT счётдт" + subSel.String() + " FROM " + table + " WHERE регистратор = " + d.Placeholder(1) + " AND счётдт IS NOT NULL" +
+		" UNION SELECT DISTINCT счёткт" + subSel.String() + " FROM " + table + " WHERE регистратор = " + d.Placeholder(2) + " AND счёткт IS NOT NULL"
 	rows, err := db.Query(ctx, sql, recorderID, recorderID)
 	if err != nil {
 		return nil, err

@@ -26,7 +26,7 @@ func TestVT_AddCountTotal(t *testing.T) {
 	if got := vt.CallMethod("количество", nil); got != float64(2) {
 		t.Errorf("Количество: got %v", got)
 	}
-	if got := vt.CallMethod("итог", []any{"Сумма"}); got != float64(350) {
+	if got := vt.CallMethod("итог", []any{"Сумма"}); !equal(got, int64(350)) {
 		t.Errorf("Итог: got %v", got)
 	}
 }
@@ -96,7 +96,7 @@ func TestVT_Collapse(t *testing.T) {
 	}
 	// Стул: 3+2=5
 	row := vt.CallMethod("найти", []any{"Стул", "Товар"}).(*MapThis)
-	if got := row.Get("Количество"); got != float64(5) {
+	if got := row.Get("Количество"); !equal(got, int64(5)) {
 		t.Errorf("Свернуть сумма Стул: got %v", got)
 	}
 }

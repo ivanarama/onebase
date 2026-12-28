@@ -259,7 +259,7 @@ func detailPanelFieldForRow(f metadata.Field, row map[string]any,
 	}
 	if f.RefEntity != "" {
 		if _, _, isUUID := uuidFromValue(v); isUUID {
-			if label, found := detailPanelRowValue(row, f.Name+"_label"); found && fmtReportCell(label) != "" {
+			if label, found := detailPanelRowValue(row, f.Name+infoRegLabelSuffix); found && fmtReportCell(label) != "" {
 				v = label
 			}
 		}

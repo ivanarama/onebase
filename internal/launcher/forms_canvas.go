@@ -103,7 +103,7 @@ func renderCanvasElement(buf *bytes.Buffer, en *formdoc.ElementNode, selectedID 
 
 	case metadata.FormElementPages:
 		fmt.Fprintf(buf, `<div class="%s" data-node-id="%s" data-kind="%s"%s>`,
-			elWrapClass("fc-pages", id, selectedID), id, kind, layoutStyleAttr(el))
+			elWrapClass("fc-pages", id, selectedID), id, kind, groupStyleAttr(el))
 		for i, p := range en.Children {
 			renderPageDropZone(buf, id, i)
 			if p == nil || p.El == nil {
@@ -117,8 +117,8 @@ func renderCanvasElement(buf *bytes.Buffer, en *formdoc.ElementNode, selectedID 
 				continue
 			}
 			ptitle := html.EscapeString(canvasTitle(p.El.Name, p.El.TitleMap, p.El.Title))
-			fmt.Fprintf(buf, `<div class="%s" data-node-id="%s" data-kind="%s"%s><div class="fc-tab fc-pick">%s</div>`,
-				elWrapClass("fc-page", p.NodeID, selectedID), p.NodeID, html.EscapeString(string(p.El.Kind)), layoutStyleAttr(p.El), ptitle)
+			fmt.Fprintf(buf, `<div class="%s" data-node-id="%s" data-kind="%s"%s><div class="fc-tab fc-pick"%s>%s</div>`,
+				elWrapClass("fc-page", p.NodeID, selectedID), p.NodeID, html.EscapeString(string(p.El.Kind)), layoutStyleAttr(p.El), styleAttr(metadata.FormTabTitleCSS(el, p.El)), ptitle)
 			renderCanvasChildren(buf, p.NodeID, p.Children, selectedID)
 			buf.WriteString(`</div>`)
 		}
@@ -147,8 +147,8 @@ func renderCanvasElement(buf *bytes.Buffer, en *formdoc.ElementNode, selectedID 
 		if el.ReadOnly {
 			ro = " readonly"
 		}
-		fmt.Fprintf(buf, `<div class="%s fc-pick" data-node-id="%s" data-kind="%s"%s><label>%s%s</label><input type="text" disabled%s placeholder="%s"></div>`,
-			elCanvasClass("fc-field", id, selectedID, el), id, kind, layoutStyleAttr(el), title, req, ro, html.EscapeString(field))
+		fmt.Fprintf(buf, `<div class="%s fc-pick" data-node-id="%s" data-kind="%s"%s><label%s>%s%s</label><input type="text" disabled%s placeholder="%s"></div>`,
+			elCanvasClass("fc-field", id, selectedID, el), id, kind, layoutStyleAttr(el), styleAttr(metadata.FormFieldLabelCSS(el)), title, req, ro, html.EscapeString(field))
 
 	case metadata.FormElementCheckbox:
 		fmt.Fprintf(buf, `<div class="%s fc-pick" data-node-id="%s" data-kind="%s"%s><input type="checkbox" disabled> <span>%s</span></div>`,
@@ -271,10 +271,9 @@ type canvasElementInfo struct {
 	// Orientation — раскладка детей контейнера: ""/"vertical" или "horizontal".
 	Orientation  string `json:"orientation"`
 	EqualColumns bool   `json:"equalColumns"`
-	// Background — безопасный CSS-цвет фона ГруппаФормы и Кнопка. В модель передаётся
-	// исходное значение: панель редактирует YAML, а canvas/preview применяют
-	// его только через FormElementBackgroundCSS.
-	Background string `json:"background"`
+	// Панель редактирует исходное значение, холст и предпросмотр применяют FormElementBackgroundCSS.
+	Background         string `json:"background"`
+	SupportsBackground bool   `json:"supportsBackground"`
 	// События элемента (batch B1): имя события → имя процедуры в .form.os.
 	Events map[string]string `json:"events"`
 	// Набор значений Переключателя/ПолеСписка (batch C1).
@@ -343,6 +342,8 @@ func canvasModel(doc *formdoc.Doc) (map[string]canvasElementInfo, error) {
 				EqualColumns: el.EqualColumns,
 				Background:   el.Background,
 				View:         el.View,
+
+				SupportsBackground: metadata.FormElementSupportsBackground(el.Kind),
 			}
 			if el.TitleMap != nil {
 				info.TitleRU = el.TitleMap["ru"]

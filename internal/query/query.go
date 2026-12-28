@@ -1145,6 +1145,8 @@ type translator struct {
 	onSourceAliases map[int]string    // текущий источник ПО каждого SELECT
 	columnSources   map[int][]columnSource
 	textComparisons map[int]bool
+
+	registerDateOperands map[int]int
 }
 
 // pendingRefJoin — отложенный авто-JOIN с глубиной скобок своего SELECT-scope:
@@ -2173,6 +2175,8 @@ func (tr *translator) translateTypedFilterTokens(tokens []tok, fieldTypes map[st
 				lower := lowerFast(t.val)
 				if col, ok := tr.colMap[lower]; ok {
 					parts = append(parts, col)
+				} else if lit, ok := boolLiteralSQL(lower, dialectName(tr.opts.Dialect)); ok {
+					parts = append(parts, lit)
 				} else {
 					parts = append(parts, lower)
 				}
@@ -2421,6 +2425,11 @@ func (tr *translator) translateAccountFilter(ar *metadata.AccountRegister, token
 		set(lowerFast(col), "r."+col)
 		set(lowerFast(ar.Subconto[i].Name), "r."+col)
 	}
+	// Существующий отбор по одноимённому субконто сохраняет своё значение.
+	// Во внешнем ГДЕ колонка Забалансовый всегда относится к счёту.
+	if _, subconto := saved["забалансовый"]; !subconto {
+		set("забалансовый", "a.off_balance")
+	}
 	res := tr.translateFilterTokens(tokens)
 	for k, v := range saved {
 		if v == nil {
@@ -2513,7 +2522,7 @@ func (tr *translator) genAccountBalances(ar *metadata.AccountRegister, args [][]
 		resCols = append(resCols,
 			"COALESCE(SUM(CASE WHEN r.счётдт = a.code THEN r."+col+" ELSE 0 END),0) AS "+col+"_дт",
 			"COALESCE(SUM(CASE WHEN r.счёткт = a.code THEN r."+col+" ELSE 0 END),0) AS "+col+"_кт",
-			"COALESCE(SUM(CASE WHEN r.счётдт = a.code THEN r."+col+" ELSE -r."+col+" END),0) AS "+col+"остаток",
+			"COALESCE(SUM(CASE WHEN r.счётдт = r.счёткт THEN 0 WHEN r.счётдт = a.code THEN r."+col+" ELSE -r."+col+" END),0) AS "+col+"остаток",
 		)
 	}
 
@@ -2529,7 +2538,7 @@ func (tr *translator) genAccountBalances(ar *metadata.AccountRegister, args [][]
 
 	var sb strings.Builder
 	sb.WriteString("SELECT ")
-	sb.WriteString(selectList)
+	sb.WriteString(selectList + ", a.off_balance AS забалансовый")
 	sb.WriteString(" FROM _accounts a LEFT JOIN ")
 	sb.WriteString(table)
 	sb.WriteString(" r ON (r.счётдт = a.code OR r.счёткт = a.code)")
@@ -2562,7 +2571,7 @@ func (tr *translator) genAccountBalances(ar *metadata.AccountRegister, args [][]
 			sb.WriteString(")")
 		}
 	}
-	sb.WriteString(" GROUP BY a.code, a.name")
+	sb.WriteString(" GROUP BY a.code, a.name, a.off_balance")
 	if len(subGroup) > 0 {
 		sb.WriteString(", " + strings.Join(subGroup, ", "))
 	}
@@ -2602,8 +2611,8 @@ func (tr *translator) genAccountBalancesFromTotals(ar *metadata.AccountRegister)
 	if len(resCols) > 0 {
 		selectList += ", " + strings.Join(resCols, ", ")
 	}
-	sql := "SELECT " + selectList + " FROM _accounts a LEFT JOIN " + totals +
-		" t ON t.счёт = a.code WHERE " + tr.accountChartCond(ar, "a") + " GROUP BY a.code, a.name"
+	sql := "SELECT " + selectList + ", a.off_balance AS забалансовый FROM _accounts a LEFT JOIN " + totals +
+		" t ON t.счёт = a.code WHERE " + tr.accountChartCond(ar, "a") + " GROUP BY a.code, a.name, a.off_balance"
 	if len(subGroup) > 0 {
 		sql += ", " + strings.Join(subGroup, ", ")
 	}
@@ -2694,8 +2703,8 @@ func (tr *translator) genAccountBalancesFromTotalsAtMoment(ar *metadata.AccountR
 			", COALESCE(SUM(u." + dc + " - u." + cc + "),0) AS " + col + "остаток"
 	}
 	// Аргументы inner уже добавлены выше: условие на план стоит в тексте после него.
-	sql := "SELECT " + outer + " FROM _accounts a LEFT JOIN (" + inner + ") u ON u.счёт = a.code WHERE " +
-		tr.accountChartCond(ar, "a") + " GROUP BY a.code, a.name"
+	sql := "SELECT " + outer + ", a.off_balance AS забалансовый FROM _accounts a LEFT JOIN (" + inner + ") u ON u.счёт = a.code WHERE " +
+		tr.accountChartCond(ar, "a") + " GROUP BY a.code, a.name, a.off_balance"
 	if len(groupSub) > 0 {
 		sql += ", " + strings.Join(groupSub, ", ")
 	}
@@ -2817,8 +2826,8 @@ func (tr *translator) accountTurnoversOuter(ar *metadata.AccountRegister, subCol
 			", COALESCE(SUM(u." + col + "_кт),0) AS " + col + "_кт"
 	}
 	// Аргументы inner добавлены до вызова: условие на план стоит в тексте после него.
-	sql := "SELECT " + out + " FROM (" + inner + ") u JOIN _accounts a ON a.code = u.счёт AND " +
-		tr.accountChartCond(ar, "a") + " GROUP BY u.счёт, a.name"
+	sql := "SELECT " + out + ", a.off_balance AS забалансовый FROM (" + inner + ") u JOIN _accounts a ON a.code = u.счёт AND " +
+		tr.accountChartCond(ar, "a") + " GROUP BY u.счёт, a.name, a.off_balance"
 	if len(groupSub) > 0 {
 		sql += ", " + strings.Join(groupSub, ", ")
 	}
@@ -2861,7 +2870,7 @@ func (tr *translator) genAccountTurnovers(ar *metadata.AccountRegister, args [][
 
 	var sb strings.Builder
 	sb.WriteString("SELECT ")
-	sb.WriteString(selectList)
+	sb.WriteString(selectList + ", a.off_balance AS забалансовый")
 	sb.WriteString(" FROM _accounts a LEFT JOIN ")
 	sb.WriteString(table)
 	sb.WriteString(" r ON (r.счётдт = a.code OR r.счёткт = a.code)")
@@ -2896,7 +2905,7 @@ func (tr *translator) genAccountTurnovers(ar *metadata.AccountRegister, args [][
 			sb.WriteString(")")
 		}
 	}
-	sb.WriteString(" GROUP BY a.code, a.name")
+	sb.WriteString(" GROUP BY a.code, a.name, a.off_balance")
 	if len(subGroup) > 0 {
 		sb.WriteString(", " + strings.Join(subGroup, ", "))
 	}
@@ -2907,7 +2916,7 @@ func (tr *translator) genAccountTurnovers(ar *metadata.AccountRegister, args [][
 
 func (tr *translator) genBalances(reg *metadata.Register, args [][]tok) (string, string, error) {
 	tableName := metadata.RegisterTableName(reg.Name)
-	alias := "остатки_" + lowerFast(reg.Name)
+	alias := virtualAlias("balances", reg.Name)
 
 	// План 80: быстрый путь через предрасчитанные помесячные итоги вместо SUM по
 	// всей истории. Включается только когда заведомо эквивалентен on-the-fly:
@@ -3164,7 +3173,7 @@ func (tr *translator) genBalancesAndTurnoversFromTotals(reg *metadata.Register, 
 
 func (tr *translator) genTurnovers(reg *metadata.Register, args [][]tok) (string, string, error) {
 	tableName := metadata.RegisterTableName(reg.Name)
-	alias := "обороты_" + lowerFast(reg.Name)
+	alias := virtualAlias("turnovers", reg.Name)
 	d := dialectOrDefault(tr.opts.Dialect)
 	dims := dimCols(reg.Dimensions)
 	selDims := dimSelCols(reg.Dimensions)
@@ -3283,7 +3292,7 @@ func (tr *translator) filterPresent(tokens []tok) bool {
 
 func (tr *translator) genBalancesAndTurnovers(reg *metadata.Register, args [][]tok) (string, string, error) {
 	tableName := metadata.RegisterTableName(reg.Name)
-	alias := "остаткиоборотов_" + lowerFast(reg.Name)
+	alias := virtualAlias("balances_turnovers", reg.Name)
 	dims := dimCols(reg.Dimensions)
 	selDims := dimSelCols(reg.Dimensions)
 
@@ -3422,10 +3431,10 @@ func attributeAggCols(attrs []metadata.Field, dialect storage.Dialect) []string 
 // direction: "DESC" → СрезПоследних (last); "ASC" → СрезПервых (first).
 // For non-periodic info registers, DISTINCT semantics are unnecessary —
 // we just SELECT FROM the table with WHERE filter.
-func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, direction string, aliasPrefix string) (string, string, error) {
+func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, direction string, kind string) (string, string, error) {
 	d := dialectOrDefault(tr.opts.Dialect)
 	tableName := metadata.InfoRegTableName(ir.Name)
-	alias := aliasPrefix + lowerFast(ir.Name)
+	alias := virtualAlias(kind, ir.Name)
 	dims := dimCols(ir.Dimensions)
 	selDims := dimSelCols(ir.Dimensions)
 
@@ -3493,11 +3502,11 @@ func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, dire
 }
 
 func (tr *translator) genLastSlice(ir *metadata.InfoRegister, args [][]tok) (string, string, error) {
-	return tr.genInfoSlice(ir, args, "DESC", "срезпоследних_")
+	return tr.genInfoSlice(ir, args, "DESC", "last_slice")
 }
 
 func (tr *translator) genFirstSlice(ir *metadata.InfoRegister, args [][]tok) (string, string, error) {
-	return tr.genInfoSlice(ir, args, "ASC", "срезпервых_")
+	return tr.genInfoSlice(ir, args, "ASC", "first_slice")
 }
 
 // --- reference dimension auto-join ---
@@ -4646,6 +4655,9 @@ func (tr *translator) sqliteDateParamComparedToField(idx int) bool {
 // Выражения над датами сохраняют прежнюю трансляцию. Строковая граница
 // регистра нормализуется только в паре с time.Time в прямом BETWEEN.
 func (tr *translator) sqliteDateParamField(idx int) int {
+	if field, ok := tr.registerDateOperands[idx]; ok {
+		return field
+	}
 	if dialectOrDefault(tr.opts.Dialect).Name() != "sqlite" {
 		return -1
 	}
@@ -4733,27 +4745,33 @@ func (tr *translator) dateBoundaryParamAt(idx int) bool {
 }
 
 func (tr *translator) addSQLiteDateParam(name string, register bool) string {
-	layout := time.RFC3339
-	if register {
-		layout = time.RFC3339Nano
+	format := func(t time.Time) string {
+		if register {
+			return storage.SQLiteDateComparisonKey(t)
+		}
+		return t.UTC().Format(time.RFC3339)
 	}
 	var value any
+	if items, ok := tr.paramValues[name].([]any); ok {
+		return tr.addSQLiteDateList(items)
+	}
 	switch v := tr.paramValues[name].(type) {
 	case string:
-		value = v // RFC3339 проверен общим решением для BETWEEN.
+		value = v
+		if register {
+			// Строковая граница уже проверена в dateBoundaryParamAt.
+			t, _ := time.Parse(time.RFC3339Nano, v)
+			value = storage.SQLiteDateComparisonKey(t)
+		}
 	case time.Time:
-		value = v.UTC().Format(layout)
+		value = format(v)
 	case *time.Time:
 		if v != nil {
-			value = v.UTC().Format(layout)
+			value = format(*v)
 		}
 	}
 	tr.args = append(tr.args, value)
-	placeholder := dialectOrDefault(tr.opts.Dialect).Placeholder(len(tr.args))
-	if register {
-		return "ob_utc_datetime(" + placeholder + ")"
-	}
-	return placeholder
+	return dialectOrDefault(tr.opts.Dialect).Placeholder(len(tr.args))
 }
 
 // uuidParamComparedToStringField: на PostgreSQL параметр — строка, похожая на
@@ -4943,7 +4961,8 @@ func (tr *translator) sqliteRegisterDateComparisonAt(idx int) bool {
 			return true
 		}
 	}
-	return false
+	_, grouped := tr.registerDateOperands[idx]
+	return grouped
 }
 
 // registerFieldAt — поле в позиции idx принадлежит источнику-регистру: по
@@ -5014,8 +5033,13 @@ func (tr *translator) qualifyOwn(col, lower string) string {
 		return col
 	}
 	if len(tr.refDims) > 0 {
-		if _, owner, known := tr.columnTypeAt(idx, lower, ""); known && owner != "" {
-			return owner + "." + col
+		if _, source, known := tr.columnSourceAt(idx, lower, ""); known {
+			if source.qualifier != "" {
+				return source.qualifier + "." + col
+			}
+			if source.generatedAlias != "" {
+				return source.generatedAlias + "." + col
+			}
 		}
 	}
 	return col
@@ -6224,6 +6248,7 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 	tr.initSelectStates()
 	tr.assignRefJoinAliases()
 	tr.columnSources = indexColumnSources(tokens, opts, tr.sourceCtx)
+	tr.registerDateOperands = tr.indexRegisterDateParams()
 	tr.textComparisons = scalarTextComparisons(tokens, tr.sourceCtx)
 	tr.textEqIndex = positiveTextEqualities(tokens, tr.sourceCtx)
 	for {
@@ -7229,6 +7254,7 @@ func scalarFuncRewrites(dialect string) map[string]funcRewrite {
 	switch dialect {
 	case "sqlite":
 		m["нрег"] = rw("ob_lower(", ")")
+		m["врег"] = rw("ob_upper(", ")")
 		// Цел — усечение к нулю (как decimal.Truncate(0) в DSL). В SQLite
 		// CAST(x AS INTEGER) усекает к нулю.
 		m["цел"] = rw("CAST(", " AS INTEGER)")
@@ -7249,6 +7275,7 @@ func scalarFuncRewrites(dialect string) map[string]funcRewrite {
 		m["day"] = rw("CAST(strftime('%d',", ") AS INTEGER)")
 	default: // pg
 		m["нрег"] = rw("LOWER(", ")")
+		m["врег"] = rw("UPPER(", ")")
 		// Цел — усечение к нулю. В PG CAST(x AS INTEGER) округлял бы (half-even),
 		// поэтому берём TRUNC, которое усекает к нулю.
 		m["цел"] = rw("TRUNC(", ")")

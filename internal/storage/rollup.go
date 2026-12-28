@@ -21,6 +21,8 @@ const RollupRecorderType = "_СвёрткаБазы"
 
 // RollupOptions — параметры свёртки информационной базы.
 type RollupOptions struct {
+	// AuxAccount overrides the saved account during preview and is saved on commit.
+	AuxAccount string
 	// Date — дата свёртки D. Сворачиваются движения строго ДО начала дня D
 	// (period < D 00:00); опорные остатки пишутся на момент D 00:00; движения
 	// с period >= D 00:00 остаются нетронутыми.
@@ -164,6 +166,9 @@ func (db *DB) RollupPreview(ctx context.Context, regs []*metadata.Register, ents
 	if err != nil {
 		return rep, err
 	}
+	if err := db.validateRollupAux(ctx, includedAcc, opts.AuxAccount); err != nil {
+		return rep, err
+	}
 	includedInfo, err := selectRollupInfoRegs(infoRegs, opts.InfoRegisters)
 	if err != nil {
 		return rep, err
@@ -182,7 +187,7 @@ func (db *DB) RollupPreview(ctx context.Context, regs []*metadata.Register, ents
 		})
 	}
 	for _, ar := range includedAcc {
-		r, _, err := db.accountRegReport(ctx, ar, cutoff)
+		r, _, err := db.accountRegReport(ctx, ar, cutoff, opts.AuxAccount)
 		if err != nil {
 			return rep, err
 		}
@@ -296,6 +301,9 @@ func (db *DB) Rollup(ctx context.Context, regs []*metadata.Register, ents []*met
 	if err != nil {
 		return RollupReport{Cutoff: cutoff}, err
 	}
+	if err := db.validateRollupAux(ctx, includedAcc, opts.AuxAccount); err != nil {
+		return RollupReport{Cutoff: cutoff}, err
+	}
 	includedInfo, err := selectRollupInfoRegs(infoRegs, opts.InfoRegisters)
 	if err != nil {
 		return RollupReport{Cutoff: cutoff}, err
@@ -306,6 +314,11 @@ func (db *DB) Rollup(ctx context.Context, regs []*metadata.Register, ents []*met
 	rep := RollupReport{Cutoff: cutoff}
 
 	err = db.WithTx(ctx, func(ctx context.Context) error {
+		if aux := strings.TrimSpace(opts.AuxAccount); aux != "" {
+			if err := db.SaveRollupAuxAccount(ctx, aux); err != nil {
+				return err
+			}
+		}
 		if opts.DeleteDocuments {
 			// Жёсткий гейт по повисшим ссылкам: отказываем, если на удаляемые
 			// документы ссылаются СОХРАНЯЕМЫЕ записи (иначе ссылки повиснут).
@@ -330,7 +343,7 @@ func (db *DB) Rollup(ctx context.Context, regs []*metadata.Register, ents []*met
 		// Снимок остатков ДО (полные, без фильтра) — для пост-чека.
 		before := make(map[string][]map[string]any, len(included))
 		for _, reg := range included {
-			b, err := db.GetBalances(ctx, reg.Name, reg, RegFilter{})
+			b, err := db.balancesBefore(ctx, reg, time.Time{})
 			if err != nil {
 				return err
 			}
@@ -378,7 +391,7 @@ func (db *DB) Rollup(ctx context.Context, regs []*metadata.Register, ents []*met
 
 		// Пост-чек: полные остатки должны совпасть с зафиксированными ДО.
 		for _, reg := range included {
-			after, err := db.GetBalances(ctx, reg.Name, reg, RegFilter{})
+			after, err := db.balancesBefore(ctx, reg, time.Time{})
 			if err != nil {
 				return err
 			}
@@ -389,7 +402,7 @@ func (db *DB) Rollup(ctx context.Context, regs []*metadata.Register, ents []*met
 
 		// Регистры бухгалтерии: опорные проводки через вспомогательный счёт.
 		for _, ar := range includedAcc {
-			r, err := db.foldAccountReg(ctx, ar, cutoff)
+			r, err := db.foldAccountReg(ctx, ar, cutoff, opts.AuxAccount)
 			if err != nil {
 				return err
 			}
@@ -436,8 +449,8 @@ func (db *DB) countMovementsBefore(ctx context.Context, regName string, cutoff t
 
 // balancesBefore считает остатки регистра по движениям строго ДО cutoff
 // (period < cutoff), сгруппированные по измерениям. Знаковая сумма ресурсов —
-// идентично GetBalances, чтобы пост-чек и UI считали остатки одинаково. Нулевые
-// комбинации (все ресурсы ≈ 0) пропускаются — опорная строка им не нужна.
+// Без cutoff учитывается вся история для проверки равенства до и после свёртки. Нулевые
+// комбинации (все ресурсы нулевые) пропускаются — опорная строка им не нужна.
 func (db *DB) balancesBefore(ctx context.Context, reg *metadata.Register, cutoff time.Time) ([]map[string]any, error) {
 	d := db.dialect
 	table := metadata.RegisterTableName(reg.Name)
@@ -451,17 +464,26 @@ func (db *DB) balancesBefore(ctx context.Context, reg *metadata.Register, cutoff
 	}
 	for _, f := range reg.Resources {
 		col := metadata.ColumnName(f)
-		selectParts = append(selectParts, fmt.Sprintf(
-			"SUM(CASE WHEN вид_движения = 'Приход' THEN %s ELSE -%s END) AS %s", col, col, col))
+		expr := fmt.Sprintf("SUM(CASE WHEN вид_движения = 'Приход' THEN %s ELSE -%s END)", col, col)
+		if d.Name() == "sqlite" {
+			// Unary minus and the ordinary SUM result pass through REAL on SQLite.
+			// Keep both signs and the stored opening amount in decimal arithmetic.
+			expr = "ob_rollup_sum(" + col + ", вид_движения)"
+		}
+		selectParts = append(selectParts, expr)
 		resNames = append(resNames, f.Name)
 	}
 
-	q := fmt.Sprintf("SELECT %s FROM %s WHERE period < %s",
-		strings.Join(selectParts, ", "), table, d.Placeholder(1))
+	q := fmt.Sprintf("SELECT %s FROM %s", strings.Join(selectParts, ", "), table)
+	var args []any
+	if !cutoff.IsZero() {
+		q += " WHERE period < " + d.Placeholder(1)
+		args = append(args, cutoff)
+	}
 	if len(groupBy) > 0 {
 		q += " GROUP BY " + strings.Join(groupBy, ", ")
 	}
-	rows, err := db.Query(ctx, q, cutoff)
+	rows, err := db.Query(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("rollup balances %s: %w", reg.Name, err)
 	}
@@ -484,9 +506,9 @@ func (db *DB) balancesBefore(ctx context.Context, reg *metadata.Register, cutoff
 		}
 		nonZero := false
 		for i, name := range resNames {
-			v := normalizeNumber(dest[len(reg.Dimensions)+i])
+			v := toDecimal(dest[len(reg.Dimensions)+i])
 			row[name] = v
-			if absFloat(toFloat(v)) > 1e-9 {
+			if !v.IsZero() {
 				nonZero = true
 			}
 		}
@@ -499,21 +521,22 @@ func (db *DB) balancesBefore(ctx context.Context, reg *metadata.Register, cutoff
 }
 
 // balancesEqual сравнивает два набора остатков (как их возвращает GetBalances) по
-// комбинации измерений с допуском по ресурсам. Используется пост-чеком свёртки.
+// комбинации измерений с точным сравнением ресурсов. Используется пост-чеком свёртки.
 func balancesEqual(before, after []map[string]any, reg *metadata.Register) bool {
 	key := func(row map[string]any) string {
 		var parts []string
 		for _, f := range reg.Dimensions {
-			parts = append(parts, fmt.Sprintf("%v", row[f.Name]))
+			value := row[f.Name]
+			parts = append(parts, fmt.Sprintf("%T:%q", value, fmt.Sprint(value)))
 		}
 		return strings.Join(parts, "\x1f")
 	}
-	index := func(rows []map[string]any) map[string]map[string]float64 {
-		m := make(map[string]map[string]float64, len(rows))
+	index := func(rows []map[string]any) map[string]map[string]decimal.Decimal {
+		m := make(map[string]map[string]decimal.Decimal, len(rows))
 		for _, row := range rows {
-			res := make(map[string]float64, len(reg.Resources))
+			res := make(map[string]decimal.Decimal, len(reg.Resources))
 			for _, f := range reg.Resources {
-				res[f.Name] = toFloat(row[f.Name])
+				res[f.Name] = toDecimal(row[f.Name])
 			}
 			m[key(row)] = res
 		}
@@ -529,7 +552,7 @@ func balancesEqual(before, after []map[string]any, reg *metadata.Register) bool 
 			return false
 		}
 		for _, f := range reg.Resources {
-			if absFloat(bres[f.Name]-ares[f.Name]) > 1e-6 {
+			if !bres[f.Name].Equal(ares[f.Name]) {
 				return false
 			}
 		}
@@ -716,33 +739,67 @@ func (db *DB) SaveRollupAuxAccount(ctx context.Context, code string) error {
 	return err
 }
 
-// resolveAuxAccount определяет вспомогательный счёт для плана: настройка
+// Проверяем явный выбор до записи настройки и движений по всем выбранным планам.
+func (db *DB) validateRollupAux(ctx context.Context, regs []*metadata.AccountRegister, override string) error {
+	code := strings.TrimSpace(override)
+	if code == "" {
+		return nil
+	}
+	for _, ar := range regs {
+		if !db.balanceAccountExists(ctx, ar.Accounts, code) {
+			return fmt.Errorf("вспомогательный счёт %q отсутствует в плане %s или является забалансовым", code, ar.Accounts)
+		}
+	}
+	return nil
+}
+
+// resolveAuxAccount учитывает явный выбор без подстановки 000.
+// Без явного выбора определяет вспомогательный счёт для плана: настройка
 // rollup.aux_account (если задана и счёт есть в плане), иначе счёт с кодом «000».
-func (db *DB) resolveAuxAccount(ctx context.Context, plan string) (string, bool) {
-	if code := db.GetRollupAuxAccount(ctx); code != "" && db.accountExists(ctx, plan, code) {
+func (db *DB) resolveAuxAccount(ctx context.Context, plan, override string) (string, bool) {
+	if code := strings.TrimSpace(override); code != "" {
+		return code, db.balanceAccountExists(ctx, plan, code)
+	}
+	if code := db.GetRollupAuxAccount(ctx); code != "" && db.balanceAccountExists(ctx, plan, code) {
 		return code, true
 	}
-	if db.accountExists(ctx, plan, "000") {
+	if db.balanceAccountExists(ctx, plan, "000") {
 		return "000", true
 	}
 	return "", false
 }
 
-func (db *DB) accountExists(ctx context.Context, plan, code string) bool {
+func (db *DB) balanceAccountExists(ctx context.Context, plan, code string) bool {
 	d := db.dialect
 	var one int
 	err := db.QueryRow(ctx, fmt.Sprintf(
-		"SELECT 1 FROM _accounts WHERE plan = %s AND code = %s", d.Placeholder(1), d.Placeholder(2)),
+		"SELECT 1 FROM _accounts WHERE plan = %s AND code = %s AND NOT off_balance", d.Placeholder(1), d.Placeholder(2)),
 		plan, code).Scan(&one)
 	return err == nil
 }
 
-func (db *DB) countAccountMovementsBefore(ctx context.Context, regName string, cutoff time.Time) (int, error) {
+// Свёртка читает прежние движения, но записывает опорные по текущему плану.
+// Если признак счёта меняли после проведения, нельзя менять корреспонденцию
+// сворачиваемых записей: такая история требует явного переноса.
+func (db *DB) accountMovementsBefore(ctx context.Context, ar *metadata.AccountRegister, cutoff time.Time) (int, bool, error) {
+	d := db.dialect
+	q := fmt.Sprintf(`SELECT COUNT(*),
+		COUNT(CASE WHEN r.счётдт IS NOT NULL AND r.счёткт IS NOT NULL THEN 1 END) > 0,
+		COUNT(CASE WHEN dt.off_balance <> (r.счёткт IS NULL)
+		             OR kt.off_balance <> (r.счётдт IS NULL) THEN 1 END) > 0
+		FROM %s r
+		LEFT JOIN _accounts dt ON dt.plan = %s AND dt.code = r.счётдт
+		LEFT JOIN _accounts kt ON kt.plan = %s AND kt.code = r.счёткт
+		WHERE r.period < %s`, metadata.AccountRegTableName(ar.Name), d.Placeholder(1), d.Placeholder(2), d.Placeholder(3))
 	var n int
-	err := db.QueryRow(ctx, fmt.Sprintf(
-		"SELECT COUNT(*) FROM %s WHERE period < %s",
-		metadata.AccountRegTableName(regName), db.dialect.Placeholder(1)), cutoff).Scan(&n)
-	return n, err
+	var needsAux, invalid bool
+	if err := db.QueryRow(ctx, q, ar.Accounts, ar.Accounts, cutoff).Scan(&n, &needsAux, &invalid); err != nil {
+		return 0, false, err
+	}
+	if invalid {
+		return 0, false, fmt.Errorf("свёртка бухрегистра %s: признак забалансового счёта не соответствует сохранённым проводкам", ar.Name)
+	}
+	return n, needsAux, nil
 }
 
 // accountOpeningRows строит опорные проводки по остаткам счетов до cutoff: для
@@ -751,6 +808,10 @@ func (db *DB) countAccountMovementsBefore(ctx context.Context, regName string, c
 // исходных движений). Вспомогательный счёт пропускается.
 func (db *DB) accountOpeningRows(ctx context.Context, ar *metadata.AccountRegister, aux string, cutoff time.Time) ([]map[string]any, error) {
 	bal, err := db.AccountBalances(ctx, ar.Name, ar.Accounts, cutoff.Add(-time.Second), ar.Resources, ar.Subconto)
+	if err != nil {
+		return nil, err
+	}
+	flags, err := db.chartAccountOffBalance(ctx, ar.Accounts)
 	if err != nil {
 		return nil, err
 	}
@@ -769,8 +830,12 @@ func (db *DB) accountOpeningRows(ctx context.Context, ar *metadata.AccountRegist
 			}
 			sub[col] = v
 		}
-		dtRow := map[string]any{"счётдт": code, "счёткт": aux}
-		ktRow := map[string]any{"счётдт": aux, "счёткт": code}
+		dtRow := map[string]any{"счётдт": code}
+		ktRow := map[string]any{"счёткт": code}
+		if !flags[code] {
+			dtRow["счёткт"] = aux
+			ktRow["счётдт"] = aux
+		}
 		for k, v := range sub {
 			dtRow[k] = v
 			ktRow[k] = v
@@ -805,15 +870,18 @@ func (db *DB) accountOpeningRows(ctx context.Context, ar *metadata.AccountRegist
 
 // accountRegReport — отчёт по бухрегистру для предпросмотра (без записи).
 // Возвращает также построенные опорные строки (переиспользуются при свёртке).
-func (db *DB) accountRegReport(ctx context.Context, ar *metadata.AccountRegister, cutoff time.Time) (RollupRegReport, []map[string]any, error) {
+func (db *DB) accountRegReport(ctx context.Context, ar *metadata.AccountRegister, cutoff time.Time, override string) (RollupRegReport, []map[string]any, error) {
 	rep := RollupRegReport{Name: ar.Name}
-	folded, err := db.countAccountMovementsBefore(ctx, ar.Name, cutoff)
+	folded, needsAux, err := db.accountMovementsBefore(ctx, ar, cutoff)
 	if err != nil {
 		return rep, nil, err
 	}
 	rep.FoldedMovements = folded
-	aux, ok := db.resolveAuxAccount(ctx, ar.Accounts)
-	if !ok {
+	aux, ok := db.resolveAuxAccount(ctx, ar.Accounts, override)
+	if !ok && strings.TrimSpace(override) != "" {
+		return rep, nil, fmt.Errorf("недоступен вспомогательный счёт %q", override)
+	}
+	if !ok && needsAux {
 		rep.Note = "пропущен: нет вспомогательного счёта (задайте rollup.aux_account или счёт 000)"
 		return rep, nil, nil
 	}
@@ -828,12 +896,12 @@ func (db *DB) accountRegReport(ctx context.Context, ar *metadata.AccountRegister
 // foldAccountReg сворачивает один бухрегистр: пишет опорные проводки, удаляет
 // движения до cutoff, проверяет неизменность остатков (кроме вспомогательного
 // счёта-абсорбера) — иначе ошибка и откат всей транзакции.
-func (db *DB) foldAccountReg(ctx context.Context, ar *metadata.AccountRegister, cutoff time.Time) (RollupRegReport, error) {
-	rep, rows, err := db.accountRegReport(ctx, ar, cutoff)
+func (db *DB) foldAccountReg(ctx context.Context, ar *metadata.AccountRegister, cutoff time.Time, override string) (RollupRegReport, error) {
+	rep, rows, err := db.accountRegReport(ctx, ar, cutoff, override)
 	if err != nil || rep.Note != "" {
 		return rep, err // пропущен (нет вспомогательного счёта) либо ошибка
 	}
-	aux, _ := db.resolveAuxAccount(ctx, ar.Accounts)
+	aux, _ := db.resolveAuxAccount(ctx, ar.Accounts, override)
 	before, err := db.AccountBalances(ctx, ar.Name, ar.Accounts, cutoff, ar.Resources, ar.Subconto)
 	if err != nil {
 		return rep, err

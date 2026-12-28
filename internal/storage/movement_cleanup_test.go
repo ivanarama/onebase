@@ -102,7 +102,7 @@ func snapshotCleanupState(t *testing.T, f cleanupFixture) cleanupState {
 		},
 		{
 			fmt.Sprintf("SELECT COUNT(*), COALESCE(SUM(%s), 0), COALESCE(SUM(%s), 0) FROM %s",
-				accountTotalsDebitCol(f.accountReg.Resources[0]), accountTotalsCreditCol(f.accountReg.Resources[0]),
+				AccountTotalsDebitCol(f.accountReg.Resources[0]), AccountTotalsCreditCol(f.accountReg.Resources[0]),
 				metadata.AccountRegTotalsTableName(f.accountReg.Name)),
 			[]any{&state.accountTotalsRows, &state.accountTotalsDebit, &state.accountTotalsCredit},
 		},
