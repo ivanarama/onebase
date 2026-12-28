@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -64,8 +65,20 @@ func FormatYAMLBytes(data []byte) ([]byte, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return data, nil
 	}
+	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var node yaml.Node
-	if err := yaml.Unmarshal(data, &node); err != nil {
+	if err := dec.Decode(&node); err != nil {
+		if err == io.EOF {
+			return data, nil
+		}
+		return nil, err
+	}
+	// Never replace a stream with just its first document.
+	var extra yaml.Node
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return nil, errors.New("форматирование нескольких YAML-документов в одном файле не поддерживается")
+		}
 		return nil, err
 	}
 	if issues := configyaml.TruncatedNumericTypes(&node); len(issues) > 0 {
