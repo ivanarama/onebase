@@ -383,6 +383,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 				"ActivePresetID":     rs.ActivePresetID,
 				"ActivePreset":       activePreset,
 				"ReportCols":         cols,
+				"ReportRowCount":     fmt.Sprint(len(rows)),
 				"QueryWarning":       queryWarning,
 			})
 			return
@@ -422,6 +423,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 			"ActivePresetID":     rs.ActivePresetID,
 			"ActivePreset":       activePreset,
 			"ReportCols":         cols,
+			"ReportRowCount":     fmt.Sprint(len(rows)),
 			"QueryWarning":       queryWarning,
 		})
 		return
@@ -446,6 +448,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		"ActivePresetID":     rs.ActivePresetID,
 		"ActivePreset":       activePreset,
 		"ReportCols":         cols,
+		"ReportRowCount":     fmt.Sprint(len(rows)),
 		"QueryWarning":       queryWarning,
 	})
 }
