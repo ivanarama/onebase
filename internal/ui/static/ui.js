@@ -3966,6 +3966,7 @@ function addTpRow(tpName, fields, numFields, idx, tbodyOverride, virtualFields, 
   var refMeta = (obTPRefMeta()[tpName]) || {};
   var enumLabels = (obTPEnumLabels()[tpName]) || {};
   var enumOrder = (obTPEnumOrder()[tpName]) || {};
+  var numberSteps = JSON.parse(tbody.getAttribute('data-tp-number-steps') || '{}');
   var bools = Array.isArray(boolFields) ? boolFields : [];
   var choiceContexts={};try{choiceContexts=JSON.parse(tbody.getAttribute("data-tp-choice")||"{}")||{};}catch(e){}
   var dates = Array.isArray(dateFields) ? dateFields : [];
@@ -4052,6 +4053,7 @@ function addTpRow(tpName, fields, numFields, idx, tbodyOverride, virtualFields, 
       inp.name = 'tp.' + tpName + '.' + idx + '.' + fn;
       if (numFields.indexOf(fn) !== -1) {
         inp.type = 'number';
+        if (Object.prototype.hasOwnProperty.call(numberSteps, fn)) inp.step = numberSteps[fn];
         inp.setAttribute('data-tp-num', fn);
         inp.setAttribute('data-ob-tp-recalc', '');
       } else if (dates.indexOf(fn) !== -1) {

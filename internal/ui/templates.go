@@ -412,6 +412,23 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 			}
 			return strings.Join(names, ",")
 		},
+		"tpNumberSteps": func(fields []metadata.Field) map[string]string {
+			steps := make(map[string]string)
+			for _, f := range fields {
+				if f.Type != metadata.FieldTypeNumber {
+					continue
+				}
+				switch {
+				case f.Scale > 0:
+					steps[f.Name] = fmt.Sprintf("1e-%d", f.Scale)
+				case f.Length > 0:
+					steps[f.Name] = "1"
+				default:
+					steps[f.Name] = "any"
+				}
+			}
+			return steps
+		},
 		"numberFieldNamesCSV": func(fields []metadata.Field) string {
 			names := make([]string, 0, len(fields))
 			for _, f := range fields {
@@ -2821,7 +2838,8 @@ const tplForm = `
     {{range .Fields}}<th>{{.DisplayName $.Lang}}</th>{{end}}
     <th style="width:40px"></th>
   </tr></thead>
-  <tbody id="tp-body-{{$tpName}}">
+  {{$steps := tpNumberSteps .Fields}}
+  <tbody id="tp-body-{{$tpName}}" data-tp-number-steps="{{jsJSON $steps}}">
   {{$existingRows := index $.TablePartRows $tpName}}
   {{range $i, $row := $existingRows}}
     <tr tabindex="-1" aria-selected="false">
@@ -2840,7 +2858,7 @@ const tplForm = `
           </div>
         {{else if eq (str .Type) "number"}}
           <input type="number" name="tp.{{$tpName}}.{{$i}}.{{$fn}}" value="{{index $row $fn}}"
-            data-tp-num="{{$fn}}" data-ob-tp-recalc{{if $tpReadOnly}} disabled{{end}}>
+            step="{{index $steps $fn}}" data-tp-num="{{$fn}}" data-ob-tp-recalc{{if $tpReadOnly}} disabled{{end}}>
         {{else if isEnum (str .Type)}}
           {{/* Перечисление — список, а не свободный текст (#1010): руками в
                ячейке набирали строку, и опечатка молча ломала прикладные
