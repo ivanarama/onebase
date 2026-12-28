@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -740,6 +742,19 @@ func TestAPIV2_ListEnvelopePageAndFilter(t *testing.T) {
 	}
 	if resp.Meta.Total != 2 || resp.Meta.Page != 2 || resp.Meta.Limit != 1 || resp.Meta.TotalPages != 2 {
 		t.Fatalf("bad meta: %+v", resp.Meta)
+	}
+
+	maxInt := strconv.Itoa(math.MaxInt)
+	for _, tc := range []struct{ query, want string }{
+		{"limit=2&page=" + maxInt, "invalid page"},
+		{"limit=1&offset=" + maxInt, "invalid offset"},
+	} {
+		r := reqWithEntity("GET", "/api/v2/catalog/Товар?"+tc.query, nil, map[string]string{"name": "Товар"}, nil)
+		w := httptest.NewRecorder()
+		h.listObjectsV2(metadata.KindCatalog).ServeHTTP(w, r)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), tc.want) {
+			t.Errorf("%s: expected 400 %s, got %d: %s", tc.query, tc.want, w.Code, w.Body.String())
+		}
 	}
 }
 

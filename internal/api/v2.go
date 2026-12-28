@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -468,7 +469,7 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			return
 		}
 
-		offset, ok := reportPageOffset(page, limit)
+		offset, ok := pageOffsetV2(page, limit)
 		if !ok {
 			writeError(w, http.StatusBadRequest, "invalid page", "", 0)
 			return
@@ -504,8 +505,8 @@ func (h *handler) runReportV2() http.HandlerFunc {
 	}
 }
 
-func reportPageOffset(page, limit int) (int, bool) {
-	if page <= 0 || limit <= 0 || page-1 > int(^uint(0)>>1)/limit {
+func pageOffsetV2(page, limit int) (int, bool) {
+	if page <= 0 || limit <= 0 || page-1 > math.MaxInt/limit {
 		return 0, false
 	}
 	return (page - 1) * limit, true
@@ -605,26 +606,45 @@ func writeJSONV2(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func parseRestListParamsV2(r *http.Request) (storage.ListParams, int, error) {
-	q := r.URL.Query()
-	limit, err := parsePositiveInt(q.Get("limit"), restDefaultLimit)
+func parseListPagingV2(q url.Values) (limit, offset, page int, err error) {
+	limit, err = parsePositiveInt(q.Get("limit"), restDefaultLimit)
 	if err != nil {
-		return storage.ListParams{}, 0, errors.New("invalid limit")
+		return 0, 0, 0, errInvalidLimit
 	}
 	if limit > restMaxLimit {
 		limit = restMaxLimit
 	}
-	page, err := parsePositiveInt(q.Get("page"), 1)
+	page, err = parsePositiveInt(q.Get("page"), 1)
 	if err != nil {
-		return storage.ListParams{}, 0, errors.New("invalid page")
+		return 0, 0, 0, errInvalidPage
 	}
-	offset := (page - 1) * limit
 	if q.Get("offset") != "" {
 		offset, err = parseNonNegativeInt(q.Get("offset"), 0)
-		if err != nil {
-			return storage.ListParams{}, 0, errors.New("invalid offset")
+		if err != nil || offset/limit == math.MaxInt {
+			return 0, 0, 0, errInvalidOffset
 		}
-		page = offset/limit + 1
+		return limit, offset, offset/limit + 1, nil
+	}
+	offset, ok := pageOffsetV2(page, limit)
+	if !ok {
+		return 0, 0, 0, errInvalidPage
+	}
+	return limit, offset, page, nil
+}
+
+// Ошибки разбора запроса — значениями, а не fmt.Errorf на месте: текст уходит
+// клиенту в теле ответа и не должен зависеть от порядка ключей в map.
+var (
+	errInvalidLimit  = restBadRequest("invalid limit")
+	errInvalidPage   = restBadRequest("invalid page")
+	errInvalidOffset = restBadRequest("invalid offset")
+)
+
+func parseRestListParamsV2(r *http.Request) (storage.ListParams, int, error) {
+	q := r.URL.Query()
+	limit, offset, page, err := parseListPagingV2(q)
+	if err != nil {
+		return storage.ListParams{}, 0, err
 	}
 	params := storage.ListParams{
 		Filters: parseRestFiltersV2(r),
