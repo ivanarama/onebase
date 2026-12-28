@@ -127,12 +127,58 @@ func TestMain_PrintsCoverageReport(t *testing.T) {
 	}
 }
 
-func TestMain_DuplicateLocaleKeys(t *testing.T) {
+func TestMain_GatesAllInternalPackages(t *testing.T) {
 	root := t.TempDir()
-	for _, dir := range []string{"ui", "launcher", "storage", "dsl", "query", "entityservice", "project", "i18n/locales/machine"} {
-		if err := os.MkdirAll(filepath.Join(root, "internal", dir), 0700); err != nil {
+	write := func(path, data string) {
+		t.Helper()
+		full := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(full, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.org/test")
+	write("internal/i18n/locales/machine/en.json", "{}")
+	write("internal/webassets/monaco/editor.js", `T(".quick-input-list")`)
+	write("internal/ui/static/ui.js", `T("Меню")`)
+	write("internal/excel/import.go", `package excel
+ var errBook = i18nerr.New("Ошибка книги")`)
+	write("internal/version/minimum.go", `package version
+ var warning = i18nerr.Errorf("Версия %s", v)`)
+	write("internal/newpkg/nested/file.go", `package nested
+ var errNew = i18nerr.Wrapf(err, "Новый пакет")`)
+	write("internal/excel/import_test.go", `package excel
+ var testErr = i18nerr.New("Только тест")`)
+	run := func(dict string) (string, error) {
+		t.Helper()
+		write("internal/i18n/locales/en.json", dict)
+		cmd := exec.Command(os.Args[0]) //nolint:gosec // Запускаем этот же тестовый бинарь в режиме CLI.
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), runMainEnv+"=1")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	out, err := run("{}")
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		t.Fatalf("expected missing translations, got %v\n%s", err, out)
+	}
+	for _, key := range []string{"Ошибка книги", "Версия %s", "Новый пакет", "Меню"} {
+		if !strings.Contains(out, key) {
+			t.Errorf("missing %q in report:\n%s", key, out)
+		}
+	}
+	if out, err := run(`{"Меню":"Menu","Ошибка книги":"Workbook error","Версия %s":"Version %s","Новый пакет":"New package"}`); err != nil {
+		t.Fatalf("all production keys translated: %v\n%s", err, out)
+	}
+}
+
+func TestMain_DuplicateLocaleKeys(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "internal", "i18n", "locales", "machine"), 0700); err != nil {
+		t.Fatal(err)
 	}
 	write := func(path, data string) {
 		t.Helper()

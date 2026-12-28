@@ -1,9 +1,6 @@
-// i18ncheck — проверка покрытия i18n: собирает все {{t $.Lang "..."}}
-// из шаблонов в internal/ui и internal/launcher, а также Go-ключи
-// i18nerr.New/Errorf/Wrapf и tr()/s.tr() в нескольких пакетах движка;
-// сверяет с JSON-словарями в internal/i18n/locales и сообщает о ключах,
-// которых нет ни в одной локали (кроме ru.json, который служит индексом
-// языков — T() для ru возвращает ключ как есть).
+// i18ncheck собирает ключи переводов из Go-кода и шаблонов во всём internal,
+// а также из скриптов интерфейса и лаунчера. Для каждого ключа нужен перевод в en.json,
+// поскольку английский служит запасным языком для остальных локалей.
 //
 // Запуск: go run ./tools/i18ncheck
 // Exit 1 — если найдены непереведённые ключи (используется pre-commit-хуком).
@@ -60,19 +57,7 @@ func main() {
 	if err != nil {
 		fail(err.Error())
 	}
-	keys, err := collectKeys(root, []string{
-		"internal/ui",
-		"internal/launcher",
-		"internal/storage",
-		"internal/dsl",
-		"internal/query",
-		"internal/entityservice",
-		// internal/project — ошибки загрузки конфигурации: их читает пользователь
-		// в окне «не удалось запустить базу», а гейт сюда не заглядывал, и
-		// первый же i18nerr-ключ отсюда уехал бы в интерфейс по-русски на всех
-		// языках.
-		"internal/project",
-	})
+	keys, err := collectKeys(root, []string{"internal"})
 	if err != nil {
 		fail(err.Error())
 	}
@@ -178,6 +163,10 @@ func repoRoot() (string, error) {
 }
 
 func collectKeys(root string, subdirs []string) ([]string, error) {
+	// В сторонних скриптах (например, Monaco) T может создавать DOM-элементы.
+	// Проверяем JavaScript только там, где T обращается к словарю OneBase.
+	uiPrefix := filepath.Join(root, "internal", "ui") + string(filepath.Separator)
+	launcherPrefix := filepath.Join(root, "internal", "launcher") + string(filepath.Separator)
 	seen := map[string]struct{}{}
 	for _, sub := range subdirs {
 		base := filepath.Join(root, filepath.FromSlash(sub))
@@ -194,6 +183,7 @@ func collectKeys(root string, subdirs []string) ([]string, error) {
 			// вендоринг пропускаем: своих ключей там нет, а регулярка по
 			// сжатому файлу даёт мусор.
 			isJS := strings.HasSuffix(path, ".js") &&
+				(strings.HasPrefix(path, uiPrefix) || strings.HasPrefix(path, launcherPrefix)) &&
 				!strings.HasSuffix(path, ".min.js") &&
 				!strings.HasSuffix(path, "_behavior_test.js")
 			if !isGo && !isJS {
