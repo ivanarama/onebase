@@ -4,7 +4,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ivantit66/onebase/internal/project"
 	"github.com/ivantit66/onebase/internal/storage"
@@ -159,5 +161,61 @@ func TestRunTests_FilterByName(t *testing.T) {
 	}
 	if !res.OK() {
 		t.Fatal("прогон только PassTest должен быть OK")
+	}
+}
+
+func TestRunTests_ExchangeInTransactionContinues(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("config/app.yaml", "name: exchange-test\nversion: '0.1'\n")
+	write("catalogs/Товар.yaml", "name: Товар\nfields:\n  - {name: Наименование, type: string}\n")
+	write("exchange/Обмен.yaml", "name: Обмен\nconflict: by_time\ncontent:\n  - Справочник.Товар\nnodes:\n  - {code: hub, name: Центр, role: hub}\n  - {code: a, name: Филиал, role: spoke}\n")
+	for name, stmt := range map[string]string{
+		"AExport": "Пакет = ПланыОбмена.Обмен.ВыгрузитьИзменения(\"a\");",
+		"BImport": "Итог = ПланыОбмена.Обмен.ЗагрузитьПакет(\"{}\");",
+		"CNext":   "Утверждать.Равно(1, 1, \"ok\");",
+	} {
+		write("processors/"+name+".yaml", "kind: test\nname: "+name+"\n")
+		write("src/"+strings.ToLower(name)+".proc.os", "Процедура Выполнить()\n"+stmt+"\nКонецПроцедуры\n")
+	}
+	proj, err := project.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proj.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	db, err := storage.ConnectSQLite(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Migrate(ctx, proj.Entities); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.EnsureExchangeSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	res, err := RunTests(ctx, proj, db, TestRunOptions{Isolation: IsolationTransaction})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"AExport", "BImport"} {
+		c := caseByName(res, name)
+		if c == nil || c.Err == nil || !strings.Contains(c.Err.Error(), "операция плана обмена внутри транзакции недоступна") {
+			t.Errorf("%s: %+v", name, c)
+		}
+	}
+	if c := caseByName(res, "CNext"); c == nil || !c.OK() || c.Passed != 1 {
+		t.Fatalf("next test: %+v", c)
 	}
 }
