@@ -54,10 +54,15 @@ form:
         readonly: true
         reference_page: %s
 `, attrs, tc.path, tc.page))
-					out, err := runCheckCmd(t, runCheck, dir, map[string]string{"json": "true"})
+					out, err := runCheckCmd(t, runCheck, dir, map[string]string{"json": "true", "lint": "true"})
 					var result configcheck.Result
 					if e := json.Unmarshal([]byte(out), &result); e != nil {
 						t.Fatalf("check --json: %v\n%s", e, out)
+					}
+					for _, warning := range result.Warnings {
+						if warning.Code == "metadata.unvalidated-key" && strings.Contains(warning.Message, "reference_page") {
+							t.Fatalf("reference_page reported as unknown: %+v", warning)
+						}
 					}
 					if tc.want == "" {
 						if err != nil || !result.OK || result.Total != 0 {
