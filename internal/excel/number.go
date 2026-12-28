@@ -49,7 +49,11 @@ func ExactNumber(text string) (float64, bool) {
 	if err != nil {
 		return 0, false
 	}
-	normalized := decimal.New(coeff, int32(order+1-int64(len(significant))))
+	exponent := order + 1 - int64(len(significant))
+	if exponent < math.MinInt32 || exponent > math.MaxInt32 {
+		return 0, false
+	}
+	normalized := decimal.New(coeff, int32(exponent))
 	f := normalized.InexactFloat64()
 	if f < 2.2251e-308 || f > 9.99999999999999e307 || !decimal.NewFromFloat(f).Equal(normalized) {
 		return 0, false
