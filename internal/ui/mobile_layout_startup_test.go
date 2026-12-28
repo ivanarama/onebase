@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -64,26 +63,32 @@ func TestMobileLayoutBrowserStartupBudget(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 135*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, executable, "-test.run=^TestMobileLayoutStartupFailure$") //nolint:gosec // exact current test executable and fixed test name
-			cmd.Env = append(os.Environ(), "OB_LAYOUT_STARTUP_FAILURE="+mode)
-			var output bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &output, &output
+			t.Setenv("OB_LAYOUT_STARTUP_FAILURE", mode)
+			output, err := os.CreateTemp(t.TempDir(), "fixture")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := output.Close(); err != nil {
+					t.Errorf("close startup fixture output: %v", err)
+				}
+			}()
 			start := time.Now()
-			stopTree, err := startMobileBrowserProcess(cmd)
+			proc, err := startMobileBrowserProcess(ctx, executable, []string{"-test.run=^TestMobileLayoutStartupFailure$"}, nil, output)
 			if err != nil {
 				t.Fatal(err)
 			}
 			// The fixture owns its browser tree; this outer owner also bounds the
 			// whole fixture if a regression prevents its cleanup from returning.
 			done := make(chan error, 1)
-			go func() { done <- cmd.Wait() }()
+			go func() { done <- proc.wait() }()
 			select {
 			case err = <-done:
-				if stopErr := stopTree(); stopErr != nil {
+				if stopErr := proc.stop(); stopErr != nil {
 					t.Errorf("stop startup fixture: %v", stopErr)
 				}
 			case <-ctx.Done():
-				_ = stopTree()
+				_ = proc.stop()
 				select {
 				case <-done:
 				case <-time.After(5 * time.Second):
@@ -91,7 +96,12 @@ func TestMobileLayoutBrowserStartupBudget(t *testing.T) {
 				}
 				t.Fatalf("startup fixture exceeded its outer deadline: %v", ctx.Err())
 			}
-			elapsed, text := time.Since(start), output.String()
+			elapsed := time.Since(start)
+			data, readErr := os.ReadFile(output.Name()) //nolint:gosec // test-owned temporary file
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			text := string(data)
 			if err == nil {
 				t.Fatalf("unready browser unexpectedly succeeded:\n%s", text)
 			}
