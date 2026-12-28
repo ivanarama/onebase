@@ -1,9 +1,15 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/ivantit66/onebase/internal/dsl/loader"
+	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/stretchr/testify/require"
 )
 
 func TestExampleSnippet_Aliases(t *testing.T) {
@@ -52,4 +58,24 @@ func TestExampleKindsSorted(t *testing.T) {
 			t.Fatalf("example kind %q not listed in %v", want, kinds)
 		}
 	}
+}
+
+func TestExamplesFormLoadsAsManagedForm(t *testing.T) {
+	output, err := captureStdout(t, func() error {
+		return runExamples(examplesCmd, []string{"form"})
+	})
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "пример.form.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(output), 0600))
+	form, err := loader.NewManagedFormLoader().LoadFormFile(path, "ЗаказПокупателя")
+	require.NoError(t, err)
+	require.Equal(t, "ЗаказПокупателя", form.EntityName)
+	require.Equal(t, "ФормаОбъекта", form.Name)
+	require.Equal(t, "object", form.Kind)
+	require.True(t, form.IsManaged())
+	require.Len(t, form.Elements, 3)
+	require.Equal(t, "Объект.Дата", form.Elements[0].DataPath)
+	require.Equal(t, "Объект.Контрагент", form.Elements[1].DataPath)
+	require.Equal(t, metadata.FormElementTablePart, form.Elements[2].Kind)
+	require.Equal(t, "Объект.Товары", form.Elements[2].DataPath)
 }
