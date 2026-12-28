@@ -1140,11 +1140,12 @@ type translator struct {
 	derivedAs           map[int]string    // позиция закрывающей скобки → отложенный AS простой ссылки
 	mainRef             mainRefSource     // главный источник запроса: чья ссылка стоит за голым «Ссылка»
 
-	joinedRefs      []joinedRefSource // ссылочные поля присоединённых источников (#1385)
-	pendingRefJoins []pendingRefJoin  // авто-JOIN присоединённых источников ждут конца ПО
-	onSourceAliases map[int]string    // текущий источник ПО каждого SELECT
-	columnSources   map[int][]columnSource
-	textComparisons map[int]bool
+	joinedRefs       []joinedRefSource // ссылочные поля присоединённых источников (#1385)
+	pendingRefJoins  []pendingRefJoin  // авто-JOIN присоединённых источников ждут конца ПО
+	onSourceAliases  map[int]string    // текущий источник ПО каждого SELECT
+	columnSources    map[int][]columnSource
+	textComparisons  map[int]bool
+	mixedDateColumns map[int]bool // direct SQLite comparisons between object and register dates
 
 	registerDateOperands map[int]int
 }
@@ -2175,6 +2176,8 @@ func (tr *translator) translateTypedFilterTokens(tokens []tok, fieldTypes map[st
 				lower := lowerFast(t.val)
 				if col, ok := tr.colMap[lower]; ok {
 					parts = append(parts, col)
+				} else if lit, ok := boolLiteralSQL(lower, dialectName(tr.opts.Dialect)); ok {
+					parts = append(parts, lit)
 				} else {
 					parts = append(parts, lower)
 				}
@@ -2423,6 +2426,11 @@ func (tr *translator) translateAccountFilter(ar *metadata.AccountRegister, token
 		set(lowerFast(col), "r."+col)
 		set(lowerFast(ar.Subconto[i].Name), "r."+col)
 	}
+	// Существующий отбор по одноимённому субконто сохраняет своё значение.
+	// Во внешнем ГДЕ колонка Забалансовый всегда относится к счёту.
+	if _, subconto := saved["забалансовый"]; !subconto {
+		set("забалансовый", "a.off_balance")
+	}
 	res := tr.translateFilterTokens(tokens)
 	for k, v := range saved {
 		if v == nil {
@@ -2534,7 +2542,7 @@ func (tr *translator) genAccountBalances(ar *metadata.AccountRegister, args [][]
 
 	var sb strings.Builder
 	sb.WriteString("SELECT ")
-	sb.WriteString(selectList)
+	sb.WriteString(selectList + ", a.off_balance AS забалансовый")
 	sb.WriteString(" FROM _accounts a LEFT JOIN ")
 	sb.WriteString(table)
 	sb.WriteString(" r ON (r.счётдт = a.code OR r.счёткт = a.code)")
@@ -2567,7 +2575,7 @@ func (tr *translator) genAccountBalances(ar *metadata.AccountRegister, args [][]
 			sb.WriteString(")")
 		}
 	}
-	sb.WriteString(" GROUP BY a.code, a.name")
+	sb.WriteString(" GROUP BY a.code, a.name, a.off_balance")
 	if len(subGroup) > 0 {
 		sb.WriteString(", " + strings.Join(subGroup, ", "))
 	}
@@ -2607,8 +2615,8 @@ func (tr *translator) genAccountBalancesFromTotals(ar *metadata.AccountRegister)
 	if len(resCols) > 0 {
 		selectList += ", " + strings.Join(resCols, ", ")
 	}
-	sql := "SELECT " + selectList + " FROM _accounts a LEFT JOIN " + totals +
-		" t ON t.счёт = a.code WHERE " + tr.accountChartCond(ar, "a") + " GROUP BY a.code, a.name"
+	sql := "SELECT " + selectList + ", a.off_balance AS забалансовый FROM _accounts a LEFT JOIN " + totals +
+		" t ON t.счёт = a.code WHERE " + tr.accountChartCond(ar, "a") + " GROUP BY a.code, a.name, a.off_balance"
 	if len(subGroup) > 0 {
 		sql += ", " + strings.Join(subGroup, ", ")
 	}
@@ -2699,8 +2707,8 @@ func (tr *translator) genAccountBalancesFromTotalsAtMoment(ar *metadata.AccountR
 			", COALESCE(SUM(u." + dc + " - u." + cc + "),0) AS " + col + "остаток"
 	}
 	// Аргументы inner уже добавлены выше: условие на план стоит в тексте после него.
-	sql := "SELECT " + outer + " FROM _accounts a LEFT JOIN (" + inner + ") u ON u.счёт = a.code WHERE " +
-		tr.accountChartCond(ar, "a") + " GROUP BY a.code, a.name"
+	sql := "SELECT " + outer + ", a.off_balance AS забалансовый FROM _accounts a LEFT JOIN (" + inner + ") u ON u.счёт = a.code WHERE " +
+		tr.accountChartCond(ar, "a") + " GROUP BY a.code, a.name, a.off_balance"
 	if len(groupSub) > 0 {
 		sql += ", " + strings.Join(groupSub, ", ")
 	}
@@ -2822,8 +2830,8 @@ func (tr *translator) accountTurnoversOuter(ar *metadata.AccountRegister, subCol
 			", COALESCE(SUM(u." + col + "_кт),0) AS " + col + "_кт"
 	}
 	// Аргументы inner добавлены до вызова: условие на план стоит в тексте после него.
-	sql := "SELECT " + out + " FROM (" + inner + ") u JOIN _accounts a ON a.code = u.счёт AND " +
-		tr.accountChartCond(ar, "a") + " GROUP BY u.счёт, a.name"
+	sql := "SELECT " + out + ", a.off_balance AS забалансовый FROM (" + inner + ") u JOIN _accounts a ON a.code = u.счёт AND " +
+		tr.accountChartCond(ar, "a") + " GROUP BY u.счёт, a.name, a.off_balance"
 	if len(groupSub) > 0 {
 		sql += ", " + strings.Join(groupSub, ", ")
 	}
@@ -2866,7 +2874,7 @@ func (tr *translator) genAccountTurnovers(ar *metadata.AccountRegister, args [][
 
 	var sb strings.Builder
 	sb.WriteString("SELECT ")
-	sb.WriteString(selectList)
+	sb.WriteString(selectList + ", a.off_balance AS забалансовый")
 	sb.WriteString(" FROM _accounts a LEFT JOIN ")
 	sb.WriteString(table)
 	sb.WriteString(" r ON (r.счётдт = a.code OR r.счёткт = a.code)")
@@ -2901,7 +2909,7 @@ func (tr *translator) genAccountTurnovers(ar *metadata.AccountRegister, args [][
 			sb.WriteString(")")
 		}
 	}
-	sb.WriteString(" GROUP BY a.code, a.name")
+	sb.WriteString(" GROUP BY a.code, a.name, a.off_balance")
 	if len(subGroup) > 0 {
 		sb.WriteString(", " + strings.Join(subGroup, ", "))
 	}
@@ -4942,9 +4950,12 @@ func (tr *translator) dateFieldAt(idx int) bool {
 	return tr.colTypes[lowerFast(tr.tokens[idx].val)] == metadata.FieldTypeDate
 }
 
-// Оборачиваем только поле того же прямого сравнения, чей параметр получил
-// ob_utc_datetime. SELECT/ORDER BY и сравнения строк не меняют представление.
+// Общий ключ даты нужен при прямом сравнении регистра с параметром-моментом
+// или с датой объекта, записанной в другом формате SQLite.
 func (tr *translator) sqliteRegisterDateComparisonAt(idx int) bool {
+	if tr.mixedDateColumns[idx] {
+		return true
+	}
 	if !tr.dateFieldAt(idx) || !tr.registerFieldAt(idx) {
 		return false
 	}
@@ -6244,6 +6255,10 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 	tr.initSelectStates()
 	tr.assignRefJoinAliases()
 	tr.columnSources = indexColumnSources(tokens, opts, tr.sourceCtx)
+	hasRegister := len(opts.InfoRegs)+len(opts.Registers)+len(opts.AccountRegs) > 0
+	if hasRegister && len(opts.Entities) > 0 && dialectOrDefault(opts.Dialect).Name() == "sqlite" {
+		tr.mixedDateColumns = tr.sqliteMixedDateColumns()
+	}
 	tr.registerDateOperands = tr.indexRegisterDateParams()
 	tr.textComparisons = scalarTextComparisons(tokens, tr.sourceCtx)
 	tr.textEqIndex = positiveTextEqualities(tokens, tr.sourceCtx)
@@ -6750,6 +6765,9 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 					tr.aliases[lower] = struct{}{}
 					tr.emit(lower)
 				} else if tr.section == sectionFrom && !prevDot {
+					if tr.mixedDateColumns[tr.pos-1] {
+						lower = "ob_utc_datetime(" + lower + ")"
+					}
 					tr.emit(lower)
 				} else if lower == "подобно" && tr.prevEndsOperand() && (tr.section == sectionWhere || tr.section == sectionHaving) {
 					// «ПОДОБНО» в позиции оператора сравнения — шаблон LIKE,
