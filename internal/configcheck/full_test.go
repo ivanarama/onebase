@@ -1,6 +1,7 @@
 package configcheck
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -115,4 +116,28 @@ func TestRunFullReportsMalformedRole(t *testing.T) {
 		}
 	}
 	t.Fatalf("malformed role was not reported: %+v", res.Issues)
+}
+
+func TestRunFullCleansTemporarySchemaFiles(t *testing.T) {
+	dir := t.TempDir()
+	mkFile(t, filepath.Join(dir, "catalogs", "items.yaml"), "name: Items\nfields:\n  - {name: Name, type: string}\n")
+	tmp := t.TempDir()
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(key, tmp)
+	}
+	// A different database's migration lock must survive every check.
+	const other = "onebase_check_other.db.onebase.migrate.lock"
+	mkFile(t, filepath.Join(tmp, other), "keep")
+	for i := 1; i <= 3; i++ {
+		if res := RunFull(dir); !res.OK {
+			t.Fatalf("check %d: %+v", i, res.Issues)
+		}
+		entries, err := os.ReadDir(tmp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 1 || entries[0].Name() != other {
+			t.Errorf("check %d: unexpected temporary files: %v", i, entries)
+		}
+	}
 }
