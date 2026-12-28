@@ -3,6 +3,8 @@ package gengen
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -21,7 +23,7 @@ func TestCopyDir(t *testing.T) {
 
 	dst := t.TempDir()
 
-	if err := copyDir(src, dst); err != nil {
+	if _, err := copyDir(src, dst); err != nil {
 		t.Fatalf("copyDir() error: %v", err)
 	}
 
@@ -46,7 +48,7 @@ func TestCopyDir_NoOverwrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := copyDir(src, dst); err != nil {
+	if _, err := copyDir(src, dst); err != nil {
 		t.Fatalf("copyDir() error: %v", err)
 	}
 
@@ -103,5 +105,40 @@ func TestGenerator_Generate_WithTemplate(t *testing.T) {
 
 	if _, err := os.Stat(filepath.Join(dst, "config", "app.yaml")); err != nil {
 		t.Error("template was not generated")
+	}
+}
+
+func TestGenerateAddons(t *testing.T) {
+	src := t.TempDir()
+	addon := filepath.Join(src, "addons", "Inventory")
+	if err := os.MkdirAll(addon, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(addon, "inventory.yaml"), []byte("name: Inventory"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g := &Generator{OutputDir: filepath.Join(t.TempDir(), "out")}
+	err := g.Generate(src, []string{"Inventory", "Typo", "Missing"})
+	if err == nil || !strings.Contains(err.Error(), "Typo") || !strings.Contains(err.Error(), "Missing") {
+		t.Fatalf("expected all unknown addons, got %v", err)
+	}
+	if _, err := os.Stat(g.OutputDir); !os.IsNotExist(err) {
+		t.Fatalf("output touched before validation: %v", err)
+	}
+
+	if err := g.Generate(src, []string{"Inventory", "Inventory"}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(g.AppliedAddons, []string{"Inventory"}) {
+		t.Fatalf("applied: %v", g.AppliedAddons)
+	}
+	if _, err := os.Stat(filepath.Join(g.OutputDir, "inventory.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Generate(src, []string{"Inventory"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.AppliedAddons) != 0 {
+		t.Fatalf("reported skipped files: %v", g.AppliedAddons)
 	}
 }

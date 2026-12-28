@@ -128,14 +128,18 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 	outf("✓ Проект сгенерирован в %s\n", outDir)
 	outf("  Домен: %s\n", result.Domain)
 	outf("  Шаблон: %s\n", result.Template)
-	if len(genAddons) > 0 {
-		outf("  Аддоны: %v\n", genAddons)
-	}
+	reportAppliedAddons(gen.AppliedAddons)
 	outf("\nЗапуск:\n")
 	absPath, _ := filepath.Abs(outDir)
 	outf("  onebase run --project %s --sqlite %s.db\n", absPath, result.Domain)
 
 	return nil
+}
+
+func reportAppliedAddons(addons []string) {
+	if len(addons) > 0 {
+		outf("  Аддоны: %v\n", addons)
+	}
 }
 
 // runGenerateMerge adds entities from a template to an existing project.
@@ -166,15 +170,17 @@ func runGenerateMerge(outDir string, result *gengen.AnalyzeResult) error {
 	// 4. Build a ResolvedManifest from the "after" state and compute delta
 	//    This is a simplified approach — we compare before vs after
 	//    to show what was actually added.
-	reportMergeDiff(existing, after, result, outDir)
+	reportMergeDiff(existing, after, result, outDir, gen.AppliedAddons)
 
 	return nil
 }
 
 // reportMergeDiff compares two manifests and prints what was added.
-func reportMergeDiff(before, after *gengen.ExistingManifest, result *gengen.AnalyzeResult, outDir string) {
+func reportMergeDiff(before, after *gengen.ExistingManifest, result *gengen.AnalyzeResult, outDir string, addons []string) {
 	outf("✓ Сущности добавлены в %s\n", result.Domain)
-	outf("  Домен: %s\n\n", result.Domain)
+	outf("  Домен: %s\n", result.Domain)
+	reportAppliedAddons(addons)
+	outln("")
 
 	// New catalogs
 	for name := range after.Catalogs {
