@@ -105,7 +105,7 @@ func singleSelectStart(tokens []tok) (int, bool) {
 		if t.kind != tIdent {
 			continue
 		}
-		if kw, isKW := sqlKW(t.val); isKW && kw == "SELECT" {
+		if kw, isKW := sqlKeywordAt(tokens, i); isKW && kw == "SELECT" {
 			count++
 			if start < 0 {
 				start = i
@@ -131,7 +131,7 @@ func topLevelFrom(tokens []tok, start int) int {
 			if depth != 0 {
 				continue
 			}
-			if kw, isKW := sqlKW(tokens[i].val); isKW && kw == "FROM" {
+			if kw, isKW := sqlKeywordAt(tokens, i); isKW && kw == "FROM" {
 				return i
 			}
 		}
@@ -207,7 +207,7 @@ func parseProjectionItem(item []tok) (ProjectionColumn, []string) {
 		if depth != 0 {
 			continue
 		}
-		if kw, isKW := sqlKW(item[i].val); isKW && kw == "AS" {
+		if kw, isKW := sqlKeywordAt(item, i); isKW && kw == "AS" {
 			if item[i+1].kind == tIdent {
 				alias = lowerFast(item[i+1].val)
 			}
@@ -257,7 +257,7 @@ func simpleFieldPath(item []tok) ([]string, bool) {
 		if t.kind != tIdent {
 			return nil, false
 		}
-		if _, isKW := sqlKW(t.val); isKW {
+		if _, isKW := sqlKeywordAt(item, i); isKW {
 			return nil, false
 		}
 		path = append(path, t.val)
@@ -274,7 +274,7 @@ func identifiersIn(item []tok) []string {
 		if t.kind != tIdent {
 			continue
 		}
-		if _, isKW := sqlKW(t.val); isKW {
+		if _, isKW := sqlKeywordAt(item, i); isKW {
 			continue
 		}
 		if i+1 < len(item) && item[i+1].kind == tLParen {
@@ -321,7 +321,7 @@ func collectUnmaskableTail(tokens []tok, from int) ([]string, []int) {
 		default:
 			continue
 		}
-		if kw, isKW := sqlKW(t.val); isKW {
+		if kw, isKW := sqlKeywordAt(tokens, i); isKW {
 			if depth == 0 {
 				switch kw {
 				case "FROM":
