@@ -8,6 +8,7 @@ package compose
 // одинаково.
 
 import (
+	"context"
 	"sort"
 	"strconv"
 	"strings"
@@ -65,18 +66,29 @@ func ComposeCross(rows []Row, spec report.Composition, ev Evaluator) (*CrossResu
 
 // ComposeCrossN — ComposeCross с явным потолком строк (как ComposeN).
 func ComposeCrossN(rows []Row, spec report.Composition, ev Evaluator, maxRows int) (*CrossResult, error) {
-	rows = alignRowKeys(rows, spec)
+	return ComposeCrossContext(context.Background(), rows, spec, ev, maxRows)
+}
+
+// ComposeCrossContext stops building the result when the request ends.
+func ComposeCrossContext(ctx context.Context, rows []Row, spec report.Composition, ev Evaluator, maxRows int) (*CrossResult, error) {
+	rows = alignRowKeys(ctx, rows, spec)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	res := &CrossResult{Columns: spec.Columns, RowCount: len(rows)}
 	if maxRows > 0 && len(rows) > maxRows {
 		rows = rows[:maxRows]
 		res.Capped = true
 		res.RowCount = maxRows
 	}
-	wc := &warnCollector{}
-	res.Cols = crossColumns(rows, spec)
+	wc := &warnCollector{ctx: ctx}
+	res.Cols = crossColumns(rows, spec, wc)
 	res.Rows = buildCrossRows(rows, spec, 0, ev, wc)
 	res.RowTotal = crossCells(rows, spec, ev, wc)
 	res.Warnings = wc.msgs
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return res, nil
 }
 
@@ -129,10 +141,13 @@ func comparePaths(a, b []any) int {
 
 // crossColumns собирает уникальные пути колонок в порядке появления и
 // разворачивает их в список CrossCol (путь × каждый показатель).
-func crossColumns(rows []Row, spec report.Composition) []CrossCol {
+func crossColumns(rows []Row, spec report.Composition, wc *warnCollector) []CrossCol {
 	seen := map[string]bool{}
 	var paths [][]any
 	for _, r := range rows {
+		if wc.stopped() {
+			return nil
+		}
 		p := colPath(r, spec)
 		k := pathKey(p)
 		if !seen[k] {
@@ -148,7 +163,13 @@ func crossColumns(rows []Row, spec report.Composition) []CrossCol {
 	})
 	cols := make([]CrossCol, 0, len(paths)*len(spec.Measures))
 	for _, p := range paths {
+		if wc.stopped() {
+			return nil
+		}
 		for mi, m := range spec.Measures {
+			if wc.stopped() {
+				return nil
+			}
 			cols = append(cols, CrossCol{Path: p, Measure: m.Field, MeasureIdx: mi})
 		}
 	}
@@ -167,6 +188,9 @@ func buildCrossRows(rows []Row, spec report.Composition, level int, ev Evaluator
 	var order []any
 	buckets := map[any][]Row{}
 	for _, r := range rows {
+		if wc.stopped() {
+			return nil
+		}
 		k := normalizeGroupKey(r[field])
 		if _, ok := buckets[k]; !ok {
 			order = append(order, k)
@@ -175,6 +199,9 @@ func buildCrossRows(rows []Row, spec report.Composition, level int, ev Evaluator
 	}
 	out := make([]*CrossRow, 0, len(order))
 	for _, k := range order {
+		if wc.stopped() {
+			return nil
+		}
 		cells, styles := crossAgg(buckets[k], spec, ev, wc)
 		cr := &CrossRow{
 			Field:  field,
@@ -245,6 +272,9 @@ func crossAgg(rows []Row, spec report.Composition, ev Evaluator, wc *warnCollect
 	paths := map[string][]any{}
 	var pathOrder []string
 	for _, r := range rows {
+		if wc.stopped() {
+			return nil, nil
+		}
 		p := colPath(r, spec)
 		k := pathKey(p)
 		if _, ok := byPath[k]; !ok {
@@ -256,12 +286,18 @@ func crossAgg(rows []Row, spec report.Composition, ev Evaluator, wc *warnCollect
 	cells := map[string]any{}
 	var styles map[string]report.CellStyle
 	for _, k := range pathOrder {
+		if wc.stopped() {
+			return nil, nil
+		}
 		sub := byPath[k]
 		// agg — field-keyed: служит для вычисления Expr и условий оформления.
 		agg, values := aggregate(sub, spec.Measures, ev, wc)
 		st := evalStyles(agg, spec, ev, wc)
 		p := paths[k]
 		for mi, m := range spec.Measures {
+			if wc.stopped() {
+				return nil, nil
+			}
 			ck := colKey(p, mi)
 			cells[ck] = values[mi]
 			if len(st) == 0 {

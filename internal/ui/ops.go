@@ -92,6 +92,20 @@ func (l *operationLimiter) acquire(ctx context.Context, kind string, limit int) 
 	}
 }
 
+// BeginReport shares the database's report.run budget with REST.
+func (s *Server) BeginReport(r *http.Request, name string) (context.Context, int, func(string, int), bool) {
+	ctx, finish, ok := s.beginOperation(r, opReportRun, name)
+	if !ok {
+		return ctx, 0, nil, false
+	}
+	return ctx, s.cfg.Limits.ReportMaxRows, func(status string, rows int) {
+		if ctx.Err() != nil {
+			status = operationStatus(ctx, ctx.Err())
+		}
+		finish(status, rows, false)
+	}, true
+}
+
 type operationFinish func(status string, rows int, truncated bool, extra ...slog.Attr)
 
 func (s *Server) beginOperation(r *http.Request, kind, name string) (context.Context, operationFinish, bool) {

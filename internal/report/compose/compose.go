@@ -3,6 +3,7 @@
 package compose
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"sort"
@@ -49,7 +50,10 @@ type Result struct {
 // warnCollector копит дедуплицированные предупреждения компоновки. Одно и то же
 // выражение вычисляется для каждой группы/подытога/итога — без дедупликации
 // предупреждение повторялось бы десятки раз. nil-приёмник безопасен (no-op).
+func (w *warnCollector) stopped() bool { return w != nil && w.ctx != nil && w.ctx.Err() != nil }
+
 type warnCollector struct {
+	ctx  context.Context
 	seen map[string]bool
 	msgs []string
 }
@@ -89,17 +93,28 @@ func Compose(rows []Row, spec report.Composition, ev Evaluator) (*Result, error)
 }
 
 func ComposeN(rows []Row, spec report.Composition, ev Evaluator, maxRows int) (*Result, error) {
-	rows = alignRowKeys(rows, spec)
+	return ComposeContext(context.Background(), rows, spec, ev, maxRows)
+}
+
+// ComposeContext stops building the result when the request ends.
+func ComposeContext(ctx context.Context, rows []Row, spec report.Composition, ev Evaluator, maxRows int) (*Result, error) {
+	rows = alignRowKeys(ctx, rows, spec)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	res := &Result{RowCount: len(rows)}
 	if maxRows > 0 && len(rows) > maxRows {
 		rows = rows[:maxRows]
 		res.Capped = true
 		res.RowCount = maxRows
 	}
-	wc := &warnCollector{}
+	wc := &warnCollector{ctx: ctx}
 	res.Groups = buildGroups(rows, spec, 0, ev, wc)
 	res.Grand, res.GrandValues = aggregate(rows, spec.Measures, ev, wc)
 	res.Warnings = wc.msgs
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return res, nil
 }
 
@@ -110,7 +125,7 @@ func ComposeN(rows []Row, spec report.Composition, ev Evaluator, maxRows int) (*
 // доступ row[field] не находил бы данные и все строки схлопывались бы в одну
 // пустую группу с нулевыми итогами. Исходные ключи сохраняются. Согласуется с
 // тем, что DSL OneBase регистронезависим.
-func alignRowKeys(rows []Row, spec report.Composition) []Row {
+func alignRowKeys(ctx context.Context, rows []Row, spec report.Composition) []Row {
 	targets := map[string]bool{}
 	add := func(s string) {
 		if s != "" {
@@ -150,6 +165,9 @@ func alignRowKeys(rows []Row, spec report.Composition) []Row {
 	}
 	out := make([]Row, len(rows))
 	for i, r := range rows {
+		if ctx.Err() != nil {
+			return nil
+		}
 		nr := make(Row, len(r)+len(targets))
 		for k, v := range r {
 			nr[k] = v
@@ -170,6 +188,9 @@ func buildGroups(rows []Row, spec report.Composition, level int, ev Evaluator, w
 	var order []any
 	buckets := map[any][]Row{}
 	for _, r := range rows {
+		if wc.stopped() {
+			return nil
+		}
 		k := normalizeGroupKey(r[field])
 		if _, ok := buckets[k]; !ok {
 			order = append(order, k)
@@ -178,6 +199,9 @@ func buildGroups(rows []Row, spec report.Composition, level int, ev Evaluator, w
 	}
 	groups := make([]*Group, 0, len(order))
 	for _, k := range order {
+		if wc.stopped() {
+			return nil
+		}
 		gr := &Group{
 			Field: field,
 			Key:   k,
@@ -190,6 +214,9 @@ func buildGroups(rows []Row, spec report.Composition, level int, ev Evaluator, w
 		// detail-строки (раньше итогу было доступно только множество мер).
 		styleRow := make(Row, len(gr.Subtotals)+1)
 		for k, v := range gr.Subtotals {
+			if wc.stopped() {
+				return nil
+			}
 			styleRow[k] = v
 		}
 		styleRow[field] = gr.Key
@@ -213,6 +240,9 @@ func evalStyles(row Row, spec report.Composition, ev Evaluator, wc *warnCollecto
 	}
 	var styles map[string]report.CellStyle
 	for _, rule := range spec.Conditional {
+		if wc.stopped() {
+			return nil
+		}
 		if _, done := styles[rule.Field]; done {
 			continue // первое сработавшее правило на целевое поле
 		}
@@ -237,6 +267,9 @@ func evalStyles(row Row, spec report.Composition, ev Evaluator, wc *warnCollecto
 func buildDetails(rows []Row, spec report.Composition, ev Evaluator, wc *warnCollector) []DetailRow {
 	out := make([]DetailRow, 0, len(rows))
 	for _, r := range rows {
+		if wc.stopped() {
+			return nil
+		}
 		out = append(out, DetailRow{Values: r, Styles: evalStyles(r, spec, ev, wc)})
 	}
 	sortDetails(out, spec)
@@ -398,7 +431,7 @@ func normalizeGroupKey(v any) any {
 // Строки выравниваются по spec (alignRowKeys) — поэтому field и поля мер
 // находятся регистронезависимо, как и в основном своде.
 func GroupByField(rows []Row, spec report.Composition, field string, ev Evaluator) (keys []any, subtotals map[any]map[string]any) {
-	rows = alignRowKeys(rows, spec)
+	rows = alignRowKeys(context.Background(), rows, spec)
 	buckets := map[any][]Row{}
 	for _, r := range rows {
 		k := normalizeGroupKey(r[field])
@@ -420,10 +453,13 @@ func aggregate(rows []Row, measures []report.Measure, ev Evaluator, wc *warnColl
 	values := make([]any, len(measures))
 	// Первый проход: обычные показатели (не вычисляемые).
 	for i, m := range measures {
+		if wc.stopped() {
+			return nil, nil
+		}
 		if m.Expr != "" {
 			continue // вычисляемые — во второй проход
 		}
-		values[i] = aggMeasure(rows, m)
+		values[i] = aggregateMeasure(rows, m, wc)
 		out[m.Field] = values[i]
 	}
 	// Второй проход: вычисляемые показатели. Порядок определяется зависимостями
@@ -433,11 +469,17 @@ func aggregate(rows []Row, measures []report.Measure, ev Evaluator, wc *warnColl
 	if len(cyclic) > 0 {
 		names := make([]string, len(cyclic))
 		for i, idx := range cyclic {
+			if wc.stopped() {
+				return nil, nil
+			}
 			names[i] = measures[idx].Field
 		}
 		wc.add("циклическая зависимость вычисляемых показателей: " + strings.Join(names, ", "))
 	}
 	for _, idx := range order {
+		if wc.stopped() {
+			return nil, nil
+		}
 		m := measures[idx]
 		if ev == nil {
 			out[m.Field] = nil
@@ -546,7 +588,8 @@ func exprIdentDeps(expr string, exprFields map[string]bool, self string) map[str
 	return deps
 }
 
-func aggMeasure(rows []Row, m report.Measure) any {
+func aggMeasure(rows []Row, m report.Measure) any { return aggregateMeasure(rows, m, nil) }
+func aggregateMeasure(rows []Row, m report.Measure, wc *warnCollector) any {
 	if m.Agg == "count" {
 		return int64(len(rows))
 	}
@@ -554,6 +597,9 @@ func aggMeasure(rows []Row, m report.Measure) any {
 	cnt := 0
 	first := true
 	for _, r := range rows {
+		if wc.stopped() {
+			return nil
+		}
 		d, ok := toDecimal(r[m.Field])
 		if !ok {
 			continue
