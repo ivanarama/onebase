@@ -2176,6 +2176,8 @@ func (tr *translator) translateTypedFilterTokens(tokens []tok, fieldTypes map[st
 				lower := lowerFast(t.val)
 				if col, ok := tr.colMap[lower]; ok {
 					parts = append(parts, col)
+				} else if lit, ok := boolLiteralSQL(lower, dialectName(tr.opts.Dialect)); ok {
+					parts = append(parts, lit)
 				} else {
 					parts = append(parts, lower)
 				}
@@ -2424,6 +2426,11 @@ func (tr *translator) translateAccountFilter(ar *metadata.AccountRegister, token
 		set(lowerFast(col), "r."+col)
 		set(lowerFast(ar.Subconto[i].Name), "r."+col)
 	}
+	// Существующий отбор по одноимённому субконто сохраняет своё значение.
+	// Во внешнем ГДЕ колонка Забалансовый всегда относится к счёту.
+	if _, subconto := saved["забалансовый"]; !subconto {
+		set("забалансовый", "a.off_balance")
+	}
 	res := tr.translateFilterTokens(tokens)
 	for k, v := range saved {
 		if v == nil {
@@ -2532,7 +2539,7 @@ func (tr *translator) genAccountBalances(ar *metadata.AccountRegister, args [][]
 
 	var sb strings.Builder
 	sb.WriteString("SELECT ")
-	sb.WriteString(selectList)
+	sb.WriteString(selectList + ", a.off_balance AS забалансовый")
 	sb.WriteString(" FROM _accounts a LEFT JOIN ")
 	sb.WriteString(table)
 	sb.WriteString(" r ON (r.счётдт = a.code OR r.счёткт = a.code)")
@@ -2565,7 +2572,7 @@ func (tr *translator) genAccountBalances(ar *metadata.AccountRegister, args [][]
 			sb.WriteString(")")
 		}
 	}
-	sb.WriteString(" GROUP BY a.code, a.name")
+	sb.WriteString(" GROUP BY a.code, a.name, a.off_balance")
 	if len(subGroup) > 0 {
 		sb.WriteString(", " + strings.Join(subGroup, ", "))
 	}
@@ -2605,8 +2612,8 @@ func (tr *translator) genAccountBalancesFromTotals(ar *metadata.AccountRegister)
 	if len(resCols) > 0 {
 		selectList += ", " + strings.Join(resCols, ", ")
 	}
-	sql := "SELECT " + selectList + " FROM _accounts a LEFT JOIN " + totals +
-		" t ON t.счёт = a.code WHERE " + tr.accountChartCond(ar, "a") + " GROUP BY a.code, a.name"
+	sql := "SELECT " + selectList + ", a.off_balance AS забалансовый FROM _accounts a LEFT JOIN " + totals +
+		" t ON t.счёт = a.code WHERE " + tr.accountChartCond(ar, "a") + " GROUP BY a.code, a.name, a.off_balance"
 	if len(subGroup) > 0 {
 		sql += ", " + strings.Join(subGroup, ", ")
 	}
@@ -2697,8 +2704,8 @@ func (tr *translator) genAccountBalancesFromTotalsAtMoment(ar *metadata.AccountR
 			", COALESCE(SUM(u." + dc + " - u." + cc + "),0) AS " + col + "остаток"
 	}
 	// Аргументы inner уже добавлены выше: условие на план стоит в тексте после него.
-	sql := "SELECT " + outer + " FROM _accounts a LEFT JOIN (" + inner + ") u ON u.счёт = a.code WHERE " +
-		tr.accountChartCond(ar, "a") + " GROUP BY a.code, a.name"
+	sql := "SELECT " + outer + ", a.off_balance AS забалансовый FROM _accounts a LEFT JOIN (" + inner + ") u ON u.счёт = a.code WHERE " +
+		tr.accountChartCond(ar, "a") + " GROUP BY a.code, a.name, a.off_balance"
 	if len(groupSub) > 0 {
 		sql += ", " + strings.Join(groupSub, ", ")
 	}
@@ -2820,8 +2827,8 @@ func (tr *translator) accountTurnoversOuter(ar *metadata.AccountRegister, subCol
 			", COALESCE(SUM(u." + col + "_кт),0) AS " + col + "_кт"
 	}
 	// Аргументы inner добавлены до вызова: условие на план стоит в тексте после него.
-	sql := "SELECT " + out + " FROM (" + inner + ") u JOIN _accounts a ON a.code = u.счёт AND " +
-		tr.accountChartCond(ar, "a") + " GROUP BY u.счёт, a.name"
+	sql := "SELECT " + out + ", a.off_balance AS забалансовый FROM (" + inner + ") u JOIN _accounts a ON a.code = u.счёт AND " +
+		tr.accountChartCond(ar, "a") + " GROUP BY u.счёт, a.name, a.off_balance"
 	if len(groupSub) > 0 {
 		sql += ", " + strings.Join(groupSub, ", ")
 	}
@@ -2864,7 +2871,7 @@ func (tr *translator) genAccountTurnovers(ar *metadata.AccountRegister, args [][
 
 	var sb strings.Builder
 	sb.WriteString("SELECT ")
-	sb.WriteString(selectList)
+	sb.WriteString(selectList + ", a.off_balance AS забалансовый")
 	sb.WriteString(" FROM _accounts a LEFT JOIN ")
 	sb.WriteString(table)
 	sb.WriteString(" r ON (r.счётдт = a.code OR r.счёткт = a.code)")
@@ -2899,7 +2906,7 @@ func (tr *translator) genAccountTurnovers(ar *metadata.AccountRegister, args [][
 			sb.WriteString(")")
 		}
 	}
-	sb.WriteString(" GROUP BY a.code, a.name")
+	sb.WriteString(" GROUP BY a.code, a.name, a.off_balance")
 	if len(subGroup) > 0 {
 		sb.WriteString(", " + strings.Join(subGroup, ", "))
 	}
