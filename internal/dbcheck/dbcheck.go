@@ -114,6 +114,7 @@ func All() []Check {
 		codesCheck{},
 		orphanMovementsCheck{},
 		unpostedMovementsCheck{},
+		movementDirectionCheck{},
 		totalsCheck{},
 		accountTotalsCheck{},
 		blobsCheck{},
