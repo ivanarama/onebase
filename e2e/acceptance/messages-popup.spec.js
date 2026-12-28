@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const toast = page => page.locator('#ob-fmevt-banner > div');
-const visibleCount = async page => (await Promise.all(page.frames().map(frame => toast(frame).filter({ hasText: 'same-message' }).count()))).reduce((a, b) => a + b, 0);
+const expectedText = 'a' + 'Я'.repeat(1999) + '…';
+const visibleCount = async page => (await Promise.all(page.frames().map(frame => toast(frame).filter({ hasText: expectedText }).count()))).reduce((a, b) => a + b, 0);
 const shownCount = async page => (await Promise.all(page.frames().map(frame => frame.evaluate(() => window.popupShows || 0)))).reduce((a, b) => a + b, 0);
 let errors;
 test.beforeEach(async ({ page }) => {
@@ -19,7 +20,7 @@ for (const order of ['event-first', 'poll-first']) {
       await page.evaluate(() => window.obOpenTab('/ui/catalog/PopupProbe/new', 'Popup'));
       const handle = await page.locator('#ob-tabbody iframe').last().elementHandle();
       form = await handle.contentFrame();
-      await expect(form.locator('[data-ob-el="Notify"]')).toBeVisible();
+      await expect(form.locator('[data-ob-el="LongNotify"]')).toBeVisible();
     } else {
       await page.goto('/ui/catalog/PopupProbe/new');
     }
@@ -43,7 +44,8 @@ for (const order of ['event-first', 'poll-first']) {
       await barrier;
       await route.fulfill({ response });
     });
-    await form.locator('[data-ob-el="Notify"]').click();
+    const eventResponse = page.waitForResponse(response => response.url().endsWith('/form-event'));
+    await form.locator('[data-ob-el="LongNotify"]').click();
     if (order === 'poll-first') {
       await expect.poll(() => received?.messages?.length).toBe(1);
       await page.evaluate(() => window.obReloadMessages());
@@ -52,15 +54,19 @@ for (const order of ['event-first', 'poll-first']) {
     release();
     await page.unrouteAll({ behavior: 'wait' });
     // Observe total deliveries as well as currently visible toasts.
-    await expect.poll(() => form.locator('[data-ob-el="Notify"]').isEnabled()).toBe(true);
+    await expect.poll(() => form.locator('[data-ob-el="LongNotify"]').isEnabled()).toBe(true);
     await page.evaluate(() => window.obReloadMessages());
     await page.waitForTimeout(100);
     const messages = await (await page.request.get('/ui/messages')).json();
     expect(messages.messages).toHaveLength(1);
     expect(messages.messages[0].id).toMatch(/^[0-9a-f-]{36}$/);
+    const event = await (await eventResponse).json();
+    expect(event.messageIDs).toEqual([messages.messages[0].id]);
+    expect(event.messages).toEqual([expectedText]);
+    expect(messages.messages[0].text).toBe(expectedText);
     expect(await shownCount(page)).toBe(1);
     // Distinct messages with identical text must each be delivered once.
-    await form.locator('[data-ob-el="Notify"]').click();
+    await form.locator('[data-ob-el="LongNotify"]').click();
     await expect.poll(async () => (await (await page.request.get('/ui/messages')).json()).messages.length).toBe(2);
     await expect.poll(() => shownCount(page)).toBe(2);
     await expect.poll(() => visibleCount(page)).toBe(2);

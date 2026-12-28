@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -72,5 +73,23 @@ func TestMessagesPopupBehaviorInNode(t *testing.T) {
 	out, err := exec.Command(node, "--test", "static/messages_popup_behavior_test.js").CombinedOutput() //nolint:gosec // test-only executable resolved by exec.LookPath
 	if err != nil {
 		t.Fatalf("node messages popup test: %v\n%s", err, out)
+	}
+}
+
+func TestMessageStoreUTF8Boundary(t *testing.T) {
+	for _, char := range []string{"Я", "界", "🙂"} {
+		for n := 0; n < len(char); n++ {
+			prefix := strings.Repeat("a", messageMaxLen-len(char)+n)
+			text := prefix + char
+			want := text
+			if n > 0 {
+				want = prefix + "…"
+			}
+			store := NewMessageStore()
+			store.Push("", text)
+			if got := store.List("")[0].Text; !utf8.ValidString(got) || got != want {
+				t.Errorf("%q, overflow=%d: valid=%t bytes=%d want %d", char, n, utf8.ValidString(got), len(got), len(want))
+			}
+		}
 	}
 }

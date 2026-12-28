@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,8 +43,13 @@ elements:
     name: Notify
     title: {ru: Notify}
     events: {Нажатие: Notify}
+  - kind: Кнопка
+    name: LongNotify
+    title: {ru: LongNotify}
+    events: {Нажатие: LongNotify}
 `
 	source := "Процедура Notify()\n Сообщить(\"same-message\");\nКонецПроцедуры\n"
+	source += "Процедура LongNotify()\n Сообщить(\"a" + strings.Repeat("Я", 2001) + " END\");\nКонецПроцедуры\n"
 	if err := os.WriteFile(path, []byte(yaml), 0600); err != nil {
 		t.Fatal(err)
 	}
