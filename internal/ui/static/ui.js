@@ -5144,7 +5144,8 @@ function obOpenQuestion(payload, elementName, handlers) {
   // Строки данных: итог операции (номер записанного документа, клиент, дата)
   // и, при необходимости, поле ввода. Значения редактируемых уезжают обратно в
   // обработчик Ответ вместе с нажатой кнопкой — переменной ДиалогПоля.
-  var inputs = {};
+  // Имена полей задаёт форма, в том числе __proto__.
+  var inputs = Object.create(null);
   (payload.fields || []).forEach(function (field) {
     if (!field || !field.name) return;
     var line = document.createElement('div');
@@ -5202,7 +5203,7 @@ function obOpenQuestion(payload, elementName, handlers) {
       var extra = { _question_answer: variant };
       var names = Object.keys(inputs);
       if (names.length) {
-        var values = {};
+        var values = Object.create(null);
         names.forEach(function (name) { values[name] = inputs[name].value; });
         extra._question_fields = JSON.stringify(values);
       }

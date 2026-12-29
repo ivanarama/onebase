@@ -134,6 +134,27 @@ test('поля диалога: строка только для показа, п
     'введённое уезжает в _question_fields, строка «только показать» — нет');
 });
 
+test('ответ сохраняет поле __proto__ вместе с обычным полем', () => {
+  fired.length = 0;
+  const app = setup();
+  app.window.obOpenQuestion({
+    text: 'Сохранить?', variants: ['Да'],
+    fields: [
+      { name: '__proto__', label: 'Код', editable: true },
+      { name: 'Кому', label: 'Кому', editable: true },
+    ],
+  }, 'Команда');
+  const nodes = walk(app.__modalNode(), []);
+  const inputs = nodes.filter((n) => n.tag === 'input');
+  inputs[0].value = 'ЗК-17';
+  inputs[1].value = 'дежурный';
+  nodes.find((n) => n.tag === 'button').click();
+  assert.equal(fired.length, 1);
+  assert.deepEqual(JSON.parse(fired[0][2]._question_fields), {
+    ['__proto__']: 'ЗК-17', Кому: 'дежурный',
+  });
+});
+
 test('строк: высота многострочного поля и окно шире', () => {
   const app = setup();
   app.window.obOpenQuestion({
