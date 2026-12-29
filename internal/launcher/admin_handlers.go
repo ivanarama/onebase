@@ -1140,9 +1140,9 @@ function cfgSettingsSave(){
 	  <div style="font-size:11px;color:#666;margin-top:6px">Дефолт для пользователей без личной настройки. «Вкладки» открывают формы в оболочке <code>/ui/app</code>, «Отдельные страницы» — как обычные страницы <code>/ui</code>. Каждый пользователь может переопределить это в «Параметрах».</div>
 	  <label style="font-size:12px;display:flex;align-items:center;gap:8px;margin-top:10px">
 	    <input type="checkbox" id="st-formlock" %s>
-	    Закрепить режим: пользователи не меняют его
+	    %s
 	  </label>
-	  <div style="font-size:11px;color:#666;margin-top:6px">Личные настройки режима перестают действовать, переключатель «Вкладки/Страницы» у пользователей скрыт. Режим выше меняет только администратор.</div>
+	  <div style="font-size:11px;color:#666;margin-top:6px">%s</div>
 	  <div style="font-size:13px;font-weight:600;margin:16px 0 8px">Безопасность</div>
 	  <label style="font-size:12px;display:flex;align-items:center;gap:8px">
 	    <input type="checkbox" id="st-net" %s>
@@ -1157,7 +1157,10 @@ function cfgSettingsSave(){
 	  %s
 	</div>
 </div>
-%s`, storage.MaxListPageSize, pageSize, storage.MaxListPageSize, navChecked, pagesSel, tabsSel, lockChecked, netChecked, execChecked,
+%s`, storage.MaxListPageSize, pageSize, storage.MaxListPageSize, navChecked, pagesSel, tabsSel, lockChecked,
+		escHTML(tr(lang, "Закрепить режим: пользователи не меняют его")),
+		escHTML(tr(lang, "Личные настройки режима перестают действовать, переключатель «Вкладки/Страницы» у пользователей скрыт. Режим выше меняет только администратор.")),
+		netChecked, execChecked,
 		passwordSection+domainSection, settingsScript)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	writeBody(w, []byte(html))
