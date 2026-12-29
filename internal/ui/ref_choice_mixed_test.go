@@ -141,10 +141,12 @@ func TestTPChoiceMixedPlacementsPublicRoundTrip(t *testing.T) {
 							walk(doc)
 							return hosts, payload
 						}
-						options := func(attrs map[string]string, filtered bool) []string {
+						options := func(payload map[string]any, attrs map[string]string, filtered bool) []string {
 							var values []map[string]any
 							if grid {
-								key := "data-sg-ref"
+								if _, ok := attrs["data-sg-ref"]; ok {
+									t.Fatal("повтор вариантов на гриде")
+								}
 								if filtered {
 									var seeds map[string][][]map[string]any
 									if err := json.Unmarshal([]byte(attrs["data-sg-choice-rows"]), &seeds); err != nil {
@@ -155,11 +157,15 @@ func TestTPChoiceMixedPlacementsPublicRoundTrip(t *testing.T) {
 									}
 									values = seeds["Глобальная"][0]
 								} else {
-									var fields map[string][]map[string]any
-									if err := json.Unmarshal([]byte(attrs[key]), &fields); err != nil {
+									raw, err := json.Marshal(payload["initialRefOptions"])
+									if err != nil {
 										t.Fatal(err)
 									}
-									values = fields["Глобальная"]
+									var fields map[string]map[string][]map[string]any
+									if err := json.Unmarshal(raw, &fields); err != nil {
+										t.Fatal(err)
+									}
+									values = fields["Строки"]["Глобальная"]
 								}
 							} else {
 								if err := json.Unmarshal([]byte(attrs["test-options"]), &values); err != nil {
@@ -176,8 +182,8 @@ func TestTPChoiceMixedPlacementsPublicRoundTrip(t *testing.T) {
 							}
 							return ids
 						}
-						hosts, _ := read()
-						baseline := options(hosts[plain.Name], false)
+						hosts, initial := read()
+						baseline := options(initial, hosts[plain.Name], false)
 						if len(baseline) < 50 || filled && !slices.Contains(baseline, selected) {
 							t.Fatalf("invalid baseline: %v", baseline)
 						}
@@ -188,10 +194,10 @@ func TestTPChoiceMixedPlacementsPublicRoundTrip(t *testing.T) {
 							form.Elements = append(form.Elements, &filtered)
 						}
 						hosts, payload := read()
-						if actual := options(hosts[plain.Name], false); !slices.Equal(baseline, actual) {
+						if actual := options(payload, hosts[plain.Name], false); !slices.Equal(baseline, actual) {
 							t.Fatalf("filtered placement changed ordinary dropdown: before=%d after=%d", len(baseline), len(actual))
 						}
-						filteredIDs := options(hosts[filtered.Name], true)
+						filteredIDs := options(payload, hosts[filtered.Name], true)
 						if slices.Contains(filteredIDs, f.foreignOther.String()) || filled && !slices.Contains(filteredIDs, selected) {
 							t.Fatalf("wrong placement seeds: %v", filteredIDs)
 						}
