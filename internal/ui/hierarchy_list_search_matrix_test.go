@@ -120,6 +120,7 @@ func TestHierarchyListSearchHidesUnreadableGroups(t *testing.T) {
 			parent          string
 			folder, allowed bool
 		}{
+			{uuid.New(), "Найденный_корневой", "", false, true},
 			{hidden, "Секретная_группа", "", true, false},
 			{visible, "Открытая_группа", "", true, true},
 			{hiddenChild, "Найденный_ребёнок_скрытой", hidden.String(), false, true},
@@ -168,6 +169,15 @@ func TestHierarchyListSearchHidesUnreadableGroups(t *testing.T) {
 			for _, id := range []uuid.UUID{hiddenChild, visibleChild} {
 				if !strings.Contains(body, "/"+id.String()) {
 					t.Fatalf("%s: нет строки ребёнка %s", query, id)
+				}
+			}
+			for name, label := range map[string]string{"Найденный_ребёнок_скрытой": "—", "Найденный_корневой": "Корень"} {
+				_, tail, found := strings.Cut(body, name)
+				row, _, _ := strings.Cut(tail, "</tr>")
+				_, group, ok := strings.Cut(row, "data-ob-list-group>")
+				cell, _, _ := strings.Cut(group, "</td>")
+				if !found || !ok || !strings.Contains(cell, ">"+label+"<") || strings.Contains(cell, "href=") {
+					t.Errorf("%s: %s: ожидалась подпись %q без ссылки, получено %q", query, name, label, cell)
 				}
 			}
 			if strings.Contains(body, "Секретная_группа") || strings.Contains(body, "?parent="+hidden.String()) {
