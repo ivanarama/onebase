@@ -180,9 +180,9 @@ func setFormSelfRef(r *http.Request, entity *metadata.Entity, obj *runtime.Objec
 	setPersistedFormSelfRef(entity, obj)
 }
 
-func setPersistedFormSelfRef(entity *metadata.Entity, obj *runtime.Object) {
+func setPersistedFormSelfRef(entity *metadata.Entity, obj *runtime.Object) *interpreter.Ref {
 	if entity == nil || obj == nil || obj.ID == uuid.Nil {
-		return
+		return nil
 	}
 	if obj.Fields == nil {
 		obj.Fields = map[string]any{}
@@ -190,6 +190,7 @@ func setPersistedFormSelfRef(entity *metadata.Entity, obj *runtime.Object) {
 	selfRef := &interpreter.Ref{UUID: obj.ID.String(), Type: entity.Name, Kind: entity.Kind}
 	obj.Fields["ссылка"] = selfRef
 	obj.Fields["reference"] = selfRef
+	return selfRef
 }
 
 // formAttrRef строит *interpreter.Ref по имени сущности и строковому uuid.
