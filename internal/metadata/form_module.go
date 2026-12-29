@@ -736,6 +736,7 @@ type FormModule struct {
 	Commands               []*FormCommand    `yaml:"commands,omitempty"`         // команды формы
 	AutoCommandBar         *FormCommandBar   `yaml:"auto_command_bar,omitempty"` // авто-командная панель
 	AutoSaveDataInSettings bool              `yaml:"auto_save_data_in_settings,omitempty"`
+	CompactWidth           int               `yaml:"compact_width,omitempty"`   // максимальная ширина карточки, 0 — по умолчанию
 	VerticalScroll         string            `yaml:"vertical_scroll,omitempty"` // auto|never|always
 	// RefCardButton — показывать ли у ссылочного ПОЛЯ ФОРМЫ кнопку «Открыть
 	// карточку» (🔍), включая ячейки no_grid-ТЧ. Ячейки SlickGrid ключ не
