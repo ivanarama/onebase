@@ -14,6 +14,8 @@ import (
 const autolinkFixture = `
 <ms-settings:privacy><search-ms:query=x><custom+app:open?x=1&y=2>
 
+<custom:foo\_bar> <custom:literal&amp;value>
+
 <tel:+123> <ftp://example.org/file> <file:///tmp/example> <data:text/plain,example>
 
 <http://example.org/plain> <https://example.org/ok?q=1&x=2>
@@ -24,10 +26,10 @@ const autolinkFixture = `
 
 func assertAutolinkPolicy(t *testing.T, body string) {
 	t.Helper()
-	if regexp.MustCompile(`(?i)href=["'](?:ms-settings|search-ms|custom\+app|tel|ftp|file|data):`).MatchString(body) {
+	if regexp.MustCompile(`(?i)href=["'](?:ms-settings|search-ms|custom|custom\+app|tel|ftp|file|data):`).MatchString(body) {
 		t.Fatalf("non-allowlisted scheme remains clickable: %s", body)
 	}
-	for _, want := range []string{"ms-settings:privacy", "search-ms:query=x", "custom+app:open?x=1&amp;y=2", "tel:+123"} {
+	for _, want := range []string{"ms-settings:privacy", "search-ms:query=x", "custom+app:open?x=1&amp;y=2", "tel:+123", `custom:foo\_bar`, "custom:literal&amp;amp;value"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("plain text %q was lost: %s", want, body)
 		}

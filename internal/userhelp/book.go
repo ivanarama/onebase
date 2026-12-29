@@ -348,11 +348,13 @@ func (b *Book) Render(c *Chapter, chapterURL, assetURL func(string) string) (str
 	}); err != nil {
 		return "", err
 	}
-	// Replace after traversal so adjacent autolinks are all visited. String
-	// nodes retain the label and use the renderer's normal HTML escaping.
+	// Replace after traversal so adjacent autolinks are all visited.
 	for _, link := range blockedAutolinks {
 		if parent := link.Parent(); parent != nil {
-			parent.ReplaceChild(parent, link, ast.NewString(link.Label(src)))
+			// RawWrite still escapes HTML but leaves Markdown escapes and entities literal.
+			label := ast.NewString(link.Label(src))
+			label.SetRaw(true)
+			parent.ReplaceChild(parent, link, label)
 		}
 	}
 	var out bytes.Buffer
