@@ -728,6 +728,8 @@ if (window.__obEmbedded) {
     if (!/^\/ui\//.test(href)) return false;
     if (/^\/ui\/(admin|about|logout|login|logo|debug|app|_(?!ref-open|ref-create))/.test(href)) return false;
     if (href.indexOf('_popup=1') >= 0) return false;
+    // Список выгрузок не должен заменять сформированный отчёт во вкладке.
+    if (href === '/ui/export-jobs' && window.location.pathname.startsWith('/ui/report/')) return true;
     if (/^\/ui\/(report|processor)\/[^\/?#]+/.test(href)) return true;
     if (/^\/ui\/[^\/?#]+\/[^\/?#]+\/[^\/?#]+/.test(href)) return true;
     return false;
