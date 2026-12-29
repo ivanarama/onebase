@@ -885,3 +885,22 @@ func TestMarkdownPlansKeepOnlyRealMissingFinding(t *testing.T) {
 		t.Fatalf("missing filename must remain exact: %+v", refs)
 	}
 }
+
+func TestPlanRefsOnlyReadTopLevelParagraphs(t *testing.T) {
+	is := issue{
+		Title: "план 11",
+		Body: "~~~yaml\nPlans/999-example.md и план 12\n~~~\n\n" +
+			"> Plans/13-quote.md\nплан 14\n\n" +
+			"    Plans/15-indented.md\n\n" +
+			"<!-- план 16 -->\n\n" +
+			"- план 17\n\n" +
+			"См. [описание](../Plans/18-real.md) <!-- план 19 -->",
+		Comments: []comment{
+			{Body: "~~~\nплан 20\nPlans/11-example.md\n~~~\n\nплан 21"},
+		},
+	}
+	got := planRefs(is)
+	if len(got) != 3 || got[0] != (planRef{Num: 11, At: 0}) || got[1] != (planRef{File: "18-real.md", Num: 18, At: 1}) || got[2] != (planRef{Num: 21, At: 2}) {
+		t.Fatalf("unexpected references: %+v", got)
+	}
+}

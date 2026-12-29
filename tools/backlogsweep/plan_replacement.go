@@ -48,18 +48,47 @@ func planRefsAndReplacements(is issue, team map[string]bool) ([]planRef, []planR
 	return planRefs(is), replacements
 }
 
+// Both scanners use the same CommonMark block boundaries.
+func forEachPlanParagraph(source []byte, visit func(ast.Node)) {
+	doc := goldmark.DefaultParser().Parse(text.NewReader(source))
+	for block := doc.FirstChild(); block != nil; block = block.NextSibling() {
+		if block.Kind() == ast.KindParagraph {
+			visit(block)
+		}
+	}
+}
+
+// Keep inline code and link destinations: real plan paths commonly occur in
+// both. Separate fragments so a number cannot complete a different paragraph.
+func planReferenceText(body string) string {
+	source := []byte(body)
+	var fragments []string
+	forEachPlanParagraph(source, func(block ast.Node) {
+		_ = ast.Walk(block, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+			if entering {
+				switch n := node.(type) {
+				case *ast.Text:
+					fragments = append(fragments, string(n.Segment.Value(source)))
+				case *ast.Link:
+					fragments = append(fragments, string(n.Destination))
+				case *ast.AutoLink:
+					fragments = append(fragments, string(n.Label(source)))
+				}
+			}
+			return ast.WalkContinue, nil
+		})
+	})
+	return strings.Join(fragments, " | ")
+}
+
 // Only a complete plain-text line in a top-level paragraph can declare a
 // decision. CommonMark parsing also excludes indented code, lazy quote/list
 // continuations, raw HTML and multiline inline code without guessing fences.
 func plainReplacementLines(body string) []int {
 	source := []byte(body)
-	doc := goldmark.DefaultParser().Parse(text.NewReader(source))
 	lines := strings.Split(body, "\n")
 	var result []int
-	for block := doc.FirstChild(); block != nil; block = block.NextSibling() {
-		if block.Kind() != ast.KindParagraph {
-			continue
-		}
+	forEachPlanParagraph(source, func(block ast.Node) {
 		for child := block.FirstChild(); child != nil; child = child.NextSibling() {
 			n, ok := child.(*ast.Text)
 			if !ok {
@@ -74,7 +103,7 @@ func plainReplacementLines(body string) []int {
 				result = append(result, index)
 			}
 		}
-	}
+	})
 	return result
 }
 
