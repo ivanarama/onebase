@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -272,6 +273,44 @@ func TestPageListCtrlFSearchHasStableAssociation(t *testing.T) {
 	}
 	if !strings.Contains(string(uiJS), "document.getElementById('ob-list-search')") {
 		t.Fatal("Ctrl+F не связан со стабильным id спискового поиска")
+	}
+}
+
+func TestListRowShortcutMarkersRespectCreateAvailability(t *testing.T) {
+	for _, view := range []string{"list", "tree", "tiles"} {
+		t.Run(view, func(t *testing.T) {
+			ent := &metadata.Entity{Name: "Контрагент", Kind: metadata.KindCatalog, Hierarchical: view == "tree", Fields: []metadata.Field{{Name: "Наименование", Type: metadata.FieldTypeString}}}
+			rows := []map[string]any{{"id": "11111111-1111-1111-1111-111111111111", "Наименование": "Обычный", "_depth": 0}}
+			for _, canCreate := range []bool{false, true} {
+				var rendered bytes.Buffer
+				if err := tmpl.ExecuteTemplate(&rendered, "page-list", map[string]any{
+					"Entity": ent, "Rows": rows, "Params": storage.ListParams{},
+					"TreeView": view == "tree", "TreeRows": rows, "TilesView": view == "tiles",
+					"RefFilterOptions": map[string]any{}, "CanWrite": true, "CanCreate": canCreate,
+					"Lang": "ru", "Total": 1, "Page": 1, "TotalPages": 1,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				doc, err := html.Parse(&rendered)
+				if err != nil {
+					t.Fatal(err)
+				}
+				count := 0
+				for node := range doc.Descendants() {
+					if _, ok := keyboardHTMLAttr(node, "data-ob-list-row"); !ok {
+						continue
+					}
+					count++
+					keys, ok := keyboardHTMLAttr(node, "aria-keyshortcuts")
+					if !ok || slices.Contains(strings.Fields(keys), "F9") != canCreate {
+						t.Errorf("CanWrite=true CanCreate=%t: aria-keyshortcuts=%q", canCreate, keys)
+					}
+				}
+				if count != 1 {
+					t.Fatalf("rendered rows=%d, want 1", count)
+				}
+			}
+		})
 	}
 }
 
