@@ -1803,6 +1803,7 @@ legend{font-weight:600;color:#475569;padding:0 6px;font-size:12px}
 .fg input,.fg select{width:100%;padding:6px 10px;border:1px solid #d0d7e3;border-radius:5px;font-size:13px;background:#fff}
 .req{color:#dc2626}
 .hint{display:block;color:#94a3b8;font-size:11px;margin-top:3px}
+.ob-hint{display:inline-block;margin-left:4px;color:#94a3b8;font-size:12px;font-weight:400;cursor:help}
 .form-picture-preview{width:max-content;max-width:100%}
 .form-picture-image{display:block}
 .form-picture-placeholder{box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#eef2ff;border:1px dashed #c7d2fe;border-radius:6px;padding:8px;text-align:center}
@@ -1940,14 +1941,19 @@ func renderPreviewElement(buf *bytes.Buffer, el *metadata.FormElement, tabsCount
 		if field == "" {
 			field = el.Name
 		}
-		fmt.Fprintf(buf, `<div class="fg%s"%s><label%s>%s%s</label><input type="text" placeholder="%s"`,
-			layoutFillClass(el), layoutStyleAttr(el), styleAttr(metadata.FormFieldLabelCSS(el)), html.EscapeString(title), req, html.EscapeString(field))
+		fmt.Fprintf(buf, `<div class="fg%s"%s><label%s>%s%s`,
+			layoutFillClass(el), layoutStyleAttr(el), styleAttr(metadata.FormFieldLabelCSS(el)), html.EscapeString(title), req)
+		hint := html.EscapeString(el.Hint)
+		if hint != "" && !el.HintInline {
+			fmt.Fprintf(buf, ` <span class="ob-hint" title="%s" aria-label="%s">ⓘ</span>`, hint, hint)
+		}
+		fmt.Fprintf(buf, `</label><input type="text" placeholder="%s"`, html.EscapeString(field))
 		if el.ReadOnly {
 			buf.WriteString(` readonly`)
 		}
 		buf.WriteString(`>`)
-		if el.Hint != "" {
-			fmt.Fprintf(buf, `<div class="hint">%s</div>`, html.EscapeString(el.Hint))
+		if hint != "" && el.HintInline {
+			fmt.Fprintf(buf, `<div class="hint">%s</div>`, hint)
 		}
 		buf.WriteString(`</div>`)
 	case metadata.FormElementCheckbox:
