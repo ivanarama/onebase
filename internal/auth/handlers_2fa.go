@@ -4,13 +4,17 @@ package auth
 // настройка 2FA, когда её требует политика, и QR для приложения-аутентификатора.
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"html/template"
 	"net/http"
 	"strings"
 	"time"
 
 	"rsc.io/qr"
+
+	"github.com/ivantit66/onebase/internal/storage"
 )
 
 // challengeCookie — кука с токеном наполовину выполненного входа. Кука, а не
@@ -229,16 +233,44 @@ func (h *Handlers) currentChallenge(r *http.Request) (Challenge, string, bool) {
 	return ch, cookie.Value, ok
 }
 
+// loginChallenge достаёт незавершённый вход и заново проверяет его учётную
+// запись. Первый шаг входа (пароль, SSO или Windows) пройден минуты назад, а
+// за это время администратор мог учётную запись отключить, удалить или снять
+// привязку Windows. Сессии отключённого гасит SetDisabled, а challenge живёт
+// в памяти процесса: без перепроверки верный код доводил такой вход до
+// EnableTOTP и до HTTP 500 на выдаче сессии.
 func (h *Handlers) loginChallenge(r *http.Request, token string) (Challenge, bool) {
 	ch, ok := h.challenges().Get(token)
-	if ok && ch.windowsSID != "" {
-		user, err := h.Repo.GetByWindowsSID(r.Context(), ch.windowsSID)
-		if err != nil || user == nil || user.ID != ch.UserID {
-			h.challenges().Delete(token)
-			return Challenge{}, false
-		}
+	if !ok {
+		return Challenge{}, false
 	}
-	return ch, ok
+	if !h.challengeAccountActive(r.Context(), ch) {
+		h.challenges().Delete(token)
+		return Challenge{}, false
+	}
+	return ch, true
+}
+
+// challengeAccountActive — учётная запись challenge по-прежнему может войти.
+// Вход через Windows держится и за исходную привязку SID.
+func (h *Handlers) challengeAccountActive(ctx context.Context, ch Challenge) bool {
+	var user *User
+	var err error
+	if ch.windowsSID != "" {
+		user, err = h.Repo.GetByWindowsSID(ctx, ch.windowsSID)
+	} else {
+		user, err = h.Repo.GetByID(ctx, ch.UserID)
+	}
+	if err != nil {
+		// Отключённая, удалённая или отвязанная учётная запись — штатный
+		// отказ. Иное — сбой чтения: вход тоже начнётся заново, но причина
+		// нужна в журнале.
+		if !errors.Is(err, ErrAccountUnavailable) && !storage.IsNotFound(err) {
+			authLog().Warn("не удалось перечитать учётную запись на шаге второго фактора", "логин", ch.Login, "err", err)
+		}
+		return false
+	}
+	return user.ID == ch.UserID && !user.Disabled
 }
 
 // TwoFactorQR отдаёт QR-код otpauth:// для текущей настройки. Секрет берётся
@@ -450,6 +482,13 @@ func (h *Handlers) completeChallengeSession(w http.ResponseWriter, r *http.Reque
 		return challengeOutcome{}, err
 	}
 	sessionToken, err := h.createChallengeSession(r, ch)
+	if errors.Is(err, ErrAccountUnavailable) {
+		// Учётную запись отключили (или сняли привязку Windows) уже после
+		// перепроверки в loginChallenge, и сессию не выдал сам INSERT. Это не
+		// сбой, а конец этого входа.
+		h.abandonChallenge(w, r, token)
+		return challengeOutcome{}, err
+	}
 	if err != nil {
 		h.internalError(w, r, "создание сессии после второго фактора", err)
 		return challengeOutcome{}, err
@@ -468,6 +507,14 @@ func (h *Handlers) completeChallengeSession(w http.ResponseWriter, r *http.Reque
 		returnURL = "/ui"
 	}
 	return challengeOutcome{returnURL: returnURL}, nil
+}
+
+// abandonChallenge гасит вход, который уже нельзя завершить, и отправляет
+// начинать его заново — тем же ответом, что и на истёкший challenge.
+func (h *Handlers) abandonChallenge(w http.ResponseWriter, r *http.Request, token string) {
+	h.challenges().Delete(token)
+	h.clearChallengeCookie(w, r)
+	http.Redirect(w, r, "/login", http.StatusFound)
 }
 
 func (h *Handlers) createChallengeSession(r *http.Request, ch Challenge) (string, error) {
@@ -553,6 +600,14 @@ func (h *Handlers) TwoFactorJSON(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sessionToken, err := h.createChallengeSession(r, ch)
+	if errors.Is(err, ErrAccountUnavailable) {
+		// Как в completeChallengeSession: вход закончен, а не сломан. Ответ —
+		// тот же, что на истёкший challenge.
+		h.challenges().Delete(token)
+		h.clearChallengeCookie(w, r)
+		http.Error(w, `{"error":"challenge expired"}`, http.StatusUnauthorized)
+		return
+	}
 	if err != nil {
 		h.internalErrorJSON(w, r, "создание сессии после второго фактора (JSON)", err)
 		return

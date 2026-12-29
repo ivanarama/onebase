@@ -70,7 +70,7 @@ func TestDSLPublicFile_PublishAndServe(t *testing.T) {
 	}
 
 	vars := map[string]any{}
-	s.registerAttachmentBuiltins(vars, txState.Ctx)
+	s.registerAttachmentBuiltins(vars, txState)
 	s.registerPublicFileBuiltins(vars, txState.Ctx)
 
 	call := func(name string, args ...any) any {
