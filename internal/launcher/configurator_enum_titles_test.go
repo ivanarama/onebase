@@ -1,11 +1,15 @@
 package launcher
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ivantit66/onebase/internal/metadata"
 )
 
 func TestSaveEnum_PersistsValueTitles(t *testing.T) {
@@ -73,4 +77,38 @@ values:
 	}
 	// оба непустых значения должны сохраниться (Закрыт не потерян из-за дыры)
 	assertFileContainsRv(t, p, "- Открыт", "- Закрыт")
+}
+
+func TestSaveEnum_PreservesAllValues(t *testing.T) {
+	for _, count := range []int{500, 501} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			h, dir := newFileBaseHandler(t)
+			h.runner = NewRunner()
+			form := url.Values{"enum_name": {"Regions"}}
+			var src strings.Builder
+			src.WriteString("name: Regions\nvalues:\n")
+			want := make([]string, count)
+			for i := range want {
+				want[i] = fmt.Sprintf("Region%03d", i)
+				fmt.Fprintf(&src, "  - %s\n", want[i])
+				form.Set(fmt.Sprintf("value.%d.name", i), want[i])
+			}
+			path := writeCfgFileRv(t, dir, "enums", "regions.yaml", src.String())
+			form.Set(fmt.Sprintf("value.%d.titles.en", count-1), "Last region")
+			rec := postCfgRv(t, "test", "/bases/test/configurator/enum", form, h.configuratorSaveEnum)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("HTTP %d", rec.Code)
+			}
+			got, err := metadata.LoadEnumFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.ValueTitle(want[count-1], "en") != "Last region" {
+				t.Error("last value title was not saved")
+			}
+			if !slices.Equal(got.Values, want) {
+				t.Fatalf("expected %d values in order, got %d", count, len(got.Values))
+			}
+		})
+	}
 }
