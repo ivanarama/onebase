@@ -10,7 +10,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/ivantit66/onebase/internal/displaydate"
 	"github.com/ivantit66/onebase/internal/printform"
 	"github.com/shopspring/decimal"
 	"github.com/xuri/excelize/v2"
@@ -151,6 +153,10 @@ func renderValues(f *excelize.File, sheet string, rowNum int, values []string, c
 				continue
 			}
 			if format == "" {
+				// excelize пишет в ячейку стенные часы той зоны, в которой пришло значение.
+				if date, ok := value.(time.Time); ok {
+					value = displaydate.Local(date)
+				}
 				if err := f.SetCellValue(sheet, axis, value); err != nil {
 					return err
 				}

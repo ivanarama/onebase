@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/ivantit66/onebase/internal/displaydate"
 )
 
 // labelNames — имена реквизитов, которыми объект принято представлять, в
@@ -191,7 +193,7 @@ func formatLabelValue(v any) string {
 		if t.IsZero() {
 			return ""
 		}
-		return t.Format("02.01.2006")
+		return displaydate.Local(t).Format("02.01.2006")
 	}
 	return strings.TrimSpace(fmt.Sprintf("%v", v))
 }

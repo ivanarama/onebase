@@ -23,6 +23,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
+	"github.com/ivantit66/onebase/internal/displaydate"
 	"github.com/ivantit66/onebase/internal/richtext"
 )
 
@@ -254,10 +255,10 @@ func templateFuncDate(v any, layout string) string {
 	case nil:
 		return ""
 	case time.Time:
-		return t.Format(layout)
+		return displaydate.Local(t).Format(layout)
 	case string:
 		if parsed, ok := parseTemplateDate(t); ok {
-			return parsed.Format(layout)
+			return displaydate.Local(parsed).Format(layout)
 		}
 		return t
 	}
@@ -265,7 +266,8 @@ func templateFuncDate(v any, layout string) string {
 }
 
 // parseTemplateDate разбирает строковое представление даты. Порядок форматов —
-// от самого частого (хранение в базе) к вводу пользователя.
+// от самого частого (хранение в базе) к вводу пользователя. Строка без зоны —
+// местные стенные часы, поэтому ParseInLocation, а не Parse.
 func parseTemplateDate(s string) (time.Time, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -280,7 +282,7 @@ func parseTemplateDate(s string) (time.Time, bool) {
 		"02.01.2006 15:04:05",
 		"02.01.2006",
 	} {
-		if t, err := time.Parse(layout, s); err == nil {
+		if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
 			return t, true
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ivantit66/onebase/internal/displaydate"
 	"github.com/shopspring/decimal"
 )
 
@@ -51,14 +52,14 @@ func ApplyFormat(value any, spec string) string {
 
 func formatDate(v any) string {
 	if t, ok := toTime(v); ok {
-		return t.Format("02.01.2006")
+		return displaydate.Local(t).Format("02.01.2006")
 	}
 	return anyToString(v)
 }
 
 func formatDateTime(v any) string {
 	if t, ok := toTime(v); ok {
-		return t.Format("02.01.2006 15:04")
+		return displaydate.Local(t).Format("02.01.2006 15:04")
 	}
 	return anyToString(v)
 }
@@ -79,8 +80,10 @@ func toTime(v any) (time.Time, bool) {
 		return t, true
 	}
 	if s, ok := v.(string); ok {
+		// Строка без зоны (дата в константе) — местные стенные часы. time.Parse
+		// счёл бы её UTC, и западнее UTC напечатался бы предыдущий день.
 		for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02"} {
-			if t, err := time.Parse(layout, s); err == nil {
+			if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
 				return t, true
 			}
 		}
