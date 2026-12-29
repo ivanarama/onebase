@@ -4740,12 +4740,20 @@ function obGridColumnIds(columns) {
       tpName: tpName
     };
     var choiceRows={};try{choiceRows=JSON.parse(div.getAttribute('data-sg-choice-rows')||'{}')||{};}catch(e){}
+    var initialStates = new WeakMap();
+    tpChoiceStates.set(gridState, initialStates);
     columns.forEach(function(col){
       if(!col.choiceContext || !window.obTPChoiceCarrier)return;
       col.choiceSeeds=new WeakMap();
       dataView.getItems().forEach(function(row,index){
         var carrier=window.obTPChoiceCarrier(col.choiceContext,row,index,div.closest('form'),col.field,col.refEntity,col.refFilter);
-        col.choiceSeeds.set(row,{fingerprint:window.obRefChoiceSnapshot(carrier).fingerprint,items:(choiceRows[col.field]||[])[index]||[]});
+        // При открытии сохранённая ссылка может быть вне отбора. Перепроверяем
+        // её только после изменения источника или самой ссылки.
+        var snapshot = window.obRefChoiceSnapshot(carrier);
+        var states = initialStates.get(row);
+        if (!states) { states = Object.create(null); initialStates.set(row, states); }
+        states[col.field] = {seq: 0, applied: snapshot.fingerprint+'|'+snapshot.selected};
+        col.choiceSeeds.set(row,{fingerprint:snapshot.fingerprint,items:(choiceRows[col.field]||[])[index]||[]});
       });
     });
     div._obGridState = gridState;

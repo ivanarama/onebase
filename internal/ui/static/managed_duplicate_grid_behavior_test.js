@@ -108,6 +108,22 @@ function run(order, overrides, shared, extraHost) {
     if (overrides && raw === overrides['data-sg-ref']) embeddedParses++;
     return global.JSON.parse(raw);
   };
+  if (overrides && overrides['data-sg-choice']) {
+    const ui = fs.readFileSync('static/ui.js', 'utf8');
+    document.createElement = () => ({
+      setAttribute(key, value) { this[key] = value; },
+      getAttribute(key) { return this[key] ?? null; }
+    });
+    const obReady = () => {};
+    eval(ui.slice(ui.indexOf('function obRefFilterValues(sel)'), ui.indexOf('function openRefPicker(selOrId)')));
+    for (const div of hosts) {
+      div.closest = () => ({elements: {namedItem() { return null; }}});
+      div.removeAttribute = key => { delete div[key]; };
+      div.setAttribute = (key, value) => { div[key] = value; };
+    }
+    window.fetch = async () => ({ok: true, json: async () => ({selected_allowed: false})});
+    window.obSetManagedFormDirty = value => { window.dirty = value; };
+  }
   eval(runtime);
   return {embeddedParses, readonly, writable, created, fired, hidden, requestedFields, window: global.window};
 }
@@ -193,3 +209,26 @@ for (const order of ['readonly-first', 'writable-first']) {
     assert.deepEqual(state.fired, [{element: 'WritableLines', eventName: 'ПриДобавленииСтроки'}]);
   });
 }
+
+test('opening a grid preserves saved references outside the filter until its source changes', async () => {
+  const rows = [{Source: '', Ref: 'legacy-1'}, {Source: 'old', Ref: 'legacy-2'}];
+  const context = {form_entity: 'Order', form: 'Card', element: 'Lines.Ref',
+    table_part: 'Lines', sources: {'Lines.Source': 'Source'}};
+  const state = run('writable-first', {
+    'data-sg-cols': JSON.stringify([{id: 'Source', type: 'string', index: 0},
+      {id: 'Ref', type: 'reference:Items', ref: 'Items', index: 1}]),
+    'data-sg-choice': JSON.stringify({Ref: JSON.stringify(context)}),
+    'data-sg-rows': JSON.stringify(rows)
+  });
+  const win = state.window;
+  const items = win._obGrids.Lines.dataView.getItems();
+  await new Promise(resolve => setImmediate(resolve));
+  await win.obRefreshTPChoiceFilters();
+  win.obGridSync();
+  assert.deepEqual(JSON.parse(state.hidden.value).map(row => row.Ref), ['legacy-1', 'legacy-2']);
+  assert.ok(!win.dirty);
+  items[0].Source = 'new';
+  await win.obRefreshTPChoiceFilters();
+  assert.deepEqual(items.map(row => row.Ref), ['', 'legacy-2']);
+  assert.equal(win.dirty, true);
+});
