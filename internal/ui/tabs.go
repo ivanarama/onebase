@@ -153,6 +153,7 @@ const tplAppShell = `{{define "page-app-shell"}}
   }
   function removeTab(t){
     var i=tabs.indexOf(t); if(i<0)return;
+    releaseCloseRecipients(t,null);
     t.btn.remove(); t.frame.remove(); tabs.splice(i,1);
     if(active===t){
       var next=tabs[Math.min(i,tabs.length-1)]||null;
@@ -279,7 +280,7 @@ const tplAppShell = `{{define "page-app-shell"}}
     // (изоляция отметки фокуса поиска, #1599). id сохраняется оболочкой и
     // переживает навигацию внутри фрейма и перезапуск оболочки.
     frame.name='ob-tab-'+t.id;
-    frame.addEventListener('load',function(){ syncFrameURL(t); });
+    frame.addEventListener('load',function(){ releaseCloseRecipients(t,tabDocument(t)); syncFrameURL(t); });
     btn.addEventListener('click',function(e){ if(e.target===cl||e.target===dup)return; setActive(t); });
     btn.addEventListener('mousedown',function(e){ if(e.button===1){ e.preventDefault(); closeTab(t,'cross'); } });
     cl.addEventListener('click',function(e){ e.stopPropagation(); closeTab(t,'cross'); });
@@ -328,21 +329,45 @@ const tplAppShell = `{{define "page-app-shell"}}
   function tabDocument(t){
     try{ return t.frame.contentWindow.document||null; }catch(e){ return null; }
   }
+  function dropPendingClose(p){
+    clearTimeout(p.timer);
+    var index=pendingCloses.indexOf(p);
+    if(index>=0)pendingCloses.splice(index,1);
+  }
+  function releaseCloseRecipients(t,currentDocument){
+    pendingCloses.slice().forEach(function(p){
+      p.recipients=p.recipients.filter(function(r){ return r.tab!==t || r.document===currentDocument; });
+      if(!p.recipients.length)dropPendingClose(p);
+    });
+  }
   function rememberPendingClose(u,reason,source){
     var now=Date.now();
-    pendingCloses=pendingCloses.filter(function(p){ return p.until>now && !sameURL(p.url,u); });
+    pendingCloses.slice().forEach(function(p){
+      if(p.until<=now || sameURL(p.url,u))dropPendingClose(p);
+    });
     // WindowProxy переживает навигацию даже на тот же URL. Команда принадлежит
     // только документам, уже открытым к моменту её доставки.
-    var recipients=tabs.map(function(t){ return {tab:t,document:tabDocument(t)}; });
-    pendingCloses.push({url:u,reason:reason||'programmatic',source:source,until:now+PENDING_CLOSE_MS,recipients:recipients});
+    var recipients=[];
+    tabs.forEach(function(t){
+      var doc=tabDocument(t);
+      if(doc)recipients.push({tab:t,document:doc});
+    });
+    if(!recipients.length)return;
+    var p={url:u,reason:reason||'programmatic',source:source,until:now+PENDING_CLOSE_MS,recipients:recipients};
+    pendingCloses.push(p);
+    p.timer=setTimeout(function(){ dropPendingClose(p); },PENDING_CLOSE_MS);
   }
   function takePendingClose(t){
     var now=Date.now();
-    pendingCloses=pendingCloses.filter(function(p){ return p.until>now; });
-    for(var i=0;i<pendingCloses.length;i++){
+    var doc=tabDocument(t);
+    for(var i=pendingCloses.length-1;i>=0;i--){
       var p=pendingCloses[i];
-      var doc=tabDocument(t);
-      if(doc && sameURL(t.url,p.url) && p.recipients.some(function(r){ return r.tab===t && r.document===doc; })){ return pendingCloses.splice(i,1)[0]; }
+      // В фоновой вкладке браузер может задержать таймер.
+      if(p.until<=now){ dropPendingClose(p); continue; }
+      if(doc && sameURL(t.url,p.url) && p.recipients.some(function(r){ return r.tab===t && r.document===doc; })){
+        dropPendingClose(p);
+        return p;
+      }
     }
     return null;
   }
