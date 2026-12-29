@@ -3838,7 +3838,7 @@ function obInitFormDelegates() {
     if (refCurrent) {
       e.preventDefault();
       var targetId = refCurrent.getAttribute('data-ob-ref-current') || '';
-      openRefCurrent(targetId === 'closest' ? obClosestSelect(refCurrent) : targetId);
+      obOpenRefCurrentOnce(e, targetId === 'closest' ? obClosestSelect(refCurrent) : targetId);
       return;
     }
     var refPicker = e.target.closest('[data-ob-ref-picker]');
@@ -3857,7 +3857,7 @@ function obInitFormDelegates() {
     var refCurrentSelf = e.target.closest('[data-ob-ref-current-self]');
     if (refCurrentSelf) {
       e.preventDefault();
-      openRefCurrent(obClosestSelect(refCurrentSelf));
+      obOpenRefCurrentOnce(e, obClosestSelect(refCurrentSelf));
       return;
     }
     var imageClear = e.target.closest('[data-ob-image-clear]');
@@ -5530,7 +5530,7 @@ function obInitChoiceFilterRefresh() {
 obReady(obInitChoiceFilterRefresh);
 
 // BEGIN onebase-ref-picker-claim
-// obOpenRefPickerOnce — один щелчок открывает окно выбора один раз. Кнопку 🔍
+// obOpenRefOnce открывает подбор или карточку один раз за щелчок. Кнопку 🔍
 // ловят несколько делегатов document: делегат списка и формы в ui.js и
 // делегат управляемой формы в managed.js. Второй вызов openRefPicker закрывал
 // только что открытое окно — его запрос отменялся (nginx 499, сервер писал
@@ -5539,16 +5539,23 @@ obReady(obInitChoiceFilterRefresh);
 // обычно. Берётся только тем делегатом, который нашёл поле: делегат списка
 // видит у кнопки управляемой формы «closest», а не id, — заберёт он отметку
 // первым, и окно не откроет никто.
-function obOpenRefPickerOnce(e, selOrId) {
+function obOpenRefOnce(e, selOrId, open, flag) {
   var sel = (typeof selOrId === 'string') ? (selOrId ? document.getElementById(selOrId) : null) : selOrId;
   if (!sel) return;
   if (e) {
-    if (e.__obRefPickerOpened) return;
-    try { e.__obRefPickerOpened = true; } catch (_) {}
+    if (e[flag]) return;
+    try { e[flag] = true; } catch (_) {}
   }
-  openRefPicker(sel);
+  open(sel);
+}
+function obOpenRefPickerOnce(e, selOrId) {
+  obOpenRefOnce(e, selOrId, openRefPicker, '__obRefPickerOpened');
+}
+function obOpenRefCurrentOnce(e, selOrId) {
+  obOpenRefOnce(e, selOrId, openRefCurrent, '__obRefCurrentOpened');
 }
 window.obOpenRefPickerOnce = obOpenRefPickerOnce;
+window.obOpenRefCurrentOnce = obOpenRefCurrentOnce;
 // END onebase-ref-picker-claim
 
 function openRefPicker(selOrId) {
