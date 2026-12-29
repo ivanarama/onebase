@@ -106,14 +106,21 @@ func TestProcessorManagedFormLoadsTablePartReferenceOptions(t *testing.T) {
 	if host == nil {
 		t.Fatal("HTTP-рендер обработки потерял SlickGrid табличной части")
 	}
-	raw, ok := keyboardHTMLAttr(host, "data-sg-ref")
-	if !ok {
-		t.Fatal("SlickGrid обработки не получил data-sg-ref")
+	if _, ok := keyboardHTMLAttr(host, "data-sg-ref"); ok {
+		t.Fatal("SlickGrid дублирует общий блок вариантов")
 	}
-	var options map[string][]map[string]any
-	if err := json.Unmarshal([]byte(raw), &options); err != nil {
-		t.Fatalf("data-sg-ref не JSON: %v: %s", err, raw)
+	block := keyboardFindHTML(doc, func(node *html.Node) bool {
+		id, _ := keyboardHTMLAttr(node, "id")
+		return id == "ob-managed-tp-ref-opts"
+	})
+	if block == nil || block.FirstChild == nil {
+		t.Fatal("нет общего блока вариантов")
 	}
+	var all map[string]map[string][]map[string]any
+	if err := json.Unmarshal([]byte(block.FirstChild.Data), &all); err != nil {
+		t.Fatal(err)
+	}
+	options := all["Строки"]
 	if len(options["Товар"]) != refPickerDefaultLimit {
 		t.Fatalf("первичный рендер получил %d опций, ожидалось %d", len(options["Товар"]), refPickerDefaultLimit)
 	}
