@@ -446,6 +446,7 @@ func entityYAMLSchema() *yamlLintSchema {
 
 func registerYAMLSchema() *yamlLintSchema {
 	return with(obj("name", "title", "kind"), map[string]*yamlLintSchema{
+		"totals":     obj("enabled"),
 		"titles":     freeMap(),
 		"dimensions": seq(fieldYAMLSchema(false)),
 		"resources":  seq(fieldYAMLSchema(false)),
@@ -470,7 +471,7 @@ func enumYAMLSchema() *yamlLintSchema {
 
 func constantsYAMLSchema() *yamlLintSchema {
 	return with(obj(), map[string]*yamlLintSchema{
-		"constants": seq(with(obj("name", "type", "default", "label"), map[string]*yamlLintSchema{"labels": freeMap()})),
+		"constants": seq(with(obj("name", "type", "default", "label", "required"), map[string]*yamlLintSchema{"labels": freeMap()})),
 	})
 }
 
@@ -614,10 +615,13 @@ func accountsYAMLSchema() *yamlLintSchema {
 }
 
 func accountRegisterYAMLSchema() *yamlLintSchema {
+	// rawAccountRegField читает только эти ключи, в частности не поддерживает id.
+	field := with(obj("name", "title", "type", "pii"), map[string]*yamlLintSchema{"titles": freeMap()})
 	return with(obj("name", "title", "accounts"), map[string]*yamlLintSchema{
 		"titles":    freeMap(),
-		"resources": seq(fieldYAMLSchema(false)),
-		"subconto":  seq(fieldYAMLSchema(false)),
+		"totals":    obj("enabled"),
+		"resources": seq(field),
+		"subconto":  seq(field),
 	})
 }
 
@@ -650,7 +654,7 @@ func formModuleYAMLSchema() *yamlLintSchema {
 		// документированный «language» у kind: ПолеКода не давал примеру
 		// пройти собственную проверку (#1014).
 		"orientation", "equal_columns", "background", "title_color", "title_bold", "tab_titles_bold", "label_color", "text_bold", "input_mask", "language", "virtual_columns",
-		"deadline_warn",
+		"deadline_warn", "reference_page",
 		"conceal", "reveal_when",
 		"title_from",
 		"hint_inline",
@@ -672,6 +676,7 @@ func formModuleYAMLSchema() *yamlLintSchema {
 	// используется, а здесь было бы только «неизвестный ключ» (#1492).
 	element.keys["props"] = freeMap()
 	element.keys["children"] = seq(element)
+	element.keys["columns"] = seq(element)
 	element.keys["choices"] = seq(with(obj("value"), map[string]*yamlLintSchema{"title": freeMap()}))
 	element.keys["options"] = seq(with(obj("value"), map[string]*yamlLintSchema{"label": freeMap()}))
 	element.keys["choice_filter"] = seq(with(obj("field", "op", "from", "value", "ref", "query"), map[string]*yamlLintSchema{"params": freeMap()}))
