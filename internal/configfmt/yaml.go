@@ -58,7 +58,7 @@ func IsYAMLPath(path string) bool {
 	return strings.HasSuffix(low, ".yaml") || strings.HasSuffix(low, ".yml")
 }
 
-// FormatYAMLBytes canonicalizes a YAML document: sorted mapping keys and
+// FormatYAMLBytes canonicalizes a YAML document: sorted independent mapping keys and
 // deterministic indentation.
 func FormatYAMLBytes(data []byte) ([]byte, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
@@ -112,35 +112,46 @@ func FormatYAMLFile(path string, check bool) (alreadyFormatted bool, err error) 
 	return false, nil
 }
 
-func sortYAMLNode(n *yaml.Node) {
+// sortYAMLNode reports whether the subtree contains an anchor or alias.
+// Visit Content only: following Alias would revisit its target and can cycle.
+func sortYAMLNode(n *yaml.Node) bool {
 	if n == nil {
-		return
+		return false
 	}
-	switch n.Kind {
-	case yaml.DocumentNode:
-		for _, c := range n.Content {
-			sortYAMLNode(c)
+	linked := n.Anchor != "" || n.Kind == yaml.AliasNode
+	if n.Kind != yaml.MappingNode {
+		for _, child := range n.Content {
+			if sortYAMLNode(child) {
+				linked = true
+			}
 		}
-	case yaml.SequenceNode:
-		for _, c := range n.Content {
-			sortYAMLNode(c)
-		}
-	case yaml.MappingNode:
-		type pair struct {
-			key *yaml.Node
-			val *yaml.Node
-		}
-		pairs := make([]pair, 0, len(n.Content)/2)
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			sortYAMLNode(n.Content[i+1])
-			pairs = append(pairs, pair{key: n.Content[i], val: n.Content[i+1]})
-		}
-		sort.SliceStable(pairs, func(i, j int) bool {
-			return pairs[i].key.Value < pairs[j].key.Value
-		})
-		n.Content = n.Content[:0]
-		for _, p := range pairs {
-			n.Content = append(n.Content, p.key, p.val)
-		}
+		return linked
 	}
+	type pair struct {
+		key *yaml.Node
+		val *yaml.Node
+	}
+	linkedPairs := 0
+	pairs := make([]pair, 0, len(n.Content)/2)
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		keyLinked := sortYAMLNode(n.Content[i])
+		valueLinked := sortYAMLNode(n.Content[i+1])
+		if keyLinked || valueLinked {
+			linkedPairs++
+		}
+		pairs = append(pairs, pair{key: n.Content[i], val: n.Content[i+1]})
+	}
+	// Reordering two such entries can move an alias before its anchor
+	// or silently bind it to a different definition of the same name.
+	if linkedPairs > 1 {
+		return true
+	}
+	sort.SliceStable(pairs, func(i, j int) bool {
+		return pairs[i].key.Value < pairs[j].key.Value
+	})
+	n.Content = n.Content[:0]
+	for _, p := range pairs {
+		n.Content = append(n.Content, p.key, p.val)
+	}
+	return linked || linkedPairs > 0
 }
