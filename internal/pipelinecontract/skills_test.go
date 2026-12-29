@@ -4131,3 +4131,17 @@ func TestCanonicalTailTaskClaimUsesTitleAndTaskContent(t *testing.T) {
 		t.Fatalf("canonical task claims = first:%v same:%v different:%v, want true/false/true", firstSource, sameTaskOtherSource, differentTaskSameTitle)
 	}
 }
+
+func TestScheduledSkillsShareTechnicalDecisionPolicy(t *testing.T) {
+	const policy = "technical-decisions.md"
+	contract := repositoryFile(t, ".claude", "skills", policy)
+	requireAllCompact(t, contract, "в пределах текущей задачи", "независимое ревью", "решение о `ship`")
+	for _, stage := range []string{"triage-issues", "plan-approved", "fix-approved", "review-queue", "merge-shepherd", "tail-issues"} {
+		t.Run(stage, func(t *testing.T) {
+			entry := repositoryFile(t, ".claude", "skills", stage, "SKILL.md")
+			requireAll(t, entry, "](../"+policy+")")
+		})
+	}
+	requireAll(t, repositoryFile(t, "CLAUDE.md"), "](.claude/skills/"+policy+")")
+	requireAll(t, repositoryFile(t, "docs", "maintenance-pipeline.md"), "](../.claude/skills/"+policy+")")
+}
