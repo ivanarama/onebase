@@ -118,18 +118,15 @@ func (db *DB) MigrateRegisters(ctx context.Context, registers []*metadata.Regist
 }
 
 func (db *DB) ensureRegisterIndexes(ctx context.Context, reg *metadata.Register) error {
-	if _, err := db.Exec(ctx, CreateRegisterPeriodIndexSQL(reg.Name)); err != nil {
+	if err := db.ensureIndex(ctx, CreateRegisterPeriodIndexSQL(reg.Name)); err != nil {
 		return err
 	}
 	if sql := CreateRegisterDimPeriodIndexSQL(reg); sql != "" {
-		if _, err := db.Exec(ctx, sql); err != nil {
+		if err := db.ensureIndex(ctx, sql); err != nil {
 			return err
 		}
 	}
-	if _, err := db.Exec(ctx, CreateRegisterRecorderIndexSQL(reg.Name)); err != nil {
-		return err
-	}
-	return nil
+	return db.ensureIndex(ctx, CreateRegisterRecorderIndexSQL(reg.Name))
 }
 
 // MigrateInfoRegisters creates tables for info registers and дотягивает схему
@@ -228,7 +225,7 @@ func (db *DB) migrateInfoRegister(ctx context.Context, ir *metadata.InfoRegister
 	}
 	// Индекс по регистратору — после fixInfoRegPK: на SQLite смена ключа
 	// пересоздаёт таблицу, и построенный раньше индекс ушёл бы вместе со старой.
-	if _, err := db.Exec(ctx, CreateInfoRegisterRecorderIndexSQL(ir.Name)); err != nil {
+	if err := db.ensureIndex(ctx, CreateInfoRegisterRecorderIndexSQL(ir.Name)); err != nil {
 		return fmt.Errorf("migrate info register %s recorder index: %w", ir.Name, err)
 	}
 	// Индексы из indexes — тоже после fixInfoRegPK, по той же причине.
@@ -241,7 +238,7 @@ func (db *DB) migrateInfoRegister(ctx context.Context, ir *metadata.InfoRegister
 			}
 			cols = append(cols, col)
 		}
-		if _, err := db.Exec(ctx, CreateEntityIndexSQL(table, cols, false)); err != nil {
+		if err := db.ensureIndex(ctx, CreateEntityIndexSQL(table, cols, false)); err != nil {
 			return fmt.Errorf("migrate info register %s index: %w", ir.Name, err)
 		}
 	}
@@ -645,121 +642,7 @@ func (db *DB) migrateEntities(ctx context.Context, entities []*metadata.Entity) 
 	// быть не перестаёт — база с невыполненным предусловием по-прежнему не
 	// стартует, но один прогон renumber теперь видит всё и лечит всё.
 	for _, e := range ordered {
-		if err := db.WithTxScope(ctx, func(ctx context.Context) error {
-			table := metadata.TableName(e.Name)
-			var usersRefs []UsersReference
-			if db.IsPostgres() {
-				usersRefs = headerUsersReferences(e)
-				if err := db.lockHeaderUsersTarget(ctx, usersRefs); err != nil {
-					return err
-				}
-				if len(usersRefs) > 0 {
-					// Nested preparation retains its locks in this header scope.
-					// Both legacy DDL/map writes and FK DDL commit together.
-					if err := db.prepareEntityLegacyIdents(ctx, []*metadata.Entity{e}); err != nil {
-						return err
-					}
-				}
-			}
-			exists, err := db.TableExists(ctx, table)
-			if err != nil {
-				return err
-			}
-			var before []EntityIndexDefinition
-			if exists {
-				if err := db.lockEntityTable(ctx, table); err != nil {
-					return err
-				}
-				if err := db.CheckEntityIndexIdentity(ctx, []*metadata.Entity{e}); err != nil {
-					return err
-				}
-				if err := db.guardEntityColumnChanges(ctx, e); err != nil {
-					return err
-				}
-				before, err = db.readEntityIndexes(ctx, table)
-				if err != nil {
-					return err
-				}
-			}
-			if len(usersRefs) > 0 {
-				// Validate legacy values before rename/retype can expose them in a
-				// driver conversion error. No data repair is implicit in migration.
-				if _, err := db.checkHeaderUsersReferences(ctx, usersRefs); err != nil {
-					return err
-				}
-			}
-			ctx = context.WithValue(ctx, entityDDLKey{}, table)
-			if _, err := db.Exec(ctx, createTableSQL(d, e, deferFK[e.Name])); err != nil {
-				return fmt.Errorf("migrate %s: %w", e.Name, err)
-			}
-			if err := db.EnsurePredefinedColumns(ctx, []*metadata.Entity{e}); err != nil {
-				return fmt.Errorf("migrate: predefined columns: %w", err)
-			}
-			if e.Kind == metadata.KindDocument {
-				if err := db.AddColumnIfMissing(ctx, table, "posted", d.TypeBool()+" NOT NULL DEFAULT "+boolFalseLit(d)); err != nil {
-					return fmt.Errorf("migrate %s.posted: %w", e.Name, err)
-				}
-			}
-			if err := db.renameSnakeCols(ctx, table, e.Fields); err != nil {
-				return fmt.Errorf("migrate %s: %w", e.Name, err)
-			}
-			// Реструктуризация (план 81) идёт ДО добавления колонок: иначе
-			// переименованное поле успело бы завести новую пустую колонку, и
-			// переименовывать было бы уже не во что.
-			if err := db.restructureEntityTable(ctx, e); err != nil {
-				return fmt.Errorf("migrate %s: %w", e.Name, err)
-			}
-			for _, f := range e.Fields {
-				if err := db.AddColumnIfMissing(ctx, table, metadata.ColumnName(f), fieldType(d, f)); err != nil {
-					return fmt.Errorf("migrate %s.%s: %w", e.Name, f.Name, err)
-				}
-			}
-			if len(usersRefs) > 0 {
-				if err := db.ensureHeaderUsersReferences(ctx, usersRefs); err != nil {
-					return err
-				}
-			}
-			if err := db.AddColumnIfMissing(ctx, table, "deletion_mark", d.TypeBool()+" NOT NULL DEFAULT "+boolFalseLit(d)); err != nil {
-				return fmt.Errorf("migrate %s.deletion_mark: %w", e.Name, err)
-			}
-			// _version — счётчик ревизий для оптимистических блокировок.
-			// Инкрементируется в Upsert при каждом UPDATE. UpsertVersioned
-			// сравнивает с ожидаемым значением и возвращает ErrVersionConflict,
-			// если кто-то опередил. BIGINT работает на обоих диалектах: в PG —
-			// нативный, в SQLite — через INTEGER affinity.
-			if err := db.AddColumnIfMissing(ctx, table, "_version", "BIGINT NOT NULL DEFAULT 1"); err != nil {
-				return fmt.Errorf("migrate %s._version: %w", e.Name, err)
-			}
-			if e.Hierarchical {
-				if err := db.AddHierarchyColumns(ctx, table, metadata.TableLogical(e.Name)); err != nil {
-					return fmt.Errorf("migrate %s hierarchy: %w", e.Name, err)
-				}
-			}
-			if err := db.checkPreservedEntityIndexes(ctx, table, before); err != nil {
-				return err
-			}
-			if err := db.ensureStageIndex(ctx, e); err != nil {
-				return err
-			}
-			for _, tp := range e.TableParts {
-				if _, err := db.Exec(ctx, CreateTablePartSQL(d, e, tp)); err != nil {
-					return fmt.Errorf("migrate %s.%s: %w", e.Name, tp.Name, err)
-				}
-				tpTable := metadata.TablePartTableName(e.Name, tp.Name)
-				if err := db.restructureTable(ctx, tpTable, tp.Fields); err != nil {
-					return fmt.Errorf("migrate %s.%s: %w", e.Name, tp.Name, err)
-				}
-				for _, f := range tp.Fields {
-					if err := db.AddColumnIfMissing(ctx, tpTable, metadata.ColumnName(f), fieldType(d, f)); err != nil {
-						return fmt.Errorf("migrate %s.%s.%s: %w", e.Name, tp.Name, f.Name, err)
-					}
-				}
-				if _, err := db.Exec(ctx, CreateTablePartParentIndexSQL(e.Name, tp.Name)); err != nil {
-					return fmt.Errorf("migrate %s.%s parent index: %w", e.Name, tp.Name, err)
-				}
-			}
-			return nil
-		}); err != nil {
+		if err := db.migrateEntityTables(ctx, e, deferFK[e.Name]); err != nil {
 			return err
 		}
 	}
@@ -793,6 +676,176 @@ func (db *DB) migrateEntities(ctx context.Context, entities []*metadata.Entity) 
 	if needFTSBackfill {
 		if _, err := db.RebuildFullTextIndex(ctx, entities, 0, nil); err != nil {
 			return fmt.Errorf("migrate: первичное наполнение полнотекстового индекса: %w", err)
+		}
+	}
+	return nil
+}
+
+// migrateEntityTables приводит таблицу сущности и её табличных частей к
+// конфигурации одной транзакцией (savepoint'ом внутри чужой).
+//
+// На PostgreSQL сначала идёт пробный прогон без блокировок (schema_probe.go).
+// Сущности, которой менять нечего, его достаточно: её таблицы остаются
+// доступны работающему серверу, даже когда миграция — часть долгой транзакции
+// deploy (#2867). Встретив изменение схемы, пробный прогон откатывается, и
+// миграция идёт прежним порядком: блокировка таблицы, повтор проверок под ней,
+// DDL. Поэтому ни одна команда, меняющая схему сущности, не выполняется без
+// этой блокировки — как и раньше.
+func (db *DB) migrateEntityTables(ctx context.Context, e *metadata.Entity, deferFK map[string]bool) error {
+	if db.IsPostgres() {
+		if done, err := db.migrateEntityWithoutLocks(ctx, e, deferFK); done {
+			return err
+		}
+	}
+	return db.WithTxScope(ctx, func(ctx context.Context) error {
+		return db.migrateEntityScope(ctx, e, deferFK, true)
+	})
+}
+
+// migrateEntityWithoutLocks — пробный прогон миграции сущности. done=true —
+// результат окончательный: сущности менять было нечего (err=nil) или миграция
+// отказала (err). done=false — нужно изменение схемы; прогон откатан целиком.
+func (db *DB) migrateEntityWithoutLocks(ctx context.Context, e *metadata.Entity, deferFK map[string]bool) (bool, error) {
+	probeCtx, probe := withSchemaProbe(ctx)
+	err := db.WithTxScope(probeCtx, func(ctx context.Context) error {
+		if err := db.migrateEntityScope(ctx, e, deferFK, false); err != nil {
+			return err
+		}
+		if probe.changeNeeded {
+			return errSchemaChangeNeeded
+		}
+		return nil
+	})
+	if probe.changeNeeded {
+		return false, nil
+	}
+	if err == nil {
+		for _, fn := range probe.kept {
+			fn()
+		}
+	}
+	return true, err
+}
+
+// migrateEntityScope — миграция одной сущности. lock=false — пробный прогон:
+// таблицы не блокируются заранее, а первая же команда, меняющая схему,
+// прерывает прогон (см. migrateEntityTables).
+func (db *DB) migrateEntityScope(ctx context.Context, e *metadata.Entity, deferFK map[string]bool, lock bool) error {
+	d := db.dialect
+	table := metadata.TableName(e.Name)
+	var usersRefs []UsersReference
+	if db.IsPostgres() {
+		usersRefs = headerUsersReferences(e)
+		if lock {
+			if err := db.lockHeaderUsersTarget(ctx, usersRefs); err != nil {
+				return err
+			}
+		}
+		if len(usersRefs) > 0 {
+			// Nested preparation retains its locks in this header scope.
+			// Both legacy DDL/map writes and FK DDL commit together.
+			if err := db.prepareEntityLegacyIdents(ctx, []*metadata.Entity{e}); err != nil {
+				return err
+			}
+		}
+	}
+	exists, err := db.TableExists(ctx, table)
+	if err != nil {
+		return err
+	}
+	var before []EntityIndexDefinition
+	if exists {
+		if lock {
+			if err := db.lockEntityTable(ctx, table); err != nil {
+				return err
+			}
+		}
+		if err := db.CheckEntityIndexIdentity(ctx, []*metadata.Entity{e}); err != nil {
+			return err
+		}
+		if err := db.guardEntityColumnChanges(ctx, e); err != nil {
+			return err
+		}
+		before, err = db.readEntityIndexes(ctx, table)
+		if err != nil {
+			return err
+		}
+	}
+	if len(usersRefs) > 0 {
+		// Validate legacy values before rename/retype can expose them in a
+		// driver conversion error. No data repair is implicit in migration.
+		if _, err := db.checkHeaderUsersReferences(ctx, usersRefs); err != nil {
+			return err
+		}
+	}
+	ctx = context.WithValue(ctx, entityDDLKey{}, table)
+	if _, err := db.Exec(ctx, createTableSQL(d, e, deferFK)); err != nil {
+		return fmt.Errorf("migrate %s: %w", e.Name, err)
+	}
+	if err := db.EnsurePredefinedColumns(ctx, []*metadata.Entity{e}); err != nil {
+		return fmt.Errorf("migrate: predefined columns: %w", err)
+	}
+	if e.Kind == metadata.KindDocument {
+		if err := db.AddColumnIfMissing(ctx, table, "posted", d.TypeBool()+" NOT NULL DEFAULT "+boolFalseLit(d)); err != nil {
+			return fmt.Errorf("migrate %s.posted: %w", e.Name, err)
+		}
+	}
+	if err := db.renameSnakeCols(ctx, table, e.Fields); err != nil {
+		return fmt.Errorf("migrate %s: %w", e.Name, err)
+	}
+	// Реструктуризация (план 81) идёт ДО добавления колонок: иначе
+	// переименованное поле успело бы завести новую пустую колонку, и
+	// переименовывать было бы уже не во что.
+	if err := db.restructureEntityTable(ctx, e); err != nil {
+		return fmt.Errorf("migrate %s: %w", e.Name, err)
+	}
+	for _, f := range e.Fields {
+		if err := db.AddColumnIfMissing(ctx, table, metadata.ColumnName(f), fieldType(d, f)); err != nil {
+			return fmt.Errorf("migrate %s.%s: %w", e.Name, f.Name, err)
+		}
+	}
+	if len(usersRefs) > 0 {
+		if err := db.ensureHeaderUsersReferences(ctx, usersRefs); err != nil {
+			return err
+		}
+	}
+	if err := db.AddColumnIfMissing(ctx, table, "deletion_mark", d.TypeBool()+" NOT NULL DEFAULT "+boolFalseLit(d)); err != nil {
+		return fmt.Errorf("migrate %s.deletion_mark: %w", e.Name, err)
+	}
+	// _version — счётчик ревизий для оптимистических блокировок.
+	// Инкрементируется в Upsert при каждом UPDATE. UpsertVersioned
+	// сравнивает с ожидаемым значением и возвращает ErrVersionConflict,
+	// если кто-то опередил. BIGINT работает на обоих диалектах: в PG —
+	// нативный, в SQLite — через INTEGER affinity.
+	if err := db.AddColumnIfMissing(ctx, table, "_version", "BIGINT NOT NULL DEFAULT 1"); err != nil {
+		return fmt.Errorf("migrate %s._version: %w", e.Name, err)
+	}
+	if e.Hierarchical {
+		if err := db.AddHierarchyColumns(ctx, table, metadata.TableLogical(e.Name)); err != nil {
+			return fmt.Errorf("migrate %s hierarchy: %w", e.Name, err)
+		}
+	}
+	if err := db.checkPreservedEntityIndexes(ctx, table, before); err != nil {
+		return err
+	}
+	if err := db.ensureStageIndex(ctx, e); err != nil {
+		return err
+	}
+	for _, tp := range e.TableParts {
+		if _, err := db.Exec(ctx, CreateTablePartSQL(d, e, tp)); err != nil {
+			return fmt.Errorf("migrate %s.%s: %w", e.Name, tp.Name, err)
+		}
+		tpTable := metadata.TablePartTableName(e.Name, tp.Name)
+		if err := db.restructureTable(ctx, tpTable, tp.Fields); err != nil {
+			return fmt.Errorf("migrate %s.%s: %w", e.Name, tp.Name, err)
+		}
+		for _, f := range tp.Fields {
+			if err := db.AddColumnIfMissing(ctx, tpTable, metadata.ColumnName(f), fieldType(d, f)); err != nil {
+				return fmt.Errorf("migrate %s.%s.%s: %w", e.Name, tp.Name, f.Name, err)
+			}
+		}
+		if err := db.ensureIndex(ctx, CreateTablePartParentIndexSQL(e.Name, tp.Name)); err != nil {
+			return fmt.Errorf("migrate %s.%s parent index: %w", e.Name, tp.Name, err)
 		}
 	}
 	return nil

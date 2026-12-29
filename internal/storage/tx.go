@@ -571,6 +571,9 @@ func (db *DB) Exec(ctx context.Context, sqlText string, args ...any) (CommandTag
 	if err := writeAllowed(ctx); err != nil {
 		return CommandTag{}, err
 	}
+	if err := db.schemaProbeAllowed(ctx, sqlText); err != nil {
+		return CommandTag{}, err
+	}
 	if db.sqlDB != nil {
 		args = normalizeSQLiteArgs(args)
 		if tx, ok := ctx.Value(txKey{}).(*sql.Tx); ok {

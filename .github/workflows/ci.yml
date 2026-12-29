@@ -1033,8 +1033,11 @@ jobs:
           # reference:_users foreign keys; run both dialects and dry-run here.
           # Include procrun row indexing; verbose output confirms the PostgreSQL
           # subtests execute instead of being skipped.
-          go test -race -count=1 -v -timeout 5m ./internal/cli \
-            -run '^(TestMigrateUserReferencesMatrix|TestTestUserReferencesMatrix|TestMigrateUserReferencesDryRunMatrix|TestProcrunInfoRegRowIndexMatrix)$'
+          # TestDeploy*: the deploy transaction keeps the previous release on
+          # failure (#2859) and takes no lock a live server transaction would
+          # wait for (#2867) — table locks exist only on PostgreSQL.
+          go test -race -count=1 -v -timeout 10m ./internal/cli \
+            -run '^(TestMigrateUserReferencesMatrix|TestTestUserReferencesMatrix|TestMigrateUserReferencesDryRunMatrix|TestProcrunInfoRegRowIndexMatrix|TestDeployReleaseKeepsPriorVersionOnFailure|TestDeployWithoutChangesLeavesLiveServerTablesAlone|TestDeployRefusesBusyTableChangeWithoutFreezing)$'
           # Очередь фоновых заданий (план 130). Юнит-джоб гоняет её на SQLite,
           # где исполнитель ровно один по построению — то есть ГЛАВНОЕ свойство
           # подсистемы, параллельная работа N исполнителей и расхождение

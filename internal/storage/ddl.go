@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha1" //nolint:gosec // G505: SHA1 берётся для стабильного имени индекса, а не для защиты; смена алгоритма переименовала бы все индексы
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -280,21 +281,94 @@ func CreateInfoRegisterSQL(d Dialect, ir *metadata.InfoRegister) string {
 }
 
 // AddColumnIfMissing adds the column to the table if it doesn't already exist.
-// SQLite has no native "ADD COLUMN IF NOT EXISTS" — we check via PRAGMA first.
+//
+// The catalog is checked first on both dialects. SQLite has no native "ADD
+// COLUMN IF NOT EXISTS". PostgreSQL has, but takes ACCESS EXCLUSIVE on the
+// table before it looks at the column: inside `onebase deploy`'s single
+// transaction a no-op kept every reader and writer of the table waiting until
+// COMMIT, and itself waited for any open transaction of the server (#2867).
+// IF NOT EXISTS stays in the ALTER as the guard against a concurrent add.
 func (db *DB) AddColumnIfMissing(ctx context.Context, table, col, typ string) error {
+	exists, err := db.dialect.ColumnExists(ctx, db, table, col)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return nil
+	}
 	if db.sqlDB != nil {
-		exists, err := db.dialect.ColumnExists(ctx, db, table, col)
-		if err != nil {
-			return err
-		}
-		if exists {
-			return nil
-		}
 		_, err = db.Exec(ctx, "ALTER TABLE "+quoteIdent(table)+" ADD COLUMN "+quoteIdent(col)+" "+typ)
 		return err
 	}
-	_, err := db.Exec(ctx, "ALTER TABLE "+quoteIdent(table)+" ADD COLUMN IF NOT EXISTS "+quoteIdent(col)+" "+typ)
-	return err
+	_, err = db.Exec(ctx, "ALTER TABLE "+quoteIdent(table)+" ADD COLUMN IF NOT EXISTS "+quoteIdent(col)+" "+typ)
+	return tableLockError(table, err)
+}
+
+// createIndexIfNotExists разбирает индексный DDL, который платформа строит
+// сама: CREATE [UNIQUE] INDEX IF NOT EXISTS <индекс> ON <таблица> ….
+var createIndexIfNotExists = regexp.MustCompile(`(?is)^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+("(?:[^"]|"")+"|[^\s"(]+)\s+ON\s+("(?:[^"]|"")+"|[^\s"(]+)`)
+
+// ensureIndex выполняет CREATE [UNIQUE] INDEX IF NOT EXISTS, только если
+// индекса ещё нет.
+//
+// PostgreSQL берёт SHARE-блокировку таблицы раньше, чем проверяет IF NOT
+// EXISTS: даже без изменений команда ждёт каждую открытую транзакцию, которая
+// пишет в таблицу, а в транзакции deploy ещё и не пускает писателей до COMMIT
+// (#2867). Поэтому сначала каталог. Пропуск ровно повторяет IF NOT EXISTS: на
+// PostgreSQL таблица найдена в current_schema() — значит, её же нашёл бы и
+// search_path, — и там же есть отношение с именем индекса; на SQLite есть
+// индекс с этим именем. Иначе команда выполняется как есть.
+func (db *DB) ensureIndex(ctx context.Context, ddl string) error {
+	m := createIndexIfNotExists.FindStringSubmatch(ddl)
+	if m == nil {
+		_, err := db.Exec(ctx, ddl)
+		return err
+	}
+	index, table := catalogIdentName(m[1]), catalogIdentName(m[2])
+	var exists bool
+	var err error
+	if db.IsSQLite() {
+		err = db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?)`, index).Scan(&exists)
+	} else {
+		err = db.QueryRow(ctx, `SELECT
+			EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+			        WHERE n.nspname = current_schema() AND c.relname = $2)
+			AND EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+			        WHERE n.nspname = current_schema() AND c.relname = $1)`, index, table).Scan(&exists)
+	}
+	if err != nil {
+		return fmt.Errorf("индекс %s: проверка наличия: %w", index, err)
+	}
+	if exists {
+		return nil
+	}
+	_, err = db.Exec(ctx, ddl)
+	return tableLockError(table, err)
+}
+
+// EnsureIndex — ensureIndex для служебных схем других пакетов (auth, configdb):
+// их проверяет каждый запуск и каждый deploy, а таблицы этих схем пишет
+// работающий сервер.
+func (db *DB) EnsureIndex(ctx context.Context, ddl string) error {
+	return db.ensureIndex(ctx, ddl)
+}
+
+// catalogIdentName — имя, под которым идентификатор из текста команды лежит в
+// каталоге: кавычки снимаются, без кавычек латиница приводится к нижнему
+// регистру, как это делает PostgreSQL (кириллицу он в UTF8 не трогает). Имена,
+// которые строит платформа, и так в нижнем регистре; при расхождении проверка
+// лишь не найдёт объект, и команда выполнится как раньше.
+func catalogIdentName(token string) string {
+	if len(token) >= 2 && token[0] == '"' && token[len(token)-1] == '"' {
+		return strings.ReplaceAll(token[1:len(token)-1], `""`, `"`)
+	}
+	b := []byte(token)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 // HierarchyColumnsSQL adds parent_id/is_folder columns and an index.
@@ -314,6 +388,5 @@ func (db *DB) AddHierarchyColumns(ctx context.Context, tableName, logicalTable s
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec(ctx, "CREATE INDEX IF NOT EXISTS "+idx+" ON "+tableName+" (parent_id)")
-	return err
+	return db.ensureIndex(ctx, "CREATE INDEX IF NOT EXISTS "+idx+" ON "+tableName+" (parent_id)")
 }

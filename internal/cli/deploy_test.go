@@ -73,7 +73,7 @@ func TestDeployReleaseKeepsPriorVersionOnFailure(t *testing.T) {
 		require.NoError(t, os.WriteFile(item, []byte(good), 0o600))
 		repo := configdb.New(db)
 		require.NoError(t, repo.EnsureSchema(ctx))
-		first, err := deployRelease(ctx, db, repo, dir, "one")
+		first, err := deployRelease(ctx, db, repo, dir, "one", defaultDeployLockTimeout)
 		require.NoError(t, err)
 		assertOriginal := func(t *testing.T) {
 			t.Helper()
@@ -92,7 +92,7 @@ func TestDeployReleaseKeepsPriorVersionOnFailure(t *testing.T) {
 			require.Equal(t, good, string(raw))
 		}
 		require.NoError(t, os.WriteFile(item, []byte("name: Item\nfields: ["), 0o600))
-		_, err = deployRelease(ctx, db, repo, dir, "invalid")
+		_, err = deployRelease(ctx, db, repo, dir, "invalid", defaultDeployLockTimeout)
 		require.ErrorContains(t, err, "load project")
 		assertOriginal(t)
 
@@ -105,7 +105,7 @@ func TestDeployReleaseKeepsPriorVersionOnFailure(t *testing.T) {
 		prior.Close()
 		withIndex := good + "indexes:\n  - fields: [Title]\n    unique: true\n"
 		require.NoError(t, os.WriteFile(item, []byte(withIndex), 0o600))
-		_, err = deployRelease(ctx, db, repo, dir, "conflicting index")
+		_, err = deployRelease(ctx, db, repo, dir, "conflicting index", defaultDeployLockTimeout)
 		require.ErrorContains(t, err, "migrate entities")
 		assertOriginal(t)
 		var saved int
@@ -116,13 +116,13 @@ func TestDeployReleaseKeepsPriorVersionOnFailure(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "catalogs", "NewItem.yaml"), []byte("name: NewItem\n"), 0o600))
 		_, err = db.Exec(ctx, "CREATE UNIQUE INDEX audit_release_message ON _config_versions(message)")
 		require.NoError(t, err)
-		_, err = deployRelease(ctx, db, repo, dir, "one")
+		_, err = deployRelease(ctx, db, repo, dir, "one", defaultDeployLockTimeout)
 		require.ErrorContains(t, err, "config version")
 		assertOriginal(t)
 		exists, err := db.TableExists(ctx, "newitem")
 		require.NoError(t, err)
 		require.False(t, exists)
-		_, err = deployRelease(ctx, db, repo, dir, "two")
+		_, err = deployRelease(ctx, db, repo, dir, "two", defaultDeployLockTimeout)
 		require.NoError(t, err)
 		exists, err = db.TableExists(ctx, "newitem")
 		require.NoError(t, err)
