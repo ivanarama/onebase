@@ -56,7 +56,10 @@ var exchangeStatusCmd = &cobra.Command{
 var exchangeSyncCmd = &cobra.Command{
 	Use:   "sync",
 	Short: "Обменяться изменениями с узлом по сети (push + pull)",
-	RunE:  runExchangeSync,
+	Long: "Обменяться изменениями с узлом по сети (push + pull).\n" +
+		"На SQLite можно запускать при работающем сервере. При сборке и загрузке пакета\n" +
+		"команда ждёт освобождения записи до 5 секунд. При длительной блокировке повторите запуск позже.",
+	RunE: runExchangeSync,
 }
 
 func init() {
