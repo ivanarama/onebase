@@ -38,10 +38,11 @@ function host(readOnly, overrides) {
   };
 }
 
-function run(order, overrides) {
+function run(order, overrides, shared, extraHost) {
   const readonly = host(true, overrides);
   const writable = host(false, overrides);
   const hosts = order === 'readonly-first' ? [readonly, writable] : [writable, readonly];
+  if (extraHost) hosts.push(extraHost);
   const created = [];
   const fired = [];
   const hidden = {disabled: false, value: ''};
@@ -81,6 +82,7 @@ function run(order, overrides) {
 
   global.window = {
     _obGrids: {},
+    _tpRefOpts: shared,
     addEventListener() {},
     obFire(element, eventName) { fired.push({element, eventName}); }
   };
@@ -100,9 +102,41 @@ function run(order, overrides) {
   global.formGridItemMetadata = function() {};
   global.copyFormGridStyleKeys = function() {};
 
+  let embeddedParses = 0;
+  const JSON = Object.create(global.JSON);
+  JSON.parse = function(raw) {
+    if (overrides && raw === overrides['data-sg-ref']) embeddedParses++;
+    return global.JSON.parse(raw);
+  };
   eval(runtime);
-  return {readonly, writable, created, fired, hidden, requestedFields, window: global.window};
+  return {embeddedParses, readonly, writable, created, fired, hidden, requestedFields, window: global.window};
 }
+
+test('duplicate grids prefer shared options, including empty ones, and isolate other parts', () => {
+  for (const lines of [{}, {Item: []}, {Item: [{id: 'a', _label: 'A'}]}]) {
+    const other = {Item: [{id: 'b', _label: 'B'}]};
+    const state = run('readonly-first', {'data-sg-ref': 'unused'}, {Lines: lines, Other: other},
+      host(true, {'data-sg-tp': 'Other'}));
+    assert.equal(state.embeddedParses, 0);
+    const views = state.window._obGridViews;
+    assert.equal(views.length, 3);
+    assert.strictEqual(views[0].refOpts, lines);
+    assert.strictEqual(views[1].refOpts, lines);
+    assert.strictEqual(views[2].refOpts, other);
+  }
+});
+
+test('custom hosts parse embedded options once per part', () => {
+  const options = {Item: [{id: 'a', _label: 'A'}]};
+  for (const shared of [undefined, {}, {Lines: null}, {Lines: []}]) {
+    const state = run('writable-first', {'data-sg-ref': JSON.stringify(options)}, shared);
+    assert.equal(state.embeddedParses, 1);
+    const [a, b] = state.window._obGridViews;
+    assert.deepEqual(a.refOpts, options);
+    assert.strictEqual(a.refOpts, b.refOpts);
+    assert.strictEqual(a.refOpts, state.window._tpRefOpts.Lines);
+  }
+});
 
 test('virtual SlickGrid formatter escapes HTML', () => {
   const state = run('writable-first', {

@@ -401,6 +401,26 @@ func (db *DB) writeMovementsInTx(ctx context.Context, regName, recorderType stri
 	d := db.dialect
 	table := metadata.RegisterTableName(regName)
 
+	// Готовим весь набор до DELETE. Не читаем поле повторно при вставке:
+	// проверяем и записываем одно и то же значение.
+	directions := make([]string, len(rows))
+	for i, row := range rows {
+		value := ciGet(row, "ВидДвижения")
+		direction := "Приход"
+		if value != nil && value != "" {
+			direction = fmt.Sprint(value)
+		}
+		if reg.IsTurnover() {
+			// Для оборотов сохраняем прежнюю нормализацию после форматирования.
+			if direction == "" || direction == "<nil>" {
+				direction = "Приход"
+			}
+		} else if direction != "Приход" && direction != "Расход" {
+			return fmt.Errorf("%s, строка %d: неверный ВидДвижения %q, ожидается Приход или Расход", reg.Name, i+1, direction)
+		}
+		directions[i] = direction
+	}
+
 	// План 80: до удаления движений снимаем кортежи измерений регистратора —
 	// после записи их итоги пересчитываются (в этой же транзакции). Так строка
 	// итогов затронутого набора измерений остаётся согласованной с движениями.
@@ -421,17 +441,13 @@ func (db *DB) writeMovementsInTx(ctx context.Context, regName, recorderType stri
 	}
 
 	for i, row := range rows {
-		vidDvizh := fmt.Sprintf("%v", ciGet(row, "ВидДвижения"))
-		if vidDvizh == "" || vidDvizh == "<nil>" {
-			vidDvizh = "Приход"
-		}
 		cols := []string{"id", "recorder", "recorder_type", "line_number", "period", "вид_движения"}
 		phs := []string{d.Placeholder(1), d.Placeholder(2), d.Placeholder(3), d.Placeholder(4), d.Placeholder(5), d.Placeholder(6)}
 		periodVal := any(time.Now())
 		if period != nil {
 			periodVal = *period
 		}
-		args := []any{idArg(d, uuid.New()), idArg(d, recorderID), recorderType, i + 1, periodVal, vidDvizh}
+		args := []any{idArg(d, uuid.New()), idArg(d, recorderID), recorderType, i + 1, periodVal, directions[i]}
 		idx := 7
 
 		allFields := append(append([]metadata.Field{}, reg.Dimensions...), append(reg.Resources, reg.Attributes...)...)
