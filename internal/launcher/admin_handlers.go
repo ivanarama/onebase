@@ -434,7 +434,7 @@ func (h *handler) cfgAdminUserDelete(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, auth.ErrLastAdmin) || errors.Is(err, auth.ErrLastUser) {
 			status = http.StatusConflict
 		}
-		writeJSON(w, status, map[string]any{"error": err.Error()})
+		writeJSON(w, status, map[string]any{"error": errText(r, err)})
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})

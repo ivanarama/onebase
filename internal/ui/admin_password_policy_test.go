@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/httpservice"
 	"github.com/ivantit66/onebase/internal/i18n"
@@ -161,6 +163,45 @@ func TestAdminPasswordPolicyRendersInheritedValueAndEnglishText(t *testing.T) {
 	for _, want := range []string{"Password policy", "Minimum password length", "Effective value:", "ONEBASE_MIN_PASSWORD_LENGTH", "Save password policy"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("в английской форме нет %q", want)
+		}
+	}
+}
+
+func TestUserManagementEnglish(t *testing.T) {
+	t.Setenv("ONEBASE_MIN_PASSWORD_LENGTH", "12")
+	s, admin, ctx := passwordPolicyServer(t)
+	bundle, err := i18n.Load(i18n.EmbeddedLocales, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.cfg.Bundle = bundle
+	u, err := s.authRepo.Create(ctx, "operator", "Str0ng-Passw0rd!", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	router.Post("/ui/admin/users/{id}", s.adminUserCard)
+	router.Post("/ui/admin/users/{id}/delete", s.adminUserDelete)
+	router.Post("/ui/profile/passwd", s.selfPasswd)
+	const short = "The password is too short: minimum 12 characters"
+	const last = "The last administrator cannot be disabled"
+	for _, tc := range []struct {
+		user             *auth.User
+		path, form, want string
+		status           int
+	}{
+		{admin, "/ui/admin/users/" + admin.ID + "/delete", "", last, 409},
+		{admin, "/ui/admin/users/" + admin.ID, "action=account_status&disabled=1", last, 200},
+		{admin, "/ui/admin/users/" + u.ID, "action=passwd&new_password=abc&confirm_password=abc", short, 200},
+		{u, "/ui/profile/passwd", "old_password=Str0ng-Passw0rd!&new_password=abc&confirm_password=abc", short, 200},
+	} {
+		r := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.form))
+		r.Header.Set("Accept-Language", "en")
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r.WithContext(auth.ContextWithUser(ctx, tc.user)))
+		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.want) {
+			t.Errorf("%s: status=%d, want %d and %q", tc.path, w.Code, tc.status, tc.want)
 		}
 	}
 }

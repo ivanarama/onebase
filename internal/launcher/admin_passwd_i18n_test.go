@@ -296,3 +296,35 @@ func TestPasswordMinimumHintHTTP(t *testing.T) {
 		})
 	}
 }
+
+func TestUserManagementEnglish(t *testing.T) {
+	i18nBundleForTest(t)
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "delete.db")
+	db, err := storage.ConnectSQLite(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := auth.NewRepo(db)
+	if err := repo.EnsureSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	admin, err := repo.Create(ctx, "admin", "Str0ng-Passw0rd!", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Create(ctx, "operator", "Str0ng-Passw0rd!", "", false); err != nil {
+		t.Fatal(err)
+	}
+	const baseID = "delete-en"
+	h := &handler{store: baseOnSQLite(t, baseID, dbPath), runner: NewRunner()}
+	req := httptest.NewRequest(http.MethodPost, "/bases/"+baseID+"/configurator/admin/users/delete", strings.NewReader(`{"id":"`+admin.ID+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept-Language", "en")
+	rec := httptest.NewRecorder()
+	h.cfgAdminUserDelete(rec, requestWithBaseID(req, baseID))
+	if rec.Code != http.StatusConflict || !strings.Contains(errBody(rec), "The last administrator cannot be disabled") {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}

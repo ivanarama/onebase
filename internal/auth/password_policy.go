@@ -2,11 +2,12 @@ package auth
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ivantit66/onebase/internal/i18n/i18nerr"
 )
 
 const (
@@ -33,7 +34,7 @@ const (
 )
 
 var (
-	ErrPasswordRequired = errors.New("пароль не может быть пустым")
+	ErrPasswordRequired = i18nerr.New("пароль не может быть пустым")
 	ErrPasswordTooShort = errors.New("пароль слишком короткий")
 	ErrPasswordTooLong  = errors.New("пароль слишком длинный")
 )
@@ -44,19 +45,27 @@ var (
 type PasswordTooShortError struct{ Min int }
 
 func (e *PasswordTooShortError) Error() string {
-	return fmt.Sprintf("пароль слишком короткий: минимум %d символов", e.Min)
+	return e.Unwrap().Error()
 }
 
-func (e *PasswordTooShortError) Unwrap() error { return ErrPasswordTooShort }
+func (e *PasswordTooShortError) Is(target error) bool { return target == ErrPasswordTooShort }
+
+func (e *PasswordTooShortError) Unwrap() error {
+	return i18nerr.Errorf("пароль слишком короткий: минимум %d символов", e.Min)
+}
 
 // PasswordTooLongError — отказ «слишком длинный» с байтовым пределом bcrypt.
 type PasswordTooLongError struct{ Max int }
 
 func (e *PasswordTooLongError) Error() string {
-	return fmt.Sprintf("пароль слишком длинный: максимум %d байта", e.Max)
+	return e.Unwrap().Error()
 }
 
-func (e *PasswordTooLongError) Unwrap() error { return ErrPasswordTooLong }
+func (e *PasswordTooLongError) Is(target error) bool { return target == ErrPasswordTooLong }
+
+func (e *PasswordTooLongError) Unwrap() error {
+	return i18nerr.Errorf("пароль слишком длинный: максимум %d байта", e.Max)
+}
 
 // PasswordPolicy is process-wide authentication policy captured when a Repo
 // is created. Empty passwords are disabled by default and require an explicit

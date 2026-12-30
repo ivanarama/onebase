@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/ivantit66/onebase/internal/i18n/i18nerr"
 	"github.com/ivantit66/onebase/internal/storage"
 )
 
@@ -72,11 +73,11 @@ const rolesCacheTTL = 60 * time.Second
 
 var (
 	ErrFirstUserMustBeAdmin = errors.New("первый пользователь должен быть администратором")
-	ErrLastAdmin            = errors.New("нельзя отключить, удалить или разжаловать последнего администратора")
-	ErrLastUser             = errors.New("нельзя удалить последнего пользователя; авторизация должна отключаться отдельным действием")
+	ErrLastAdmin            = i18nerr.New("нельзя отключить, удалить или разжаловать последнего администратора")
+	ErrLastUser             = i18nerr.New("нельзя удалить последнего пользователя; авторизация должна отключаться отдельным действием")
 	// ErrUserReferenced — на учётную запись ссылаются объекты базы через
 	// реквизиты типа reference:_users (#1646); удалению мешает внешний ключ.
-	ErrUserReferenced = errors.New("нельзя удалить учётную запись: на неё ссылаются объекты базы (реквизиты со ссылкой на _users) — сначала отвяжите или очистите эти ссылки")
+	ErrUserReferenced = i18nerr.New("нельзя удалить учётную запись: на неё ссылаются объекты базы (реквизиты со ссылкой на _users) — сначала отвяжите или очистите эти ссылки")
 )
 
 // NewRepo wires the auth repository to the storage layer. Internally Exec/
