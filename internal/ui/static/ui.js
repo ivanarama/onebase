@@ -3062,6 +3062,7 @@ function obInitFeed(root) {
 obReady(function () {
   obInitListDelegates();
   obRestoreListSearchFocus();
+  document.querySelectorAll("form[data-ob-filters]").forEach(obInitListFilters);
   obInitDOMTables();
   obInitKeyboardShortcuts();
   var firstListRow = obListRows()[0];
@@ -5551,6 +5552,119 @@ function obOpenRefPickerOnce(e, selOrId) {
 window.obOpenRefPickerOnce = obOpenRefPickerOnce;
 // END onebase-ref-picker-claim
 
+function obSetReferenceMultiplicity(target) {
+  const valuesID = target.getAttribute('data-ob-list-ref-op');
+  if (!valuesID) return;
+  const values = document.getElementById(valuesID);
+  if (!values) return;
+  const multiple = target.value === 'in' || target.value === 'not_in';
+  if (values.multiple === multiple) return;
+  const previous = values.value;
+  values.multiple = multiple;
+  values.size = multiple ? 5 : 1;
+  const all = values.options[0];
+  all.disabled = all.hidden = multiple;
+  if (multiple) all.selected = false;
+  else values.value = previous;
+}
+
+function obInitListFilters(form) {
+  const panel = form.closest('details');
+  const settings = form.querySelector('[data-filter-options]');
+  const advanced = form.querySelector('[data-advanced]');
+  const instant = form.querySelector('[data-instant]');
+  const submit = form.querySelector('[type=submit]');
+  const operators = Array.from(form.querySelectorAll('[data-ob-list-ref-op]'));
+  const valuesFor = op => document.getElementById(op.dataset.obListRefOp);
+  const key = 'ob.filters.' + JSON.stringify([form.dataset.obFilters, form.dataset.list]);
+  const resume = key + '.resume';
+  let timer;
+  let prefs = {};
+  try { prefs = JSON.parse(localStorage.getItem(key)) || {}; } catch (_) {}
+
+  function render() {
+    // A shared URL must never conceal an exclusion or silently drop values.
+    const required = operators.some(op => op.value || valuesFor(op).querySelector('[data-empty-ref]').selected);
+    advanced.checked = required || (prefs.advanced ?? (form.dataset.mode === 'advanced'));
+    advanced.disabled = required;
+    advanced.parentElement.hidden = !operators.length;
+    instant.checked = prefs.instant ?? (form.dataset.apply === 'instant');
+    submit.hidden = instant.checked;
+    for (const op of operators) {
+      const field = valuesFor(op);
+      op.name = field.name + '.op';
+      op.hidden = op.disabled = !advanced.checked;
+      const empty = field.querySelector('[data-empty-ref]');
+      empty.hidden = empty.disabled = !advanced.checked;
+    }
+  }
+
+  function apply() {
+    clearTimeout(timer);
+    if (!instant.checked || !form.isConnected || !form.checkValidity()) return;
+    const field = document.activeElement;
+    const state = {open: settings.open};
+    if (field && field.form === form && field.name) {
+      state.name = field.name;
+      state.pos = field.selectionStart;
+      state.scroll = field.scrollTop;
+    }
+    try { sessionStorage.setItem(resume, JSON.stringify(state)); } catch (_) {}
+    form.requestSubmit();
+  }
+
+  settings.hidden = false;
+  settings.open = form.dataset.mode === 'auto' || form.dataset.mode === 'advanced';
+  render();
+  try {
+    const state = JSON.parse(sessionStorage.getItem(resume));
+    sessionStorage.removeItem(resume);
+    if (state) {
+      panel.open = true;
+      settings.open = state.open;
+      const field = state.name && form.elements.namedItem(state.name);
+      if (field && field.focus) {
+        field.focus();
+        if (state.pos != null) field.setSelectionRange(state.pos, state.pos);
+        field.scrollTop = state.scroll;
+      }
+    }
+  } catch (_) {}
+
+  settings.addEventListener('change', e => {
+    if (e.target === advanced) prefs.advanced = advanced.checked;
+    if (e.target === instant) prefs.instant = instant.checked;
+    try { localStorage.setItem(key, JSON.stringify(prefs)); } catch (_) {}
+    render();
+    if (e.target === instant) apply();
+  });
+  form.querySelector('[data-filter-defaults]').addEventListener('click', () => {
+    prefs = {};
+    try { localStorage.removeItem(key); } catch (_) {}
+    render();
+    apply();
+  });
+  form.addEventListener('input', e => {
+    if (instant.checked && e.target.matches('input[type=text]') && !e.isComposing) {
+      clearTimeout(timer);
+      timer = setTimeout(apply, 400);
+    }
+  });
+  form.addEventListener('submit', () => clearTimeout(timer));
+  form.addEventListener('change', e => {
+    const field = e.target;
+    if (!field.matches('select,input[type=date]')) return;
+    if (field.hasAttribute('data-ob-list-ref-op')) {
+      obSetReferenceMultiplicity(field);
+      render();
+      if (!valuesFor(field).value) return;
+    } else {
+      render();
+    }
+    apply();
+  });
+}
+
 function openRefPicker(selOrId) {
   var sel = (typeof selOrId === 'string') ? document.getElementById(selOrId) : selOrId;
   if (!sel) return;
@@ -5743,7 +5857,11 @@ function openRefPicker(selOrId) {
       if (css) opt.setAttribute('style', css); else opt.removeAttribute('style');
       if (bg) opt.setAttribute('data-ob-bg', bg); else opt.removeAttribute('data-ob-bg');
     }
-    window._rpTarget.value = id;
+    if (opt && window._rpTarget.multiple && window._rpTarget.hasAttribute('data-ob-list-ref-values')) {
+      opt.selected = true;
+    } else {
+      window._rpTarget.value = id;
+    }
     try {
       window._rpTarget.dispatchEvent(new Event('change', { bubbles: true }));
     } catch (e) {}

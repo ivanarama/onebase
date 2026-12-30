@@ -346,7 +346,9 @@ type Entity struct {
 	// остальные пользователь добавляет себе кнопкой «+ Отбор» (выбор
 	// запоминается за ним). У документа на сотню реквизитов панель из всех
 	// полей нечитаема.
-	ListFilters []string
+	ListFilters     []string
+	ListFilterMode  string // simple (default), advanced, auto
+	ListFilterApply string // manual (default), instant
 	// NotifyChanges — opt-in автопубликации служебного события данные.<lower(имя)>
 	// после успешной записи/проведения/отмены/удаления (row-aware адресация по
 	// правам). Без него «живому списку» нечего слушать без ручного кода.
