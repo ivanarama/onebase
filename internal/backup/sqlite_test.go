@@ -641,7 +641,11 @@ func TestDumpSQLiteActiveWAL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close WAL source: %v", err)
+		}
+	}()
 	db.SetMaxOpenConns(1)
 	for _, stmt := range []string{"PRAGMA journal_mode=WAL", "PRAGMA wal_autocheckpoint=0", "INSERT INTO restore_values VALUES ('committed')"} {
 		if _, err := db.Exec(stmt); err != nil {
