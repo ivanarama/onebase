@@ -41,10 +41,17 @@ func (s *Server) attachmentsList(w http.ResponseWriter, r *http.Request) {
 	// <audio> только по нему, не угадывая тип по имени сама.
 	type attachmentListItem struct {
 		storage.Attachment
-		Audio string `json:"audio,omitempty"`
+		LinkPath string `json:"link_path,omitempty"`
+		Other    bool   `json:"other_workstation,omitempty"`
+		Audio    string `json:"audio,omitempty"`
 	}
 	items := make([]attachmentListItem, 0, len(atts))
+	session, _ := s.currentLinkSession(r)
 	for _, a := range atts {
+		if a.Loc == storage.AttachmentLink {
+			items = append(items, attachmentListItem{Attachment: a, LinkPath: a.LinkPath, Other: session.Workstation == "" || session.Workstation != a.LinkOrigin})
+			continue
+		}
 		items = append(items, attachmentListItem{Attachment: a, Audio: attachmentAudioType(a.MimeType, a.Filename)})
 	}
 

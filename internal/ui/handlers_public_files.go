@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/ivantit66/onebase/internal/storage"
 )
 
 // opPublicFileServe ограничивает одновременные отдачи /pub: поверхность
@@ -63,6 +64,14 @@ func (s *Server) publicFileServe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// An imported stale token must not validate cached bytes for a local link.
+	if !pf.IsBlob() {
+		a, err := s.store.GetAttachment(r.Context(), pf.AttachmentID)
+		if err != nil || a.Loc == storage.AttachmentLink {
+			http.NotFound(w, r)
+			return
+		}
+	}
 	h := w.Header()
 	// Слабый ETag зависит только от capability-токена: содержимое за живым
 	// токеном неизменно. Ставим валидаторы и обрабатываем совпадение ДО открытия

@@ -1387,7 +1387,13 @@ function obInitAttachments() {
           delForm.appendChild(delBtn);
           row.appendChild(nameEl);
           row.appendChild(sizeEl);
-          row.appendChild(dl);
+          if (a.link_path) {
+            nameEl.textContent = '🔗 ' + a.link_path;
+            if (a.other_workstation) nameEl.textContent += ' — ' + panel.dataset.other;
+            sizeEl.textContent = panel.dataset.snapshot + ': ' + fmtSize(a.size_bytes) + ' ' + a.mime_type;
+          } else {
+            row.appendChild(dl);
+          }
           row.appendChild(delForm);
           list.appendChild(row);
           // Аудио (запись разговора) — встроенный проигрыватель под строкой.
