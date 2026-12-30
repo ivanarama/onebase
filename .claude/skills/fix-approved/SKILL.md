@@ -5,6 +5,8 @@ description: Реализация заявок ivanarama/onebase с меткой
 
 # Фикс заявок
 
+Применяй [правило самостоятельных технических решений](../technical-decisions.md) в пределах полномочий этого этапа.
+
 <!-- pp:review-routing-v1-consumer stage=fix -->
 <!-- pp:positive-review-v1-consumer stage=fix -->
 
