@@ -110,3 +110,36 @@ func moneyDecimal(t *testing.T, v any) decimal.Decimal {
 	}
 	return d
 }
+
+func TestTurnoverDefaultDirection_Matrix(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		reg := &metadata.Register{
+			Name: "Продажи", Kind: metadata.RegisterKindTurnover,
+			Dimensions: []metadata.Field{{Name: "Касса", Type: metadata.FieldTypeString}},
+			Resources:  []metadata.Field{{Name: "Сумма", Type: metadata.FieldTypeNumber}},
+		}
+		regs := []*metadata.Register{reg}
+		if err := db.MigrateRegisters(ctx, regs); err != nil {
+			t.Fatal(err)
+		}
+		q, err := query.Compile("ВЫБРАТЬ СуммаОборот ИЗ РегистрНакопления.Продажи.Обороты()", query.CompileOpts{Registers: regs, Dialect: db.Dialect()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := uuid.New()
+		for _, direction := range []string{"", "<nil>"} {
+			row := map[string]any{"Касса": "К1", "Сумма": 500, "ВидДвижения": direction}
+			if err := db.WriteMovements(ctx, reg.Name, "Чек", id, []map[string]any{row}, reg, nil); err != nil {
+				t.Fatal(err)
+			}
+			rows, _, err := query.Run(ctx, db, &q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 || !moneyDecimal(t, moneyField(rows[0], "СуммаОборот")).Equal(decimal.NewFromInt(500)) {
+				t.Fatalf("ВидДвижения=%q: ожидали оборот +500, получили %v", direction, rows)
+			}
+		}
+	})
+}
