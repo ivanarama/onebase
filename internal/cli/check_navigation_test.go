@@ -12,8 +12,8 @@ import (
 func semanticCheckFixture(t *testing.T, menu string) string {
 	t.Helper()
 	dir := checkFixture(t, false)
-	writeProcrunFixture(t, dir, "documents/Order.yaml", "name: Order\nfields:\n  - name: Amount\n    type: number\n")
-	writeProcrunFixture(t, dir, "subsystems/Education.yaml", "name: Education\ncontents:\n  catalogs: [Товар]\n  documents: [Order]\n  reports: [ПоТовару]\n"+menu)
+	writeProcrunFixture(t, dir, "documents/SchoolOrder.yaml", "name: SchoolOrder\nfields:\n  - name: Amount\n    type: number\n")
+	writeProcrunFixture(t, dir, "subsystems/Education.yaml", "name: Education\ncontents:\n  catalogs: [Товар]\n  documents: [SchoolOrder]\n  reports: [ПоТовару]\n"+menu)
 	return dir
 }
 
@@ -31,7 +31,7 @@ const checkSchoolMenu = `menu:
           title: Приказы
           items:
             - id: order
-              target: document:Order
+              target: document:SchoolOrder
             - id: report
               target: report:ПоТовару
 `
