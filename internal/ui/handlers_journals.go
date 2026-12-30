@@ -165,6 +165,13 @@ func journalColumnFormats(j *metadata.Journal, docs map[string]*metadata.Entity)
 			continue
 		}
 		for _, entity := range docs {
+			// Явный map важнее совпадения имён — порядок как в JournalQuery.
+			if mapped := jcol.Map[entity.Name]; mapped != "" {
+				if f, ok := entityFieldByName(entity, mapped); ok && f.Type == metadata.FieldTypeDate {
+					colFormats[jcol.Field] = "date"
+				}
+				continue
+			}
 			for _, f := range entity.Fields {
 				if strings.EqualFold(f.Name, jcol.Field) {
 					if f.Type == metadata.FieldTypeDate {
