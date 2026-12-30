@@ -27,6 +27,24 @@ EndFunction`,
 			vars:    map[string]any{"A": strings.Repeat("a", 40), "B": strings.Repeat("b", 40)},
 		},
 		{
+			name: "concat validates reference name before formatting",
+			source: `Function Test()
+  Return "item: " + Item;
+EndFunction`,
+			profile: interpreter.SandboxProfile{MaxDecimalExpansion: 4096, MaxStringExpansion: 100},
+			vars:    map[string]any{"Item": &interpreter.MapThis{M: map[string]any{"name": decimal.New(1, 10001)}}},
+		},
+		{
+			name: "concat checks expanded float text",
+			source: `Function Test()
+  X = "item: ";
+  X += Amount;
+  Return X;
+EndFunction`,
+			profile: interpreter.SandboxProfile{MaxStringExpansion: 32},
+			vars:    map[string]any{"Amount": 1e-50},
+		},
+		{
 			name: "numeric compound assignment",
 			source: `Function Test()
   X = Text;
