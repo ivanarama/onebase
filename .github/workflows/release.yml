@@ -61,16 +61,16 @@ jobs:
             runner: ubuntu-latest
             ext: ''
             archive: tar
+          # Обе версии для macOS собираются на Linux без CGo. Это исключает
+          # ожидание macOS-раннеров, из-за которого не вышел build-1782.
           - goos: darwin
             goarch: amd64
-            runner: macos-latest
+            runner: ubuntu-latest
             ext: ''
             archive: tar
-          # Все Mac с 2020 года. До этого ARM-раннер macos-latest кросс-собирал
-          # только amd64-бинарь, нативно не нужный почти никому.
           - goos: darwin
             goarch: arm64
-            runner: macos-latest
+            runner: ubuntu-latest
             ext: ''
             archive: tar
 
@@ -127,6 +127,19 @@ jobs:
           # выключена целиком, и форк без ключей не задет.
           ldflags="$ldflags -X github.com/ivantit66/onebase/internal/selfupdate.RequireSignature=1"
           go build "-ldflags=$ldflags" -o onebase${{ matrix.ext }} ./cmd/onebase
+
+      - name: Verify macOS cross-build
+        if: matrix.goos == 'darwin'
+        shell: bash
+        env:
+          TARGET_GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          test -x onebase
+          settings=$(go version -m ./onebase)
+          grep -Eq '[[:space:]]GOOS=darwin$' <<< "$settings"
+          grep -Eq "[[:space:]]GOARCH=${TARGET_GOARCH}$" <<< "$settings"
+          grep -Eq '[[:space:]]CGO_ENABLED=0$' <<< "$settings"
 
       # Гейт по goarch, а не только по goos: шаг требует CGO_ENABLED=1, то есть
       # C-компилятор ПОД ЦЕЛЕВУЮ архитектуру. Раннер здесь amd64, тулчейна под
