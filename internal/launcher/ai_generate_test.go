@@ -541,3 +541,25 @@ func assertGenTraceHas(t *testing.T, trace []GenToolTrace, names ...string) {
 		}
 	}
 }
+
+func TestGenCheckNumericFlowType(t *testing.T) {
+	for _, tc := range []struct{ typ, want string }{
+		{"number(15,2)", "field.type-truncated"},
+		{"'number(15,2)'", "Нет ошибок."},
+	} {
+		t.Run(tc.typ, func(t *testing.T) {
+			g := newTestGenSession(t)
+			_, exec := g.tools()
+			mustGenTool(t, exec, "создать_объект", map[string]any{
+				"тип": "справочник", "имя": "Товар",
+				"yaml": "name: Товар\nfields:\n  - {name: Цена, type: " + tc.typ + "}\n",
+			})
+			for _, args := range []map[string]any{{}, {"full": true}} {
+				got := mustGenTool(t, exec, "проверить_конфигурацию", args)
+				if !strings.Contains(got.Content, tc.want) {
+					t.Errorf("параметры %v, ожидалось %q, получено %s", args, tc.want, got.Content)
+				}
+			}
+		})
+	}
+}
