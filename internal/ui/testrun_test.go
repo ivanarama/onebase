@@ -166,13 +166,21 @@ func TestRunTests_FilterByName(t *testing.T) {
 
 func TestRunTests_ExchangeInTransactionContinues(t *testing.T) {
 	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	write := func(name, body string) {
 		t.Helper()
-		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		if err := root.MkdirAll(filepath.Dir(name), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		if err := root.WriteFile(name, []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
