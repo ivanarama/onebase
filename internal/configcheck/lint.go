@@ -555,7 +555,7 @@ func serviceYAMLSchema() *yamlLintSchema {
 	cache := obj("ttl", "vary", "public", "max_body")
 	securityHeaders := with(obj("csp", "frame_options", "referrer_policy", "hsts"),
 		map[string]*yamlLintSchema{"extra": freeMap()})
-	return with(obj("name", "title", "root_url", "auth", "secret", "rate_limit", "roles", "compress"),
+	return with(obj("name", "title", "root_url", "auth", "secret", "hmac_allow_repeated_get", "rate_limit", "roles", "compress"),
 		map[string]*yamlLintSchema{
 			"titles":           freeMap(),
 			"cors":             cors,
@@ -606,7 +606,7 @@ func scheduledYAMLSchema() *yamlLintSchema {
 }
 
 func accountsYAMLSchema() *yamlLintSchema {
-	account := with(obj("code", "name", "kind", "parent"), map[string]*yamlLintSchema{"names": freeMap()})
+	account := with(obj("code", "name", "kind", "parent", "off_balance"), map[string]*yamlLintSchema{"names": freeMap()})
 	return with(obj("name", "title"), map[string]*yamlLintSchema{
 		"titles":   freeMap(),
 		"accounts": seq(account),
@@ -699,6 +699,9 @@ func formModuleYAMLSchema() *yamlLintSchema {
 	// загрузчиком внутри блока form:.
 	formHeader := with(obj("entity", "name", "kind", "original_id", "auto_save_settings", "auto_save_data_in_settings", "vertical_scroll", "ref_card_button", "ref_card_button_admin_only", "enter_submits_form"), map[string]*yamlLintSchema{
 		"title": freeMap(),
+		"list_processors": seq(with(obj("name"), map[string]*yamlLintSchema{
+			"title": freeMap(),
+		})),
 		"filter": seq(with(obj("field", "op", "value", "roles", "query", "value_query", "removable"), map[string]*yamlLintSchema{
 			"label": freeMap(),
 		})),

@@ -166,7 +166,7 @@ func (db *DB) applySchemaChange(ctx context.Context, c SchemaChange) error {
 		}
 		return nil
 	case ChangeAdd:
-		return db.AddColumnIfMissing(ctx, c.Table, c.To, fieldType(db.dialect, c.Field))
+		return db.AddColumnIfMissing(ctx, c.Table, c.To, db.headerColumnType(ctx, c.Table, c.Field))
 	case ChangeRename:
 		// RENAME COLUMN есть в обоих диалектах (PostgreSQL и SQLite ≥ 3.25) —
 		// это единственная операция, ради которой всё затевалось: данные

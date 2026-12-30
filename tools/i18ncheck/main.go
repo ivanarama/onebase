@@ -10,7 +10,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -310,9 +309,9 @@ func loadDicts(dir string) (map[string]map[string]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		var m map[string]string
-		if err := json.Unmarshal(data, &m); err != nil {
-			return nil, fmt.Errorf("%s: %w", e.Name(), err)
+		m, err := i18n.DecodeDictionary(data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", filepath.Join(dir, e.Name()), err)
 		}
 		lang := strings.TrimSuffix(e.Name(), ".json")
 		out[lang] = m

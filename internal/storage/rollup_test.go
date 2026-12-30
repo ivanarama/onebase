@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/stretchr/testify/require"
 )
 
 func rollupTestDB(t *testing.T) (context.Context, *DB) {
@@ -625,6 +626,65 @@ func TestRollup_KeepsAccountTotalsInSync(t *testing.T) {
 	}
 	if stale != 0 {
 		t.Errorf("в итогах бухрегистра остались строки за свёрнутые месяцы: %d", stale)
+	}
+}
+
+// A commission balance has no contra account, including when an ordinary
+// auxiliary account is available to fold other movements in the same register.
+func TestRollup_OffBalance(t *testing.T) {
+	for _, withAux := range []bool{false, true} {
+		t.Run(fmt.Sprintf("withAux=%t", withAux), func(t *testing.T) {
+			ctx, db := rollupTestDB(t)
+			require.NoError(t, db.EnsureAccountsTable(ctx))
+			chart := &metadata.ChartOfAccounts{Name: "План", Accounts: []metadata.Account{
+				{Code: "004", Name: "Комиссия", Kind: "active", OffBalance: true},
+				{Code: "006", Name: "Бланки", Kind: "active", OffBalance: true},
+				{Code: "50", Name: "Касса", Kind: "active"},
+			}}
+			if withAux {
+				chart.Accounts = append(chart.Accounts, metadata.Account{Code: "000", Name: "Вспомогательный", Kind: "active_passive"})
+			}
+			require.NoError(t, db.SyncAccounts(ctx, []*metadata.ChartOfAccounts{chart}))
+			ar := &metadata.AccountRegister{Name: "Учёт", Accounts: "План", Resources: []metadata.Field{{Name: "Сумма", Type: metadata.FieldTypeNumber}}, Totals: metadata.RegisterTotals{Enabled: true}}
+			require.NoError(t, db.MigrateAccountRegisters(ctx, []*metadata.AccountRegister{ar}))
+			when := mustDate(t, "2026-01-15")
+			rows := []map[string]any{
+				{"счётдт": "004", "Сумма": 960}, {"счёткт": "004", "Сумма": 240}, {"счёткт": "006", "Сумма": 12},
+			}
+			if withAux {
+				rows = append(rows, map[string]any{"счётдт": "50", "счёткт": "000", "Сумма": 100})
+			}
+			require.NoError(t, db.WriteAccountMovements(ctx, ar.Name, "Документ", uuid.New(), rows, ar, &when))
+			opts := RollupOptions{Date: mustDate(t, "2026-02-01"), AccountRegisters: []string{ar.Name}}
+			fold := func() (RollupReport, error) {
+				return db.Rollup(ctx, nil, nil, []*metadata.AccountRegister{ar}, nil, opts)
+			}
+			// A changed chart must not allow rollup to rewrite historical correspondence.
+			chart.Accounts[0].OffBalance = false
+			require.NoError(t, db.SyncAccounts(ctx, []*metadata.ChartOfAccounts{chart}))
+			_, err := fold()
+			require.ErrorContains(t, err, "не соответствует сохранённым проводкам")
+			chart.Accounts[0].OffBalance = true
+			require.NoError(t, db.SyncAccounts(ctx, []*metadata.ChartOfAccounts{chart}))
+			rep, err := fold()
+			require.NoError(t, err)
+			require.Empty(t, rep.AccountRegisters[0].Note)
+			got, err := db.GetAccountMovements(ctx, ar.Name, ar)
+			require.NoError(t, err)
+			type entry struct {
+				dt, kt any
+				sum    float64
+			}
+			want := []entry{{"004", nil, 720}, {nil, "006", 12}}
+			if withAux {
+				want = append(want, entry{"50", "000", 100})
+			}
+			var entries []entry
+			for _, r := range got {
+				entries = append(entries, entry{r["счётдт"], r["счёткт"], toFloat(r["сумма"])})
+			}
+			require.ElementsMatch(t, want, entries)
+		})
 	}
 }
 
