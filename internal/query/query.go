@@ -1185,7 +1185,7 @@ func (c sourceClass) isRegister() bool {
 // В таблице проводок акк_* имя «регистратор» уже физическое. Оставляем его
 // и в проекциях подзапросов, чтобы внешний SELECT не искал recorder.
 func (c sourceClass) rewritesRegisterColumn(name string) bool {
-	return c.isRegister() && !(c == sourceClassAccountRegister && strings.EqualFold(name, "регистратор"))
+	return c.isRegister() && (c != sourceClassAccountRegister || !strings.EqualFold(name, "регистратор"))
 }
 
 // sourcePosition задаётся общим предсканом FROM/JOIN, включая производные
