@@ -5,21 +5,34 @@ package ui
 // перехватить панику и перевести джобу в статус «Ошибка».
 
 import (
+	"context"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	reportpkg "github.com/ivantit66/onebase/internal/report"
 )
 
+// Имитируем панику при подключении задачи к завершению работы сервера.
+// Разыменование nil на Windows может завершить процесс ещё до вызова recover.
+type panickingExportContext struct{ context.Context }
+
+const exportTestPanic = "сбой в контексте фоновой выгрузки"
+
+func (panickingExportContext) Done() <-chan struct{} {
+	panic(exportTestPanic)
+}
+
 func TestRunReportExportJobRecoversPanic(t *testing.T) {
-	s := &Server{}
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &Server{backgroundCtx: panickingExportContext{ctx}, backgroundCancel: cancel}
 	t.Cleanup(s.Close)
 	jobs := s.exportJobStore()
 	job := jobs.create("tester", "report", "Сломанный", "excel")
 
 	r := httptest.NewRequest("POST", "/ui/report/x/export-job/excel", nil)
-	// rep == nil → паника при обращении к rep.Name внутри джобы; recover
-	// обязан пометить джобу ошибкой, а не уронить тестовый процесс.
-	s.runReportExportJob(r, job.ID, nil, "excel")
+	s.runReportExportJob(r, job.ID, &reportpkg.Report{Name: "Сломанный"}, "excel")
 
 	got, ok := jobs.get(job.ID)
 	if !ok {
@@ -28,8 +41,8 @@ func TestRunReportExportJobRecoversPanic(t *testing.T) {
 	if got.Status != exportJobError {
 		t.Fatalf("статус = %q, ожидался error", got.Status)
 	}
-	if got.Error == "" {
-		t.Fatal("текст ошибки должен быть заполнен")
+	if !strings.Contains(got.Error, exportTestPanic) {
+		t.Fatalf("ожидалась ошибка из перехваченной паники, получено %q", got.Error)
 	}
 }
 
