@@ -76,7 +76,13 @@ const loginUserPickerJS = `(function(){
       shown[active].el.scrollIntoView({block: 'nearest'});
     }
   }
+  var closeTimer = null;
+  function cancelClose(){
+    if (closeTimer !== null) clearTimeout(closeTimer);
+    closeTimer = null;
+  }
   function open(showAll){
+    cancelClose();
     shown = filterUsers(users, input.value, showAll);
     active = -1;
     shown.forEach(function(u, i){ if (u.login === input.value) active = i; });
@@ -116,7 +122,13 @@ const loginUserPickerJS = `(function(){
     last = input.value;
     if (byUser) open(false); else close();
   });
-  input.addEventListener('blur', function(){ editing = false; composing = false; setTimeout(close, 150); });
+  input.addEventListener('focus', cancelClose);
+  input.addEventListener('blur', function(){
+    editing = false;
+    composing = false;
+    cancelClose();
+    closeTimer = setTimeout(function(){ closeTimer = null; close(); }, 150);
+  });
   if (toggle) {
     // mousedown, а не click: поле не теряет фокус и список не закрывается.
     toggle.addEventListener('mousedown', function(e){
