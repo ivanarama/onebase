@@ -24,7 +24,14 @@ func TestInstallerPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	if runtime.GOOS == "windows" {
-		build := exec.Command("go", "build", "-o", filepath.Join(b, bin, "onebase.exe"), "testdata/fixture.go")
+		fixture, err := os.ReadFile("testdata/fixture.go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		buildDir := filepath.Join(b, bin)
+		write(t, filepath.Join(buildDir, "fixture.go"), fixture, 0600)
+		build := exec.Command("go", "build", "-o", "onebase.exe", "fixture.go")
+		build.Dir = buildDir
 		if out, err := build.CombinedOutput(); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
@@ -37,13 +44,14 @@ func TestInstallerPaths(t *testing.T) {
 				cmd := exec.Command(shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", `
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $env:ROOT_B
-$cli = Join-Path $env:ROOT_B $env:BIN_NAME
-$project = Join-Path $env:ROOT_B $env:PROJECT_NAME
+$base = (Get-Location).ProviderPath
+$cli = Join-Path $base $env:BIN_NAME
+$project = Join-Path $base $env:PROJECT_NAME
 $opts = @{ InstallDir=$env:BIN_NAME; ReleaseApi='http://127.0.0.1:1/unused' }
 $dry = (& $env:INSTALLER @opts -Project $env:PROJECT_NAME -DryRun) -join ' '
 if (!$dry.Contains($cli) -or !$dry.Contains($project)) { throw $dry }
 if (Test-Path -LiteralPath $env:BOOTSTRAP_FIXTURE_ARGS) { throw 'dry-run started CLI' }
-New-PSDrive -Name Fixture -PSProvider FileSystem -Root $env:ROOT_B | Out-Null
+New-PSDrive -Name Fixture -PSProvider FileSystem -Root $base | Out-Null
 foreach ($path in @($project, ('Fixture:\' + $env:PROJECT_NAME))) {
  $dry = (& $env:INSTALLER @opts -Project $path -DryRun) -join ' '
  if (!$dry.Contains($project)) { throw $dry }
@@ -77,8 +85,17 @@ if ($copied -ne 'onebase fixture start') { throw 'copied command failed' }
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := json.Unmarshal(data, &got); err != nil || !slices.Equal(got, []string{"vibe-init", filepath.Join(b, project), "--agents", "cursor"}) {
+				if err := json.Unmarshal(data, &got); err != nil || len(got) != 4 || got[0] != "vibe-init" || filepath.Base(got[1]) != project || !slices.Equal(got[2:], []string{"--agents", "cursor"}) {
 					t.Fatalf("argv: %q, %v", got, err)
+				}
+				// Windows can normalize the case or short name of the runner's temp directory.
+				want, err := os.Stat(b)
+				if err != nil {
+					t.Fatal(err)
+				}
+				parent, err := os.Stat(filepath.Dir(got[1]))
+				if err != nil || !filepath.IsAbs(got[1]) || !os.SameFile(parent, want) {
+					t.Fatalf("project directory: %q, %v", got[1], err)
 				}
 			})
 		}
