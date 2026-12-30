@@ -856,25 +856,37 @@ func kpiDecimal(v any) decimal.Decimal {
 }
 
 func formatMoney(v any) string {
-	return groupedKPI(kpiDecimal(v), 2) + " ₽"
+	s := groupedKPI(kpiDecimal(v), 2)
+	if s == "—" {
+		return s
+	}
+	return s + " ₽"
 }
 
 func groupedKPI(d decimal.Decimal, places int32) string {
-	// Не разворачиваем произвольно длинные последовательности нулей из экспоненты.
-	const maxShift = 1000
-	if d.IsZero() || int64(d.Exponent())+int64(d.NumDigits()) < -int64(places) {
-		d = decimal.Zero
-	} else if d.Exponent() > maxShift {
-		return fmt.Sprintf("%se+%d", d.Coefficient().String(), d.Exponent())
+	// Предел целой части совпадает с NUMERIC в internal/storage/number.go.
+	const maxIntegerDigits = 131072
+	digits := int64(d.Exponent()) + int64(d.NumDigits())
+	if d.IsZero() || digits < -int64(places) {
+		d = decimal.NewFromInt(0)
+	} else if digits > maxIntegerDigits {
+		return "—"
 	}
-	whole, frac, hasFrac := strings.Cut(d.StringFixed(places), ".")
+	var whole, frac string
+	if d.Exponent() > 0 {
+		// Дописываем нули без вычисления больших степеней десяти.
+		whole = d.Coefficient().String() + strings.Repeat("0", int(d.Exponent()))
+		frac = strings.Repeat("0", int(places))
+	} else {
+		whole, frac, _ = strings.Cut(d.StringFixed(places), ".")
+	}
 	sign := ""
 	if strings.HasPrefix(whole, "-") {
 		sign = "-"
 		whole = whole[1:]
 	}
 	out := sign + groupDigits(whole)
-	if hasFrac {
+	if frac != "" {
 		out += "," + frac
 	}
 	return out

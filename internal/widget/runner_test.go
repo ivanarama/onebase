@@ -379,7 +379,12 @@ func TestFormatKPIExactAmounts(t *testing.T) {
 		{"-0.005", "money", "-0,01 ₽"},
 		{int64(9007199254740993), "number", "9 007 199 254 740 993"},
 		{"invalid", "money", "0,00 ₽"},
-		{"1e1000000", "number", "1e+1000000"},
+		{"1e1000000", "number", "—"},
+		{"1e1000000", "money", "—"},
+		{"-1e1001", "money", "-100" + strings.Repeat(" 000", 333) + ",00 ₽"},
+		{"1e1002", "number", "1" + strings.Repeat(" 000", 334)},
+		{"1e131071", "money", "10" + strings.Repeat(" 000", 43690) + ",00 ₽"},
+		{"1e131072", "money", "—"},
 		{"-1e-1000000", "money", "0,00 ₽"},
 		{-1.5, "number", "-2"},
 	} {
