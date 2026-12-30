@@ -9,10 +9,35 @@ import (
 	"github.com/ivantit66/onebase/internal/configdb"
 	"github.com/ivantit66/onebase/internal/dbtest"
 	"github.com/ivantit66/onebase/internal/storage"
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ivantit66/onebase/internal/project"
 )
+
+func TestDeployDatabaseSelection(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://example.invalid/env")
+	require.NoError(t, deployCmd.ValidateRequiredFlags())
+	cmd := &cobra.Command{}
+	cmd.Flags().String("db", "", "")
+	require.Equal(t, "postgres://example.invalid/env", explicitDSN(cmd))
+	require.NoError(t, cmd.Flags().Set("db", "postgres://example.invalid/flag"))
+	require.Equal(t, "postgres://example.invalid/flag", explicitDSN(cmd))
+	require.NoError(t, cmd.Flags().Set("db", ""))
+	t.Setenv("DATABASE_URL", "")
+	require.Equal(t, "postgres://localhost/onebase", dsnFromFlags(cmd))
+	// Invalid YAML stops execution before a connection even if the DSN guard regresses.
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "config"), 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config", "app.yaml"), []byte("name: ["), 0600))
+	cmd.Flags().String("project", dir, "")
+	for _, env := range []string{"", "   "} {
+		t.Setenv("DATABASE_URL", env)
+		err := runDeploy(cmd, nil)
+		require.ErrorContains(t, err, "--db")
+		require.ErrorContains(t, err, "DATABASE_URL")
+	}
+}
 
 func TestDeployVersionMessage(t *testing.T) {
 	tests := []struct {

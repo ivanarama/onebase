@@ -263,13 +263,17 @@ func applyAllMigrations(ctx context.Context, db *storage.DB, proj *project.Proje
 }
 
 func dsnFromFlags(cmd *cobra.Command) string {
-	if dsn, _ := cmd.Flags().GetString("db"); dsn != "" {
-		return dsn
-	}
-	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
+	if dsn := explicitDSN(cmd); dsn != "" {
 		return dsn
 	}
 	return "postgres://localhost/onebase"
+}
+
+func explicitDSN(cmd *cobra.Command) string {
+	if dsn, _ := cmd.Flags().GetString("db"); dsn != "" {
+		return dsn
+	}
+	return os.Getenv("DATABASE_URL")
 }
 
 // printLongIdentPlan — инвентаризация длинных имён (#1946): какие таблицы и
