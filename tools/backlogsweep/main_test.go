@@ -886,7 +886,7 @@ func TestMarkdownPlansKeepOnlyRealMissingFinding(t *testing.T) {
 	}
 }
 
-func TestPlanRefsOnlyReadTopLevelParagraphs(t *testing.T) {
+func TestPlanRefsIncludeListsButSkipExamplesAndQuotes(t *testing.T) {
 	is := issue{
 		Title: "план 11",
 		Body: "~~~yaml\nPlans/999-example.md и план 12\n~~~\n\n" +
@@ -900,7 +900,7 @@ func TestPlanRefsOnlyReadTopLevelParagraphs(t *testing.T) {
 		},
 	}
 	got := planRefs(is)
-	if len(got) != 3 || got[0] != (planRef{Num: 11, At: 0}) || got[1] != (planRef{File: "18-real.md", Num: 18, At: 1}) || got[2] != (planRef{Num: 21, At: 2}) {
+	if len(got) != 4 || got[0] != (planRef{Num: 11, At: 0}) || got[1] != (planRef{Num: 17, At: 1}) || got[2] != (planRef{File: "18-real.md", Num: 18, At: 1}) || got[3] != (planRef{Num: 21, At: 2}) {
 		t.Fatalf("unexpected references: %+v", got)
 	}
 }
