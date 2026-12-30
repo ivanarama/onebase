@@ -1319,17 +1319,28 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 	base, fltOK := refOptionsFilters(ent, r.URL.Query().Get("flt"), storage.ListParams{})
 	items := make([]map[string]any, 0)
 	total := 0
+	pickerSearch := r.URL.Query().Get("q")
+	pickerTree := newRefPickerTree(ent, r.URL.Query().Get("picker_view"), r.URL.Query().Get("picker_parent"))
 	if fltOK && (choice == nil || !choice.Empty) {
 		extra := base
 		if choice != nil {
 			extra.ChoicePredicates = choice.Predicates
 			extra.IncludeFolders = choice.Folders
 		}
-		items, total, err = s.referenceOptionsPageWithParams(r.Context(), ent, r.URL.Query().Get("q"), limit, offset, extra)
+		if err := pickerTree.prepare(&extra, pickerSearch); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		items, total, err = s.referenceOptionsPageWithParams(r.Context(), ent, pickerSearch, limit, offset, extra)
 		if err != nil {
 			s.serverError(w, r, err)
 			return
 		}
+	}
+	treeItems, err := s.refPickerTreeResponse(r.Context(), ent, pickerTree, pickerSearch, items)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
 	}
 	// Динамический preview (choice_preview_proc) обслуживается POST /page:
 	// GET остаётся статическим и обратно совместимым (план 168, инвариант 1).
@@ -1342,6 +1353,12 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 		"offset": offset,
 	}
 	response["preview"] = previewField
+	if pickerTree.requested {
+		response["picker_hierarchy"] = pickerTree.available
+		if pickerTree.active {
+			response["picker_tree"] = treeItems
+		}
+	}
 	if choice != nil && choice.Selected != nil {
 		allowed := false
 		if !choice.Empty && fltOK {

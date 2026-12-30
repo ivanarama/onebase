@@ -5556,6 +5556,11 @@ function openRefPicker(selOrId) {
   if (!sel) return;
   if (sel.disabled || sel.readOnly || sel.hasAttribute('readonly')) return;
   var refEntity = sel.getAttribute('data-ref-entity') || '';
+  var pickerView = document.body && document.body.hasAttribute &&
+    !document.body.hasAttribute('data-ob-legacy-entity-ui') ? 'tree' : '';
+  var pickerHierarchical = false;
+  var pickerBranches = Object.create(null);
+  var pickerExpanded = Object.create(null);
   // Контекст подбора (choice_context вызывающей формы): «для чего выбираем».
   // Уезжает на сервер вместе с запросом строк — по нему конфигурация собирает
   // текст просмотра, который зависит не только от строки (памятка по
@@ -5587,6 +5592,11 @@ function openRefPicker(selOrId) {
     inner += '<button type="button" id="_rp-create" style="padding:5px 12px;border:1px solid #16a34a;border-radius:6px;background:#f0fdf4;cursor:pointer;font-size:12px;font-weight:600;color:#16a34a" title="Создать новый">+ Создать</button>';
   }
   inner += '</div>';
+  if (pickerView) {
+    inner += '<div id="_rp-views" role="group" aria-label="Вид справочника" style="display:flex;gap:6px;margin-bottom:8px">' +
+      '<button class="btn btn-sm" type="button" id="_rp-tree" disabled>Иерархический вид</button>' +
+      '<button class="btn btn-sm" type="button" id="_rp-flat" aria-pressed="true">Список</button></div>';
+  }
   inner += '<input id="_rp-search" type="text" placeholder="Поиск..." autocomplete="off" style="padding:8px 12px;border:1px solid #e2e8f0;border-radius:7px;font-size:14px;margin-bottom:10px;outline:none">';
   // Список и область просмотра — РЯДОМ, и высота у обоих не зависит от того,
   // есть ли у строки текст. Просмотр под списком не годился дважды: длинный
@@ -5604,6 +5614,38 @@ function openRefPicker(selOrId) {
   document.body.appendChild(modal);
   var list = document.getElementById('_rp-list');
   var status = document.getElementById('_rp-status');
+  var treeButton = pickerView && document.getElementById('_rp-tree');
+  var flatButton = pickerView && document.getElementById('_rp-flat');
+  function paintPickerView() {
+    if (!treeButton) return;
+    treeButton.disabled = !pickerHierarchical;
+    treeButton.setAttribute('aria-pressed', String(pickerHierarchical && pickerView === 'tree'));
+    flatButton.setAttribute('aria-pressed', String(!pickerHierarchical || pickerView === 'list'));
+    treeButton.classList.toggle('btn-primary', pickerHierarchical && pickerView === 'tree');
+    flatButton.classList.toggle('btn-primary', !pickerHierarchical || pickerView === 'list');
+  }
+  function pickerTreeRows(parent, depth, rows) {
+    var branch = pickerBranches[parent];
+    if (!branch) return;
+    branch.rows.forEach(function (row) {
+      rows.push(Object.assign({ depth: depth }, row));
+      if (row.folder && pickerExpanded[row.id]) pickerTreeRows(row.id, depth + 1, rows);
+    });
+    if (branch.total > branch.rows.length) rows.push({ more: true, parent: parent, depth: depth });
+  }
+  function renderPickerTree(keepId) {
+    var rows = [];
+    pickerTreeRows('', 0, rows);
+    renderItems(rows, keepId);
+  }
+  function togglePickerFolder(item) {
+    var id = item.getAttribute('data-id');
+    if (!id) return;
+    pickerExpanded[id] = !pickerExpanded[id];
+    renderPickerTree(id);
+    if (pickerExpanded[id] && !pickerBranches[id]) loadServer('', id);
+    search.focus();
+  }
   // rpReveal — показать диалог. Зовётся с первым отрисованным списком, а если
   // сервер молчит — по таймауту: невидимый диалог хуже прыгающего.
   var rpRevealed = false;
@@ -5660,11 +5702,15 @@ function openRefPicker(selOrId) {
     box.style.whiteSpace = 'pre-wrap';
     box.style.color = text ? '#334155' : '#cbd5e1';
   }
+  var rpGroupColors = ['#e8eef8', '#e9f2ec', '#f4eee4'];
   function rpPaint() {
     var items = rpItems();
-    // Активная строка — своим фоном; остальные возвращают фон оформления
-    // строки (choice_row_style), а не пустоту.
-    for (var i = 0; i < items.length; i++) items[i].style.background = (i === rpActive) ? '#eef2ff' : (items[i].getAttribute('data-ob-bg') || '');
+    // У активной строки свой фон, у остальных сохраняется оформление справочника.
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var background = item.getAttribute('data-ob-bg') || item.getAttribute('data-rp-group-bg') || '';
+      item.style.background = i === rpActive ? '#eef2ff' : background;
+    }
     if (rpActive >= 0 && items[rpActive] && items[rpActive].scrollIntoView) {
       items[rpActive].scrollIntoView({ block: 'nearest' });
     }
@@ -5683,8 +5729,19 @@ function openRefPicker(selOrId) {
       list.appendChild(empty);
       return;
     }
-    for (var i = 0; i < opts.length; i++) {
+    for (var i = 0, rowIndex = 0; i < opts.length; i++) {
+      if (opts[i].more) {
+        var more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'btn btn-sm';
+        more.textContent = 'Ещё';
+        more.style.margin = '5px 8px 5px ' + (8 + 16 * opts[i].depth) + 'px';
+        more.setAttribute('data-rp-more', opts[i].parent);
+        list.appendChild(more);
+        continue;
+      }
       var item = document.createElement('div');
+      var groupStyle = pickerHierarchical && pickerView === 'tree' && opts[i].folder;
       item.className = '_rp-item';
       item.setAttribute('data-id', opts[i].id);
       item.setAttribute('data-label', opts[i].label);
@@ -5692,16 +5749,47 @@ function openRefPicker(selOrId) {
       if (opts[i].preview) item.setAttribute('data-preview', opts[i].preview);
       item.style.cssText = 'padding:9px 14px;cursor:pointer;border-bottom:1px solid #f1f5f9;font-size:14px;color:#1e293b' + (opts[i].style ? ';' + opts[i].style : '');
       if (opts[i].bg) item.setAttribute('data-ob-bg', opts[i].bg);
+      if (groupStyle) {
+        var groupDepth = opts[i].depth != null ? opts[i].depth : (opts[i].path || []).length;
+        item.setAttribute('data-rp-group-bg', rpGroupColors[groupDepth % rpGroupColors.length]);
+        item.style.fontWeight = '600';
+      }
+      // choice_row_style disabled: строка видна (архивная реклама), но не выбирается.
+      if (opts[i].disabled) { item.setAttribute('data-ob-ref-disabled', '1'); item.style.cursor = 'not-allowed'; item.style.opacity = '0.7'; }
       item.textContent = opts[i].label;
+      if (opts[i].depth != null) {
+        item.style.paddingInlineStart = (10 + 16 * opts[i].depth) + 'px';
+        if (opts[i].folder) {
+          item.setAttribute('data-rp-folder', '1');
+          if (!opts[i].pick) item.setAttribute('data-rp-browse-only', '1');
+          var disclosure = document.createElement('button');
+          disclosure.type = 'button';
+          disclosure.tabIndex = -1;
+          disclosure.setAttribute('data-rp-disclosure', '');
+          disclosure.setAttribute('aria-expanded', String(!!pickerExpanded[opts[i].id]));
+          disclosure.setAttribute('aria-label', (pickerExpanded[opts[i].id] ? 'Свернуть ' : 'Раскрыть ') + opts[i].label);
+          disclosure.style.cssText = 'background:none;border:0;margin-right:6px;padding:0 3px;color:#475569;cursor:pointer';
+          disclosure.textContent = pickerExpanded[opts[i].id] ? '▾' : '▸';
+          item.prepend(disclosure);
+        }
+      }
+      if (opts[i].path && opts[i].path.length) {
+        var path = document.createElement('small');
+        path.style.cssText = 'display:block;color:#64748b;margin-top:3px';
+        path.textContent = opts[i].path.join(' › ');
+        item.appendChild(path);
+      }
+      if (opts[i].pick === false && (!opts[i].folder || opts[i].depth == null)) item.setAttribute('data-ob-ref-disabled', '1');
       (function (idx) {
         item.addEventListener('mouseenter', function () { rpActive = idx; rpPaint(); });
-      })(i);
+      })(rowIndex++);
       list.appendChild(item);
     }
     rpActive = 0;
     if (keepId) {
-      for (var k = 0; k < opts.length; k++) {
-        if (String(opts[k].id) === String(keepId)) { rpActive = k; break; }
+      var visible = rpItems();
+      for (var k = 0; k < visible.length; k++) {
+        if (visible[k].getAttribute('data-id') === String(keepId)) { rpActive = k; break; }
       }
     }
     rpPaint();
@@ -5719,7 +5807,7 @@ function openRefPicker(selOrId) {
     rpReveal();
   }
   function selectItem(item) {
-    if (!window._rpTarget) return;
+    if (!window._rpTarget || item.getAttribute('data-ob-ref-disabled') === '1') return false;
     var id = item.getAttribute('data-id') || '';
     var label = item.getAttribute('data-label') || item.textContent || id;
     var opt = null;
@@ -5747,23 +5835,44 @@ function openRefPicker(selOrId) {
     try {
       window._rpTarget.dispatchEvent(new Event('change', { bubbles: true }));
     } catch (e) {}
+    return true;
   }
-  var requestSeq = 0;
-  var requestController = null;
+  var pickerRequests = Object.create(null);
   var searchTimer = null;
-  function loadServer(q) {
+  function cancelPickerRequests() {
+    var pending = pickerRequests;
+    pickerRequests = Object.create(null);
+    Object.keys(pending).forEach(function (parent) {
+      if (pending[parent].controller) pending[parent].controller.abort();
+    });
+  }
+  function resetPickerResults() {
+    cancelPickerRequests();
+    pickerBranches = Object.create(null);
+    pickerExpanded = Object.create(null);
+    if (!pickerView) return;
+    list.innerHTML = '';
+    rpActive = -1;
+    rpPaintPreview();
+    if (status) status.textContent = 'Загрузка...';
+  }
+  function loadServer(q, parent, offset) {
+    parent = parent || '';
+    offset = offset || 0;
     if (!refEntity || refEntity === '_users' || !window.fetch) {
       renderLocal(q);
       return;
     }
-    var seq = ++requestSeq;
-    if (requestController) requestController.abort();
-    requestController = window.AbortController ? new window.AbortController() : null;
+    var previous = pickerRequests[parent];
+    if (previous && previous.controller) previous.controller.abort();
+    var request = { controller: window.AbortController ? new window.AbortController() : null };
+    pickerRequests[parent] = request;
     if (status) status.textContent = 'Загрузка...';
     var choiceSnapshot = obRefChoiceSnapshot(sel);
     var choiceQuery = choiceSnapshot ? choiceSnapshot.query : obRefChoiceQuery(sel);
     var choiceFingerprint = choiceSnapshot ? choiceSnapshot.fingerprint : '';
     var choiceSelected = sel.value == null ? '' : String(sel.value);
+    var filterParam = obRefFilterParam(sel);
     // План 168: у элемента с choice_context страница запрашивается POST-ом
     // /_ref-options/{entity}/page — значения незаписанной формы не попадают в
     // URL и access log, а allowlist контекста сервер восстанавливает сам.
@@ -5773,9 +5882,13 @@ function openRefPicker(selOrId) {
     var usePreviewPage = !!refContextRaw;
     var url = '/ui/_ref-options/' + encodeURIComponent(refEntity) + '?limit=50&q=' + encodeURIComponent(q || '') + choiceQuery;
     // Отбор подбора: владелец подчинённого справочника.
-    if (!choiceSnapshot) url += obRefFilterParam(sel);
+    if (!choiceSnapshot) url += filterParam;
+    if (pickerView) {
+      url += '&picker_view=' + pickerView + '&picker_parent=' + encodeURIComponent(parent);
+      if (offset) url += '&offset=' + offset;
+    }
     var fetchOptions = { credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
-    if (requestController) fetchOptions.signal = requestController.signal;
+    if (request.controller) fetchOptions.signal = request.controller.signal;
     if (usePreviewPage) {
       url = '/ui/_ref-options/' + encodeURIComponent(refEntity) + '/page';
       fetchOptions.method = 'POST';
@@ -5790,75 +5903,147 @@ function openRefPicker(selOrId) {
           contextValues[name] = obRefSourceValue(sel.form, parts[parts.length - 1]) || '';
         });
       } catch (e) {}
-      fetchOptions.body = JSON.stringify({
-        q: q || '', limit: 50, offset: 0,
+      var previewRequest = {
+        q: q || '', limit: 50, offset: offset,
         source: { entity: sourceEntity, element: sourceElement },
         context: contextValues,
         filters: obRefFilterValues(sel) || {}
-      });
+      };
+      if (pickerView) {
+        previewRequest.picker_view = pickerView;
+        previewRequest.picker_parent = parent;
+      }
+      fetchOptions.body = JSON.stringify(previewRequest);
+    }
+    // Соседние ветви загружаются независимо. Ответ нужен, пока не вытеснен
+    // запросом этой же ветви и пока живы диалог, поле и контекст выбора.
+    // Проверка общая для успешного ответа и для 422 — иначе поздний отказ
+    // старого запроса (тело дочитывается уже после нового ответа) стирал бы
+    // свежий результат поиска.
+    var responseIsCurrent = function () {
+      if (pickerRequests[parent] !== request || !obChoiceSelectIsLive(sel) ||
+          !obChoiceSelectIsLive(modal) || obRefFilterParam(sel) !== filterParam) return false;
+      if (!choiceSnapshot) return true;
+      var currentSnapshot = obRefChoiceSnapshot(sel);
+      return !!currentSnapshot && currentSnapshot.fingerprint === choiceFingerprint &&
+        (sel.value == null ? '' : String(sel.value)) === choiceSelected;
+    };
+    function clearUnavailablePage() {
+      if (parent) {
+        delete pickerExpanded[parent];
+        delete pickerBranches[parent];
+        renderPickerTree(parent);
+      } else {
+        pickerBranches = Object.create(null);
+        pickerExpanded = Object.create(null);
+        renderItems([], '');
+      }
     }
     fetch(url, fetchOptions)
       .then(function (resp) {
         if (resp.status === 422) {
-          // Пояснение недоступно: блокируем выбор (fail-closed, инвариант 10).
-          rpPreviewField = '';
-          rpReveal();
-          renderItems([], '');
-          if (status) status.textContent = 'Пояснение недоступно: повторите запрос';
-          throw new Error('preview-unavailable');
+          return resp.json().catch(function () { return {}; }).then(function (d) {
+            if (!responseIsCurrent()) throw new Error('choice-response-stale');
+            if (!parent) rpPreviewField = '';
+            rpReveal();
+            clearUnavailablePage();
+            // Сломана функция поиска (choice_search_proc): показываем её отказ,
+            // а не результат подстроки — тихий откат скрыл бы ошибку.
+            if (d && d.preview !== false && d.error) {
+              if (status) status.textContent = String(d.error);
+              throw new Error('choice-search-unavailable');
+            }
+            // Пояснение недоступно: блокируем выбор (fail-closed, инвариант 10).
+            if (status) status.textContent = 'Пояснение недоступно: повторите запрос';
+            throw new Error('preview-unavailable');
+          });
         }
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         return resp.json();
       })
       .then(function (data) {
-        var currentSnapshot = obRefChoiceSnapshot(sel);
-        if (seq !== requestSeq || !obChoiceSelectIsLive(sel) || !obChoiceSelectIsLive(modal)) return;
-        if (choiceSnapshot && (!currentSnapshot || currentSnapshot.fingerprint !== choiceFingerprint ||
-            (sel.value == null ? '' : String(sel.value)) !== choiceSelected)) return;
+        if (!responseIsCurrent()) return;
+        var tree = data && data.picker_tree;
+        if (parent && !tree) throw new Error('choice-branch-unavailable');
         var keep = rpActiveId();
         var rows = (data && data.items) || [];
         rpPreviewField = (data && data.preview) || '';
         rpApplyPreviewLayout();
+        pickerHierarchical = !!(data && data.picker_hierarchy);
+        paintPickerView();
         var opts = rows.map(function (row) {
           var id = row && row.id != null ? String(row.id) : '';
           var preview = '';
           if (rpPreviewField && row && row[rpPreviewField] != null) preview = String(row[rpPreviewField]);
-          return { id: id, label: String((row && row._label) || id), preview: preview, style: (row && row['\u0000ref_style']) || '', bg: (row && row['\u0000ref_style_bg']) || '' };
+          var meta = tree && tree[id] || {};
+          return { id: id, label: String((row && row._label) || id), preview: preview, style: (row && row['\u0000ref_style']) || '', bg: (row && row['\u0000ref_style_bg']) || '', disabled: !!(row && row['\u0000ref_disabled']), folder: !!meta.folder, pick: meta.pick, path: meta.path };
         }).filter(function (opt) { return opt.id !== ''; });
-        renderItems(opts, keep);
+        var total = data && typeof data.total === 'number' ? data.total : opts.length;
+        var shown = opts.length;
+        if (tree && !String(q || '').trim()) {
+          var items = offset && pickerBranches[parent] ? pickerBranches[parent].rows.concat(opts) : opts;
+          items = items.filter(function (opt) { return opt.folder; }).concat(items.filter(function (opt) { return !opt.folder; }));
+          pickerBranches[parent] = {rows: items, total: total};
+          shown = items.length;
+          renderPickerTree(keep);
+        } else {
+          pickerBranches = Object.create(null);
+          pickerExpanded = Object.create(null);
+          renderItems(opts, keep);
+        }
         rpReveal();
         if (status) {
-          var total = data && typeof data.total === 'number' ? data.total : opts.length;
-          status.textContent = total > opts.length ? 'Показано ' + opts.length + ' из ' + total : '';
+          status.textContent = total > shown ? 'Показано ' + shown + ' из ' + total : '';
         }
       })
       .catch(function (err) {
-        if (seq !== requestSeq) return;
+        if (!responseIsCurrent()) return;
         if (err && err.name === 'AbortError') return;
+        if (err && (err.message === 'choice-search-unavailable' || err.message === 'choice-response-stale')) return;
+        if (parent && !pickerBranches[parent]) clearUnavailablePage();
         // A form-scoped picker is server-authoritative. Falling back to an
         // untrusted or stale full list would bypass choice_filter; retain the
         // already rendered filtered options and surface the failure instead.
-        if (sel.getAttribute('data-ref-choice-context')) {
+        if (sel.getAttribute('data-ref-choice-context') || pickerHierarchical && pickerView === 'tree') {
           if (status) status.textContent = 'Ошибка загрузки';
           return;
         }
         renderLocal(q);
+      })
+      .finally(function () {
+        if (pickerRequests[parent] === request) delete pickerRequests[parent];
       });
   }
   window._rpTarget = sel;
   var search = document.getElementById('_rp-search');
   function closePicker() {
-    requestSeq++;
-    if (requestController) requestController.abort();
+    clearTimeout(searchTimer);
+    cancelPickerRequests();
     if (window._rpTarget === sel) window._rpTarget = null;
     modal.remove();
   }
   modal._obClose = closePicker;
-  modal._obChoiceReload = function () { loadServer(search ? search.value : ''); };
+  modal._obChoiceReload = function () {
+    clearTimeout(searchTimer);
+    resetPickerResults();
+    loadServer(search.value);
+  };
+  function selectPickerView(view) {
+    if (pickerView === view) return;
+    pickerView = view;
+    paintPickerView();
+    modal._obChoiceReload();
+    search.focus();
+  }
+  if (treeButton) {
+    treeButton.addEventListener('click', function () { selectPickerView('tree'); });
+    flatButton.addEventListener('click', function () { selectPickerView('list'); });
+  }
   search.focus();
   search.addEventListener('input', function () {
     var q = this.value;
-    if (searchTimer) clearTimeout(searchTimer);
+    clearTimeout(searchTimer);
+    resetPickerResults();
     searchTimer = setTimeout(function () { loadServer(q); }, 180);
   });
   search.addEventListener('keydown', function (e) {
@@ -5873,9 +6058,17 @@ function openRefPicker(selOrId) {
       rpPaint();
       return;
     }
+    var item = items[rpActive];
+    var folder = item && item.getAttribute('data-rp-folder') === '1';
+    if (folder && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      e.preventDefault();
+      if (!!pickerExpanded[item.getAttribute('data-id')] !== (e.key === 'ArrowRight')) togglePickerFolder(item);
+      return;
+    }
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (rpActive >= 0 && items[rpActive]) { selectItem(items[rpActive]); closePicker(); }
+      if (folder && item.getAttribute('data-rp-browse-only') === '1') togglePickerFolder(item);
+      else if (item && selectItem(items[rpActive])) closePicker();
       return;
     }
     // Esc закрываем здесь же: глобальный обработчик живёт в managed.js, а форма
@@ -5885,10 +6078,19 @@ function openRefPicker(selOrId) {
   renderItems(localOpts);
   loadServer('');
   document.getElementById('_rp-list').addEventListener('click', function (e) {
+    var more = e.target.closest('[data-rp-more]');
+    if (more && more.hasAttribute && more.hasAttribute('data-rp-more')) {
+      var parent = more.getAttribute('data-rp-more');
+      loadServer('', parent, pickerBranches[parent].rows.length);
+      search.focus();
+      return;
+    }
     var item = e.target.closest('._rp-item');
     if (!item) return;
-    selectItem(item);
-    closePicker();
+    if (item.getAttribute('data-rp-folder') === '1' &&
+        (item.getAttribute('data-rp-browse-only') === '1' || e.target.closest('[data-rp-disclosure]'))) {
+      togglePickerFolder(item);
+    } else if (selectItem(item)) closePicker();
   });
   var createBtn = document.getElementById('_rp-create');
   if (createBtn) {
