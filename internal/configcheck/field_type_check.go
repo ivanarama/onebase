@@ -75,6 +75,14 @@ func CheckFieldTypes(proj *project.Project) []Issue {
 		report(file, ir.Name, "Регистр сведений", "измерения", ir.Dimensions)
 		report(file, ir.Name, "Регистр сведений", "ресурса", ir.Resources)
 	}
+	for _, ar := range proj.AccountRegisters {
+		if ar == nil {
+			continue
+		}
+		file := "accountregs/" + ar.Name + ".yaml"
+		report(file, ar.Name, "Регистр бухгалтерии", "ресурса", ar.Resources)
+		report(file, ar.Name, "Регистр бухгалтерии", "субконто", ar.Subconto)
+	}
 	for _, c := range proj.Constants {
 		if c == nil {
 			continue
