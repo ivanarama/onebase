@@ -28,27 +28,40 @@ func TestAuditDateDiff_Matrix(t *testing.T) {
 	}
 }
 
-func checkAuditDateDiff(t *testing.T, db *storage.DB) {
-	ctx := context.Background()
-	doc := &metadata.Entity{
-		Name: "AuditDateDoc", Kind: metadata.KindDocument,
-		Fields: []metadata.Field{{Name: "Дата", Type: metadata.FieldTypeDate}},
-	}
-	if err := db.Migrate(ctx, []*metadata.Entity{doc}); err != nil {
-		t.Fatal(err)
-	}
+// Булево значение хранится в SQLite числом 0/1, а форма, REST и DSL передают
+// true/false: журнал сравнивает смысл, а не представление.
+func TestAuditBoolDiff_Matrix(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		cases := []auditDiffCase{
+			{"осталась истина", true, true, false},
+			{"осталась ложь", false, false, false},
+			{"осталась незаданной", nil, nil, false},
+			{"истина строкой", true, "true", false},
 
+			{"стала ложью", true, false, true},
+			{"стала истиной", false, true, true},
+			{"стала ложью строкой", true, "false", true},
+			// Незаданное — не ложь: activity-отбор различает их.
+			{"незаданная стала ложью", nil, false, true},
+			{"ложь очищена", false, nil, true},
+		}
+		if db.IsSQLite() { // PostgreSQL число в булеву колонку не примет.
+			cases = append(cases,
+				auditDiffCase{"истина числом", true, float64(1), false},
+				auditDiffCase{"стала ложью числом", true, float64(0), true},
+			)
+		}
+		checkAuditDiff(t, db, metadata.Field{Name: "Оплачен", Type: metadata.FieldTypeBool}, cases)
+	})
+}
+
+func checkAuditDateDiff(t *testing.T, db *storage.DB) {
 	day := time.Date(2026, 12, 29, 0, 0, 0, 0, time.Local)
 	withFraction := day.Add(123456789 * time.Nanosecond)
 	nextDay := day.AddDate(0, 0, 1)
 	var noDate *time.Time
 
-	type dateCase struct {
-		name     string
-		old, new any
-		changed  bool
-	}
-	cases := []dateCase{
+	cases := []auditDiffCase{
 		{"тот же момент", day, day, false},
 		{"тот же момент в UTC", day, day.UTC(), false},
 		{"указатель на тот же момент", day, &day, false},
@@ -73,26 +86,46 @@ func checkAuditDateDiff(t *testing.T, db *storage.DB) {
 	}
 	if db.IsSQLite() { // PostgreSQL такие строки в колонку даты не примет.
 		cases = append(cases,
-			dateCase{"пустая и пустая строка", nil, "", false},
-			dateCase{"нераспознанная строка та же", "позже", "позже", false},
-			dateCase{"нераспознанная строка другая", "позже", "скоро", true},
+			auditDiffCase{"пустая и пустая строка", nil, "", false},
+			auditDiffCase{"нераспознанная строка та же", "позже", "позже", false},
+			auditDiffCase{"нераспознанная строка другая", "позже", "скоро", true},
 		)
 	}
 
+	checkAuditDiff(t, db, metadata.Field{Name: "Дата", Type: metadata.FieldTypeDate}, cases)
+}
+
+type auditDiffCase struct {
+	name     string
+	old, new any
+	changed  bool
+}
+
+// checkAuditDiff создаёт документ с прежним значением реквизита, записывает
+// новое и сверяет, появилась ли в журнале строка об изменении.
+func checkAuditDiff(t *testing.T, db *storage.DB, field metadata.Field, cases []auditDiffCase) {
+	t.Helper()
+	ctx := context.Background()
+	doc := &metadata.Entity{
+		Name: "AuditDiffDoc", Kind: metadata.KindDocument, Fields: []metadata.Field{field},
+	}
+	if err := db.Migrate(ctx, []*metadata.Entity{doc}); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range cases {
 		// Правки идут двумя путями: Upsert и запись с проверкой версии (форма, REST).
 		for path, write := range map[string]func(id uuid.UUID) error{
 			"Upsert": func(id uuid.UUID) error {
-				return db.Upsert(ctx, doc.Name, id, map[string]any{"Дата": tc.new}, doc)
+				return db.Upsert(ctx, doc.Name, id, map[string]any{field.Name: tc.new}, doc)
 			},
 			"UpsertVersioned": func(id uuid.UUID) error {
 				version := int64(1)
-				return db.UpsertVersioned(ctx, doc.Name, id, map[string]any{"Дата": tc.new}, doc, &version)
+				return db.UpsertVersioned(ctx, doc.Name, id, map[string]any{field.Name: tc.new}, doc, &version)
 			},
 		} {
 			t.Run(tc.name+"/"+path, func(t *testing.T) {
 				id := uuid.New()
-				if err := db.Upsert(ctx, doc.Name, id, map[string]any{"Дата": tc.old}, doc); err != nil {
+				if err := db.Upsert(ctx, doc.Name, id, map[string]any{field.Name: tc.old}, doc); err != nil {
 					t.Fatalf("создание: %v", err)
 				}
 				if err := write(id); err != nil {

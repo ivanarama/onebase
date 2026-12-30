@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -225,6 +226,9 @@ func AuditDiff(old, new map[string]any, entity *metadata.Entity) []FieldChange {
 		nvRaw, _ := canonicalFieldValue(new, f.Name)
 		ov := auditVal(ovRaw)
 		nv := auditVal(nvRaw)
+		if f.Type == metadata.FieldTypeBool {
+			ov, nv = auditBool(ov), auditBool(nv)
+		}
 		if !sameAuditValue(f, ov, nv) {
 			changes = append(changes, FieldChange{Field: f.Name, Old: ov, New: nv})
 		}
@@ -245,6 +249,25 @@ func sameAuditValue(f metadata.Field, old, new any) bool {
 		}
 	}
 	return fmt.Sprintf("%v", old) == fmt.Sprintf("%v", new)
+}
+
+// auditBool приводит булево значение к bool: SQLite хранит его числом 0/1, и без
+// этого неизменённый флажок попадал бы в журнал как «1 → true». nil остаётся
+// nil: незаданное значение — не «ложь».
+func auditBool(v any) any {
+	switch t := v.(type) {
+	case int64:
+		return t != 0
+	case int:
+		return t != 0
+	case float64: // число из JSON
+		return t != 0
+	case string:
+		if b, err := strconv.ParseBool(strings.TrimSpace(t)); err == nil {
+			return b
+		}
+	}
+	return v
 }
 
 // auditMoment приводит значение реквизита-даты к моменту. Все виды пустой даты
