@@ -23,12 +23,15 @@ function page() {
   const rows = elements.filter(e => 'data-login' in e.attrs);
   assert.equal(rows.length, 3, 'users come from LoginPage');
   list.querySelectorAll = selector => { assert.equal(selector, 'li[data-login]'); return rows; };
-  const timers = [];
+  const timers = new Map();
+  let nextID = 0;
   vm.runInNewContext(fixture.script, {
-    document: {getElementById: id => byID[id] || null}, setTimeout: callback => timers.push(callback)
+    document: {getElementById: id => byID[id] || null},
+    setTimeout(callback) { timers.set(++nextID, callback); return nextID; },
+    clearTimeout(id) { timers.delete(id); }
   });
   return {input, list, password, toggle: byID['ob-users-toggle'], rows,
-    flush() { while (timers.length) timers.shift()(); },
+    flush() { for (const [id, callback] of timers) { timers.delete(id); callback(); } },
     visible() { return list.hidden ? [] : rows.filter(r => !r.hidden).map(r => r.attrs['data-login']); },
     autofill() {
       input.value = 'admin'; password.value = 'saved-admin-password';
@@ -93,5 +96,33 @@ for (const event of ['cut', 'beforeinput', 'compositionstart']) {
   p.input.fire(event, event === 'beforeinput' ? {inputType: 'deleteContentBackward'} : {});
   p.input.value = ''; p.input.fire('input');
   assert.equal(p.password.value, '', event + ' snapshots silent autofill before editing');
+}
+{
+  const p = page(); p.autofill();
+  p.input.fire('blur');
+  p.toggle.fire('mousedown');
+  p.flush();
+  assert.equal(p.visible().length, 3, 'old blur must not close the reopened list');
+  assert.equal(p.password.value, 'saved-admin-password');
+  p.input.fire('blur');
+  p.input.fire('focus');
+  p.flush();
+  assert.equal(p.input.getAttribute('aria-expanded'), 'true', 'focus cancels pending close');
+  p.input.fire('blur');
+  assert.equal(p.list.hidden, false, 'blur defers closing');
+  p.flush();
+  assert.equal(p.list.hidden, true);
+  assert.equal(p.input.getAttribute('aria-expanded'), 'false');
+}
+{
+  const p = page(); p.autofill();
+  p.toggle.fire('mousedown');
+  p.list.fire('mousedown', {target: p.rows.find(r => r.attrs['data-login'] === 'ivan')});
+  p.input.fire('blur'); // choose moves focus to the password field.
+  p.toggle.fire('mousedown');
+  p.flush();
+  assert.equal(p.visible().length, 3);
+  p.input.fire('keydown', {key: 'Tab'});
+  assert.equal(p.list.hidden, true);
 }
 console.log('LoginPage DOM event regressions passed');

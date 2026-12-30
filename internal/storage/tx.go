@@ -28,13 +28,14 @@ const durableSessionCleanupTimeout = 5 * time.Second
 // cross-resource protocol (pending marker, transaction, resolution, marker
 // deletion) on that exact connection.
 type DurableSession struct {
-	db             *DB
-	sqliteConn     *sql.Conn
-	pgConn         *pgxpool.Conn
-	sqlitePrevious int
-	pgPrevious     string
-	ctx            context.Context
-	done           atomic.Bool
+	db                     *DB
+	sqliteConn             *sql.Conn
+	pgConn                 *pgxpool.Conn
+	sqlitePrevious         int
+	sqliteImportFKDisabled atomic.Bool
+	pgPrevious             string
+	ctx                    context.Context
+	done                   atomic.Bool
 }
 
 func (db *DB) BeginDurableSession(ctx context.Context) (*DurableSession, error) {

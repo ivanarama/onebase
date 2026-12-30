@@ -11,11 +11,12 @@ import (
 
 // Account represents a single entry in a chart of accounts.
 type Account struct {
-	Code   string            `yaml:"code"`
-	Name   string            `yaml:"name"`
-	Names  map[string]string `yaml:"names"`  // переводы имени счёта по языкам
-	Kind   string            `yaml:"kind"`   // active | passive | active_passive
-	Parent string            `yaml:"parent"` // parent code for hierarchy
+	Code       string            `yaml:"code"`
+	Name       string            `yaml:"name"`
+	Names      map[string]string `yaml:"names"`                                              // переводы имени счёта по языкам
+	Kind       string            `yaml:"kind"`                                               // active | passive | active_passive
+	Parent     string            `yaml:"parent"`                                             // parent code for hierarchy
+	OffBalance bool              `yaml:"off_balance,omitempty" json:"off_balance,omitempty"` // postings on this account use a single side
 }
 
 // DisplayName возвращает имя счёта с учётом языка.

@@ -256,11 +256,12 @@ func (g *genSession) format(pathArg string) string {
 	return "Отформатировано: " + strings.Join(formatted, ", ")
 }
 
-// check валидирует overlay без исполнения кода: CheckDir (парс YAML) + project.Load
+// check валидирует overlay без исполнения кода: проверки YAML + project.Load
 // (кросс-ссылки; модули парсятся, не исполняются). CheckQueries НЕ зовём — он
 // исполняет запросы. Возвращает человекочитаемый текст для модели.
 func (g *genSession) check() string {
 	issues, _ := configcheck.CheckDir(g.overlay)
+	issues = append(issues, configcheck.CheckNumericTypeYAML(g.overlay)...)
 	if proj, err := project.Load(g.overlay); err == nil {
 		proj.Close()
 	} else if !configcheck.AlreadyReported(issues, err.Error()) {
