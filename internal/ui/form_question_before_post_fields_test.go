@@ -28,7 +28,7 @@ func TestFormQuestionFields_BeforePostHTTPMatrix(t *testing.T) {
 			metadata.FormEventOnOpen: "Открыть", metadata.FormEventOnAnswer: "Ответить",
 			metadata.FormEventBeforePost: "Проверить",
 		}
-		for _, name := range []string{"Наименование", "Режим", "_question_fields"} {
+		for _, name := range []string{"Наименование", "Режим", "_question_fields", "_question_answer"} {
 			form.Elements = append(form.Elements, fieldEl(name, "Объект."+name))
 		}
 		form.ProgramAST = mustParse(t, `
@@ -43,7 +43,7 @@ func TestFormQuestionFields_BeforePostHTTPMatrix(t *testing.T) {
 КонецПроцедуры
 Процедура Ответить()
 	Сообщить("Ответ=" + ВопросОтвет + ";" + ДиалогПоля.Кому + ";" + ДиалогПоля.Комментарий);
-	Сообщить("Реквизит=" + Объект._question_fields);
+	Сообщить("Реквизит=" + Объект._question_fields + ";" + Объект._question_answer);
 КонецПроцедуры
 Процедура Проверить(Отказ)
 	Если ВопросОтвет = "" Тогда
@@ -51,7 +51,7 @@ func TestFormQuestionFields_BeforePostHTTPMatrix(t *testing.T) {
 		Возврат;
 	КонецЕсли;
 	Сообщить("ПередПроведением=" + ВопросОтвет + ";" + ДиалогПоля.Кому + ";" + ДиалогПоля.Комментарий);
-	Сообщить("Реквизит=" + Объект._question_fields);
+	Сообщить("Реквизит=" + Объект._question_fields + ";" + Объект._question_answer);
 	Если Объект.Режим = "cancel" Тогда
 		Отказ = Истина;
 	КонецЕсли;
@@ -65,7 +65,7 @@ func TestFormQuestionFields_BeforePostHTTPMatrix(t *testing.T) {
 `)
 		entity := &metadata.Entity{Name: "ДиалогПередПроведением", Kind: metadata.KindDocument, Posting: true,
 			Fields: []metadata.Field{{Name: "Наименование", Type: metadata.FieldTypeString},
-				{Name: "Режим", Type: metadata.FieldTypeString}, {Name: "_question_fields", Type: metadata.FieldTypeString}},
+				{Name: "Режим", Type: metadata.FieldTypeString}, {Name: "_question_fields", Type: metadata.FieldTypeString}, {Name: "_question_answer", Type: metadata.FieldTypeString}},
 			Forms: []*metadata.FormModule{form}}
 		if err := db.Migrate(context.Background(), []*metadata.Entity{entity}); err != nil {
 			t.Fatal(err)

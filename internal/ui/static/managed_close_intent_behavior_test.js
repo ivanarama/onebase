@@ -2285,6 +2285,7 @@ if (process.env.ONEBASE_QUESTION_HTTP_URL) {
     assert.ok(match, 'rendered managed configuration');
     const cfg = JSON.parse(match[1]);
     assert.equal(cfg.beforePost, true);
+    assert.ok(cfg.serviceFields._question_answer && cfg.serviceFields._question_answer !== '_question_answer');
     const transport = cfg.serviceFields._question_fields;
     assert.ok(transport && transport !== '_question_fields', 'business name must be remapped');
     const ui = fs.readFileSync('static/ui.js', 'utf8');
@@ -2322,7 +2323,7 @@ if (process.env.ONEBASE_QUESTION_HTTP_URL) {
         const result = await fetch(base + url, {...options, body});
         const data = await result.json();
         responses.push(data);
-        if (mode === 'edit' && body.get('_question_answer')) {
+        if (mode === 'edit' && body.get(cfg.serviceFields._question_answer)) {
           answerReceived();
           await new Promise((resolve) => { releaseAnswer = resolve; });
         }
@@ -2343,6 +2344,7 @@ if (process.env.ONEBASE_QUESTION_HTTP_URL) {
       const fire = app.context.obFire;
       app.context.obFire = (...args) => { lastEvent = fire(...args); return lastEvent; };
       app.form.values.set('_question_fields', 'бизнес-значение');
+      app.form.values.set('_question_answer', 'не ответ');
       app.form.values.set('Режим', mode);
       vm.runInNewContext(modal, app.context, {filename: 'question-modal.js'});
       if (mode === 'ordinary') {
@@ -2383,10 +2385,12 @@ if (process.env.ONEBASE_QUESTION_HTTP_URL) {
         if (mode !== 'error') assert.ok(app.applied.some(([kind, text]) => kind === 'flash' && text === 'ПередПроведением=Да;дежурный;строка 1\nстрока 2'));
       }
       assert.equal(calls[1].get('_element'), '');
-      assert.equal(calls[1].get('_question_answer'), 'Да');
+      assert.equal(calls[0].has(cfg.serviceFields._question_answer), false);
+      assert.equal(calls[1].get('_question_answer'), 'не ответ');
+      assert.equal(calls[1].get(cfg.serviceFields._question_answer), 'Да');
       assert.deepEqual(JSON.parse(calls[1].get(transport)), {Кому: 'дежурный', Комментарий: 'строка 1\nстрока 2'});
       assert.equal(calls[1].get('_question_fields'), 'бизнес-значение');
-      if (mode !== 'error') assert.ok(app.applied.some(([kind, text]) => kind === 'flash' && text === 'Реквизит=бизнес-значение'));
+      if (mode !== 'error') assert.ok(app.applied.some(([kind, text]) => kind === 'flash' && text === 'Реквизит=бизнес-значение;не ответ'));
     }
   });
 }

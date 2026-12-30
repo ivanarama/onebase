@@ -158,6 +158,8 @@ func TestShowQuestion_EntityDialogFieldsNameCollision(t *testing.T) {
 		fields []string
 		attrs  []string
 	}{
+		{name: "answer and fallback", fields: []string{"_question_answer", "_ob_service_question_answer"}},
+		{name: "answer attribute", attrs: []string{"_question_answer"}},
 		{name: "no collision"},
 		{name: "entity field", fields: []string{"_question_fields"}},
 		{name: "form attribute", attrs: []string{"_question_fields"}},
@@ -228,7 +230,11 @@ func TestShowQuestion_EntityDialogFieldsNameCollision(t *testing.T) {
 				t.Fatalf("phase1: %+v", resp)
 			}
 			body.Set("_event", string(metadata.FormEventOnAnswer))
-			body.Set("_question_answer", "Да")
+			answerName := cfg.ServiceFields["_question_answer"]
+			if answerName == "" {
+				answerName = "_question_answer"
+			}
+			body.Add(answerName, "Да")
 			// managed.js appends extra parameters after serializing the form.
 			body.Add(fieldName, `{"Примечание":"строка 1\nстрока 2"}`)
 			resp = decodeFormEventResponse(t, executeFormEvent(t, srv, ent, body).Body.Bytes())

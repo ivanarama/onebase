@@ -1369,7 +1369,8 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 
 	// Фаза 2 вопроса (#1528): ответ пользователя — переменная ВопросОтвет
 	// (строка, подпись нажатой кнопки) для обработчика события Ответ.
-	if qa := strings.TrimSpace(r.FormValue("_question_answer")); qa != "" {
+	questionNames := entityFormServiceFieldNames(entity, form)
+	if qa := strings.TrimSpace(r.FormValue(questionNames["_question_answer"])); qa != "" {
 		vars["ВопросОтвет"] = qa
 		vars["QuestionAnswer"] = qa
 	} else if beforePost {
@@ -1379,7 +1380,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		vars["QuestionAnswer"] = ""
 	}
 	// Значения редактируемых полей диалога — структура ДиалогПоля.
-	if qf := parseQuestionFields(r.FormValue(entityQuestionFieldsName(entity, form))); qf != nil {
+	if qf := parseQuestionFields(r.FormValue(questionNames["_question_fields"])); qf != nil {
 		vars["ДиалогПоля"] = qf
 		vars["DialogFields"] = qf
 	}
