@@ -88,3 +88,46 @@ func TestCheckFieldTypes_ExamplesClean(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckFieldTypes_AccountRegister(t *testing.T) {
+	dir := t.TempDir()
+	mkFile(t, filepath.Join(dir, "catalogs", "Partner.yaml"), "name: Partner\nfields: []")
+	mkFile(t, filepath.Join(dir, "enums", "Status.yaml"), "name: Status\nvalues: [Active, Closed]")
+	mkFile(t, filepath.Join(dir, "accountregs", "Probe.yaml"), `name: Probe
+resources:
+  - name: Amount
+    type: integer
+  - name: Total
+    type: number(15,2)
+subconto:
+  - name: Moment
+    type: datetime
+  - name: Day
+    type: date
+  - name: Partner
+    type: reference:Partner
+  - name: Status
+    type: enum:Status`)
+
+	res := RunFull(dir)
+	if !res.OK {
+		t.Fatalf("предупреждения не должны нарушать проверку: %+v", res)
+	}
+	want := map[string]bool{
+		`тип ресурса "Amount" не распознан ("integer")`:   true,
+		`тип субконто "Moment" не распознан ("datetime")`: true,
+	}
+	for _, w := range res.Warnings {
+		if w.Code != "field.type" {
+			continue
+		}
+		msg, _, _ := strings.Cut(w.Message, ":")
+		if !want[msg] || w.File != "accountregs/Probe.yaml" || w.Object != "Probe" || w.Kind != "Регистр бухгалтерии" {
+			t.Errorf("неожиданное предупреждение: %+v", w)
+		}
+		delete(want, msg)
+	}
+	for msg := range want {
+		t.Errorf("нет предупреждения %q", msg)
+	}
+}

@@ -5,6 +5,8 @@ description: Ревью открытых PR ivanarama/onebase перед мер�
 
 # REVIEW
 
+Применяй [правило самостоятельных технических решений](../technical-decisions.md) в пределах полномочий этого этапа.
+
 <!-- pp:review-routing-v1-consumer stage=review -->
 <!-- pp:positive-review-v1-consumer stage=review -->
 
