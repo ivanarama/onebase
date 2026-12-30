@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/ivantit66/onebase/internal/dbcheck"
-	"github.com/spf13/cobra"
 
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/project"
@@ -53,31 +52,25 @@ func TestForgetTypesInConfig(t *testing.T) {
 func TestDoctorForgetDocumentDryRunJSON(t *testing.T) {
 	dir := t.TempDir()
 	writeProcrunFixture(t, dir, "config/app.yaml", "name: doctor-test\nversion: '1.0'\n")
-	cmd := &cobra.Command{}
-	flags := cmd.Flags()
-	flags.String("project", dir, "")
-	flags.String("sqlite", filepath.Join(t.TempDir(), "doctor.db"), "")
-	flags.String("config-source", "file", "")
-	flags.StringSlice("check", []string{"integrity"}, "")
-	flags.StringSlice("fix", nil, "")
-	flags.StringSlice("forget-document", []string{"RemovedDoc"}, "")
-	flags.Bool("dry-run", true, "")
-	asJSON := flags.Bool("json", true, "")
-	run := func() string {
+	path := filepath.Join(t.TempDir(), "doctor.db")
+	run := func(jsonMode string) string {
 		t.Helper()
-		out, err := captureStdout(t, func() error { return runDoctor(cmd, nil) })
+		out, err := captureStdout(t, func() error {
+			_, err := executeRootArgs(t, "doctor", "--project", dir, "--sqlite", path, "--config-source", "file", "--check", "integrity", "--forget-document", "RemovedDoc", "--dry-run", "--json="+jsonMode)
+			return err
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return out
 	}
-	out := run()
+	out := run("true")
 	var report dbcheck.Report
 	if err := json.Unmarshal([]byte(out), &report); err != nil || len(report.Results) != 1 {
 		t.Fatalf("expected one JSON report, got %q (err=%v)", out, err)
 	}
-	*asJSON = false
-	if text := run(); !strings.Contains(text, "Сухой прогон") || !strings.Contains(text, "RemovedDoc") {
+
+	if text := run("false"); !strings.Contains(text, "Сухой прогон") || !strings.Contains(text, "RemovedDoc") {
 		t.Fatalf("missing dry-run details: %s", text)
 	}
 }
