@@ -26,6 +26,10 @@ func main() {
 		fmt.Println("onebase release-fixture")
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "start" {
+		fmt.Println("onebase fixture start")
+		return
+	}
 	if len(os.Args) >= 3 && os.Args[1] == "vibe-init" {
 		if mode == "old" {
 			os.Exit(22)
