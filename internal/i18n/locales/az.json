@@ -198,6 +198,7 @@
  "Конфигурация на диске изменилась с момента запуска базы. Перезапустите базу, чтобы изменения применились.": "Diskdə konfiqurasiya bazanın işə salınmasından bəri dəyişib. Dəyişikliklərin tətbiqi üçün bazanı yenidən işə salın.",
  "Копировать": "Kopyala",
  "Копировать SQL": "SQL kopyala",
+ "Группа недоступна": "Qrup əlçatan deyil",
  "Корень": "Kök",
  "Кт": "Kt",
  "Курсив": "Maili",
