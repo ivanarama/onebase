@@ -66,8 +66,11 @@ func (s *Server) listExcel(w http.ResponseWriter, r *http.Request) {
 		cells := make([]any, len(cols))
 		for j, field := range entity.Fields {
 			value := row[field.Name]
-			if field.Type == metadata.FieldTypeNumber {
+			switch field.Type {
+			case metadata.FieldTypeNumber:
 				value = excelNumberValue(value)
+			case metadata.FieldTypeBool:
+				value = boolDisplayText(value)
 			}
 			cells[j] = value
 		}

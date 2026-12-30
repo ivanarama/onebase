@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ivantit66/onebase/internal/format1c"
 	"github.com/ivantit66/onebase/internal/printform"
 	"github.com/shopspring/decimal"
 	"github.com/xuri/excelize/v2"
@@ -151,7 +152,7 @@ func renderValues(f *excelize.File, sheet string, rowNum int, values []string, c
 				continue
 			}
 			if format == "" {
-				if err := f.SetCellValue(sheet, axis, value); err != nil {
+				if err := f.SetCellValue(sheet, axis, format1c.DisplayValue(value)); err != nil {
 					return err
 				}
 				continue

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ivantit66/onebase/internal/csssafe"
+	"github.com/ivantit66/onebase/internal/format1c"
 	"github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/report/compose"
 	"github.com/ivantit66/onebase/internal/widget"
@@ -301,7 +302,7 @@ func fmtVal(v any) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprint(format1c.DisplayValue(v))
 }
 
 // fmtMeasure форматирует значение показателя с учётом поля Format.

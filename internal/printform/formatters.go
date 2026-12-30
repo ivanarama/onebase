@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ivantit66/onebase/internal/format1c"
 	"github.com/shopspring/decimal"
 )
 
@@ -117,5 +118,5 @@ func anyToString(v any) string {
 	if v == nil {
 		return ""
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprint(format1c.DisplayValue(v))
 }

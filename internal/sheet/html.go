@@ -133,7 +133,7 @@ tr:nth-child(even) td{background:#f8fafc}
 					// длинные строки/картинки, чтобы richtext не разъезжался.
 					text = `<div class="rich" style="overflow-wrap:break-word;word-break:break-word">` + cell.RichHTML + `</div>`
 				} else {
-					text = escapeHTML(cell.Text)
+					text = escapeHTML(cell.DisplayText())
 				}
 				if img := pictureHTML(cell.Picture); img != "" {
 					text += img
