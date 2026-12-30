@@ -166,6 +166,35 @@ func TestTotalsCheckDetectsSkewMatrix(t *testing.T) {
 	})
 }
 
+func TestAccountTotalsChecksOffBalanceSidesMatrix(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		fx := newMatrixFixture(t, db)
+		if err := db.SyncAccounts(ctx, []*metadata.ChartOfAccounts{{
+			Name: fx.account.Accounts, Accounts: []metadata.Account{{Code: "004", OffBalance: true}},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		period := time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)
+		if err := db.WriteAccountMovements(ctx, fx.account.Name, fx.entity.Name, uuid.New(), []map[string]any{
+			{"счётдт": "004", "Сумма": 75}, {"счёткт": "004", "Сумма": 30},
+		}, fx.account, &period); err != nil {
+			t.Fatal(err)
+		}
+		check := accountTotalsCheck{}
+		if res := check.Run(ctx, fx.env); res.Severity != SeverityOK {
+			t.Fatalf("односторонние обороты: %+v", res)
+		}
+		table := metadata.AccountRegTotalsTableName(fx.account.Name)
+		if _, err := db.Exec(ctx, "UPDATE "+table+" SET сумма_кт = сумма_дт WHERE счёт = '004'"); err != nil {
+			t.Fatal(err)
+		}
+		if res := check.Run(ctx, fx.env); res.Severity != SeverityError || len(res.Findings) != 1 {
+			t.Fatalf("пропущено расхождение кредитового оборота: %+v", res)
+		}
+	})
+}
+
 // То же для регистра бухгалтерии: обороты Дт/Кт против проводок.
 func TestAccountTotalsCheckDetectsSkewMatrix(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {

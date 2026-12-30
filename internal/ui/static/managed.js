@@ -624,13 +624,22 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
     const sel = document.querySelector('select[data-el="' + (window.CSS && CSS.escape ? CSS.escape(elName) : elName) + '"]');
     if (!sel) return;
     const cur = sel.value;
+    const curText = sel.selectedIndex >= 0 && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent : cur;
     while (sel.options.length) sel.remove(0);
     const o0 = document.createElement('option'); o0.value = ''; o0.textContent = '— выбрать —'; sel.appendChild(o0);
+    let kept = cur === '';
     for (let i = 0; i < list.length; i++){
       const o = document.createElement('option');
       o.value = list[i].value;
       o.textContent = (list[i].label != null && list[i].label !== '') ? list[i].label : list[i].value;
-      if (String(list[i].value) === String(cur)) o.selected = true;
+      if (String(list[i].value) === String(cur)) { o.selected = true; kept = true; }
+      sel.appendChild(o);
+    }
+    // Значения нет в новом списке — оставляем его выбранным, как 1С: иначе
+    // открытие списка без выбора молча стирало бы сохранённое значение.
+    if (!kept) {
+      const o = document.createElement('option');
+      o.value = cur; o.textContent = curText || cur; o.selected = true;
       sel.appendChild(o);
     }
   }
@@ -734,9 +743,7 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
     // отдельной строкой карты. Навигацию (переход к выбранной ссылке, вкладки)
     // сервер намеренно оставляет доступной при readonly; шаблон помечает её,
     // чтобы обработка события сохранила ту же классификацию. Содержимое
-    // табличной части (data-ob-tp) не трогаем вовсе: там состояние складывается
-    // ещё и из права на запись, которого в карте нет, а сама ТЧ каскад получает
-    // при отрисовке.
+    // табличной части обрабатываем отдельно только по явному разрешению сервера.
     var ownControl = function (el, node) {
       if (node.closest('[data-ob-tp]')) return false;
       if (node.dataset && node.dataset.obReadonlyNavigation === '1') return false;
@@ -746,6 +753,43 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
       var el = byPath(path);
       if (!el) return;
       var on = !!ro[path];
+      // Сервер выдаёт этот якорь только при наличии права записи и
+      // отсутствии постоянного запрета. Команды формы имеют свои условия.
+      if (el.dataset && el.dataset.obRowLock != null) {
+        el.dataset.obRowLock = on ? '1' : '0';
+        el.querySelectorAll('tbody[data-ob-row-toggle]').forEach(function (body) {
+          body.dataset.obTableReadonly = on ? '1' : '0';
+          var table = body.closest('[data-ob-dom-table]');
+          if (table) table.dataset.obReadonly = on ? '1' : '0';
+        });
+        el.querySelectorAll('button[data-ob-row-action], tbody input, tbody select, tbody [data-ob-ref-picker], tbody .del-btn, input[name^="tp_present."], input[name^="tp_json."]').forEach(function (control) {
+          control.disabled = on;
+        });
+        el.querySelectorAll('[data-sg-tp], [data-ob-dom-table], [data-ob-dom-table] [data-ob-remove-row]').forEach(function (node) {
+          if (on) {
+            node.removeAttribute('title');
+            node.removeAttribute('aria-keyshortcuts');
+          } else {
+            var del = node.hasAttribute('data-ob-remove-row');
+            node.title = del ? 'Delete' : 'Insert; F9; Delete; Ctrl+↑/↓';
+            node.setAttribute('aria-keyshortcuts', del ? 'Delete' : 'Insert F9 Delete Control+ArrowUp Control+ArrowDown');
+          }
+        });
+        var host = el.querySelector('[data-sg-tp]');
+        if (host) {
+          host.dataset.sgRo = on ? '1' : '0';
+          var view = host._obGridState;
+          if (view && view.readOnly !== on) {
+            view.readOnly = on;
+            if (on && view.cancelRowActivation) view.cancelRowActivation();
+            view.grid.setOptions({editable: !on});
+            window._obGrids[view.tpName] = window._obGridViews.find(function (v) {
+              return v.tpName === view.tpName && !v.readOnly;
+            }) || view;
+          }
+        }
+        return;
+      }
       // Сам элемент может быть кнопкой (kind: Кнопка) — тогда управляем им же.
       if (el.tagName === 'BUTTON') { el.disabled = on; return; }
       // input/textarea оставляем видимыми и выделяемыми (readonly), select и
@@ -821,6 +865,7 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
       const tpEnumOrder = (window._tpEnumOrder && window._tpEnumOrder[tpName]) || {};
       const hasCmd = tbody.getAttribute('data-tp-cmd') === '1';
       const readOnly = obManagedTableReadOnly(tbody);
+      const toggle = tbody.getAttribute('data-ob-row-toggle') === '1';
       const domTable = tbody.closest && tbody.closest('table[data-ob-dom-table]');
       const domWritable = !!(domTable && domTable.getAttribute('data-ob-readonly') === '0');
       const focused = domTable && document.activeElement && domTable.contains(document.activeElement);
@@ -964,7 +1009,7 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
               // Как при первичной отрисовке: иначе после первого же события
               // формы дата снова становилась сырым текстом. Только для
               // чтения — текст «19.10.2026 09:15:30», иначе поле даты.
-              if (readOnly) {
+              if (readOnly && !toggle) {
                 inp.type = 'text';
                 inp.value = window.obManagedDateText(v);
                 inp.setAttribute('data-ob-date-text', '');
@@ -989,19 +1034,22 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
           td.textContent = value == null ? '' : String(value);
           tr.appendChild(td);
         });
-        const tdDel = document.createElement('td');
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'del-btn';
-        btn.textContent = '×';
-        btn.disabled = readOnly;
-        if (domWritable) {
-          btn.setAttribute('data-ob-remove-row', '');
-          btn.title = 'Delete';
-          btn.setAttribute('aria-keyshortcuts', 'Delete');
+        if (!readOnly || toggle) {
+          const tdDel = document.createElement('td');
+          tdDel.setAttribute('data-ob-row-action', '');
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'del-btn';
+          btn.textContent = '×';
+          btn.disabled = readOnly;
+          if (domWritable || toggle) btn.setAttribute('data-ob-remove-row', '');
+          if (domWritable) {
+            btn.title = 'Delete';
+            btn.setAttribute('aria-keyshortcuts', 'Delete');
+          }
+          tdDel.appendChild(btn);
+          tr.appendChild(tdDel);
         }
-        tdDel.appendChild(btn);
-        tr.appendChild(tdDel);
         tbody.appendChild(tr);
         if (domTable && window.obDOMPrepareRow) window.obDOMPrepareRow(domTable, tr);
       });
@@ -1056,6 +1104,7 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
       });
       var rows = vts[vtName] || [];
       var readOnly = obManagedTableReadOnly(tbody);
+      var toggle = tbody.getAttribute('data-ob-row-toggle') === '1';
       tbody.innerHTML = '';
       rows.forEach(function(row, idx){
         var tr = document.createElement('tr');
@@ -1082,13 +1131,16 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
           td.appendChild(inp);
           tr.appendChild(td);
         });
-        var tdDel = document.createElement('td');
-        var btn = document.createElement('button');
-        btn.type = 'button'; btn.className = 'del-btn'; btn.textContent = '×';
-        btn.disabled = readOnly;
-        if (!readOnly) btn.setAttribute('data-ob-remove-row', '');
-        tdDel.appendChild(btn);
-        tr.appendChild(tdDel);
+        if (!readOnly || toggle) {
+          var tdDel = document.createElement('td');
+          tdDel.setAttribute('data-ob-row-action', '');
+          var btn = document.createElement('button');
+          btn.type = 'button'; btn.className = 'del-btn'; btn.textContent = '×';
+          btn.disabled = readOnly;
+          btn.setAttribute('data-ob-remove-row', '');
+          tdDel.appendChild(btn);
+          tr.appendChild(tdDel);
+        }
         tbody.appendChild(tr);
       });
       });
@@ -2011,7 +2063,7 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
 	}
     // An unknown result belongs to an already checked operation. Recover its
     // exact payload/UUID before starting any new BeforePost handler.
-    if (BEFORE_POST && options.mode === 'post' && !options.__beforePostDone && !retryableClose && !closePending) {
+    if (!formEventPending && BEFORE_POST && options.mode === 'post' && !options.__beforePostDone && !retryableClose && !closePending) {
       var nextOptions = {};
       Object.keys(options).forEach(function(key){ nextOptions[key] = options[key]; });
       nextOptions.__beforePostDone = true;
@@ -2332,7 +2384,8 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
     if (granted && obFileSubmitReentry(form) && granted.revision === formEditState.revision) return;
     // Let the native-submit controller recover an existing close intent.
     // BeforePost is only for a new operation, never for replay of an old one.
-    if (closePending || retryableClose) return;
+    // The native-submit controller also explains why a busy form cannot post.
+    if (formEventPending || closePending || retryableClose) return;
     e.preventDefault();
     if (e.stopImmediatePropagation) e.stopImmediatePropagation();
     else if (e.stopPropagation) e.stopPropagation();
@@ -2610,6 +2663,7 @@ function addVtRow(vtName, fields, tbodyOverride) {
     tr.appendChild(td);
   });
   var tdDel = document.createElement("td");
+  tdDel.setAttribute("data-ob-row-action", "");
   var btn = document.createElement("button");
   btn.type = "button"; btn.className = "del-btn"; btn.textContent = "×";
   btn.setAttribute("data-ob-remove-row", "");
@@ -3265,7 +3319,7 @@ function obGridColumnIds(columns) {
   // slick.grid.js), то есть введённое молча пропадало. Набрать документ с
   // клавиатуры было невозможно в принципе.
   //
-  // Список = предзагруженные опции (сервер кладёт в data-sg-ref первые 50)
+  // Список = предзагруженные опции (первые 50 из общего блока формы)
   // ПЛЮС результаты серверного поиска /ui/_ref-options/<entity>?q= — без него
   // позицию за пределами предзагруженных в ячейке было не найти вообще.
   function ObRefEditor(refField, refOptsList, args) {
@@ -3490,6 +3544,8 @@ function obGridColumnIds(columns) {
     function openPicker() {
       if (typeof window.openRefPicker !== 'function') return;
       var selEl = document.createElement('select');
+      // Сам select вне DOM. Его время жизни задаёт конкретный редактор ячейки.
+      selEl._obGridEditor = wrapper;
       selEl.setAttribute('data-ref-entity', refEntity);
       if(choiceContext) { selEl.setAttribute('data-ref-choice-context',choiceContext); selEl.setAttribute('data-ref-row-id',String(args.row)); selEl._obChoiceRow=args.item; selEl._obChoiceForm=args.container.closest('form'); }
       if (refFilter) selEl.setAttribute('data-ref-filter', refFilter);
@@ -3613,6 +3669,10 @@ function obGridColumnIds(columns) {
     };
 
     this.destroy = function() {
+      if (wrapper && window._rpTarget && window._rpTarget._obGridEditor === wrapper) {
+        var picker = document.getElementById('_ref-picker-modal');
+        if (picker && picker._obClose) picker._obClose();
+      }
       // Гасим таймер и ответы «в полёте»: иначе поздний ответ поиска дорисовал бы
       // список уже уничтоженного редактора.
       if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; }
@@ -4657,11 +4717,13 @@ function obGridColumnIds(columns) {
     colsRaw = colsRaw.filter(function(c) {
       return !(c && c.virtual && obManagedIsReservedVirtualColumnName(c.id));
     });
-    var embeddedRefOpts = JSON.parse(div.getAttribute("data-sg-ref") || "null") || {};
     window._tpRefOpts = window._tpRefOpts || {};
     var refOpts = window._tpRefOpts[tpName];
-    if (!refOpts || typeof refOpts !== "object") {
-      refOpts = embeddedRefOpts;
+    if (!refOpts || typeof refOpts !== "object" || Array.isArray(refOpts)) {
+      // Нестандартный host может передать варианты без общего блока формы.
+      var embedded = div.getAttribute("data-sg-ref");
+      refOpts = embedded ? JSON.parse(embedded) : null;
+      if (!refOpts || typeof refOpts !== "object" || Array.isArray(refOpts)) refOpts = {};
       window._tpRefOpts[tpName] = refOpts;
     }
     var enumLabels = JSON.parse(div.getAttribute("data-sg-enum") || "null") || {};
@@ -4756,7 +4818,7 @@ function obGridColumnIds(columns) {
     }
     // activeCell остаётся у нескольких SlickGrid одновременно. Запоминаем
     // именно пользовательский контакт с конкретным DOM-хостом.
-    if (!readOnly) {
+    if (!readOnly || (div.closest && div.closest("[data-ob-row-lock]"))) {
       div.addEventListener("mousedown", function() { rememberActiveGrid(tpName); }, true);
       div.addEventListener("focusin", function() { rememberActiveGrid(tpName); });
     }
@@ -4835,7 +4897,7 @@ function obGridColumnIds(columns) {
     // no-SelectionModel fallback and row event ordering identical.
     grid.onKeyDown.subscribe(function(e) {
       var modalOpen = managedHasBlockingModal();
-      if (!readOnly && !modalOpen && !e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
+      if (!gridState.readOnly && !modalOpen && !e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
           e.key === 'Delete' && !grid.getEditorLock().isActive()) {
         if (window.obGridDelRow(tpName)) {
           e.preventDefault();
@@ -4911,7 +4973,13 @@ function obGridColumnIds(columns) {
       var actElName = div.getAttribute("data-sg-el") || tpName;
       var actTimer = null;
       var actLastRow = -1;
+      gridState.cancelRowActivation = function() {
+        clearTimeout(actTimer);
+        actTimer = null;
+        actLastRow = -1;
+      };
       var fireRowActivated = function(args) {
+        if (gridState.readOnly) return;
         var row = (args && typeof args.row === "number") ? args.row : -1;
         if (row < 0 || row === actLastRow) return;
         actLastRow = row;
@@ -4920,6 +4988,8 @@ function obGridColumnIds(columns) {
         var params = gridCellEventParams(tpName, {row: row, cell: (args && args.cell), item: item}, columns, dataView);
         if (actTimer) clearTimeout(actTimer);
         actTimer = setTimeout(function() {
+          actTimer = null;
+          if (gridState.readOnly) return;
           if (window.obFire) window.obFire(actElName, "ПриАктивизацииСтроки", params);
         }, 250);
       };
