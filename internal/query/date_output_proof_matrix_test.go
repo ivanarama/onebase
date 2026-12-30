@@ -247,3 +247,47 @@ func TestRunDateOutputProofMatrix(t *testing.T) {
 		}
 	})
 }
+
+// Even when the driver supplies time.Time, the compiler must not mark an
+// ambiguous SQL result key as a date.
+func TestReferenceDateOutputProof(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		target := &metadata.Entity{Name: "Заказ", Kind: metadata.KindDocument, Fields: []metadata.Field{
+			{Name: "Дата", Type: metadata.FieldTypeDate},
+			{Name: "Текст", Type: metadata.FieldTypeString},
+			{Name: "Местная", Type: "localdate"}, // unsupported types must stay untyped
+		}}
+		source := &metadata.Entity{Name: "Продажа", Kind: metadata.KindDocument, Fields: []metadata.Field{
+			{Name: "Основание", Type: "reference:Заказ", RefEntity: "Заказ"},
+			{Name: "Текст", Type: metadata.FieldTypeString},
+		}}
+		opts := query.CompileOpts{Entities: []*metadata.Entity{source, target}, Dialect: db.Dialect()}
+		const from = " ИЗ Документ.Продажа КАК П"
+		const date = "П.Основание.Дата КАК Д"
+		missing := opts
+		missing.Entities = []*metadata.Entity{source}
+		r, err := query.Compile("ВЫБРАТЬ "+date+from, missing)
+		require.NoError(t, err)
+		require.Empty(t, r.DateColumns)
+
+		long := strings.Repeat("д", 40)
+		for name, text := range map[string]string{
+			"duplicate":  date + ", П.Текст КАК Д" + from,
+			"physical":   "П.Текст КАК " + metadata.SQLIdent(long) + ", П.Основание.Дата КАК " + long + from,
+			"wildcard":   "П.*, П.Основание.Дата КАК Текст" + from,
+			"union":      date + from + " ОБЪЕДИНИТЬ ВСЕ ВЫБРАТЬ Текст" + from,
+			"shadow":     "Основание.Дата КАК Д" + from + " ЛЕВОЕ СОЕДИНЕНИЕ Документ.Продажа КАК Основание ПО ИСТИНА",
+			"ambiguous":  "Основание.Дата КАК Д" + from + " ЛЕВОЕ СОЕДИНЕНИЕ Документ.Продажа КАК Вторая ПО ИСТИНА",
+			"derived":    "Вложенный.Д ИЗ (ВЫБРАТЬ " + date + from + ") КАК Вложенный",
+			"unknown":    "Основание.Неизвестно КАК Д" + from,
+			"localdate":  "Основание.Местная КАК Д" + from,
+			"expression": "ЕСТЬNULL(Основание.Дата, Текст) КАК Д" + from,
+		} {
+			t.Run(name, func(t *testing.T) {
+				r, err := query.Compile("ВЫБРАТЬ "+text, opts)
+				require.NoError(t, err)
+				require.Empty(t, r.DateColumns, r.SQL)
+			})
+		}
+	})
+}

@@ -780,6 +780,11 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		// элемента, а не имя: пустые и повторяющиеся имена не идентифицируют
 		// конкретное размещение (#1543). Соответствие «указатель → путь» кладёт
 		// в контекст prepareManagedFormData рядом с картами состояний.
+		"elConditionalReadOnly": func(ctx map[string]any, el *metadata.FormElement) bool {
+			set, _ := ctx["ElReadOnly"].(map[string]bool)
+			_, ok := set[elementStatePath(ctx, el)]
+			return ok
+		},
 		"elReadOnly": func(ctx map[string]any, el *metadata.FormElement) bool {
 			if el == nil {
 				return false
@@ -886,6 +891,24 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		},
 		// formActionVisible — видимость стандартного действия managed-формы.
 		// Отсутствующий ключ и visible:nil сохраняют платформенное умолчание.
+		// choiceOptionsWithCurrent — варианты поля со списком плюс его текущее
+		// значение, если среди них его нет: 1С показывает значение поля и тогда,
+		// когда список строится только в НачалоВыбора.
+		"choiceOptionsWithCurrent": func(opts []EnumOption, current any) []EnumOption {
+			cur := ""
+			if current != nil {
+				cur = fmt.Sprint(current)
+			}
+			if cur == "" {
+				return opts
+			}
+			for _, o := range opts {
+				if o.Value == cur {
+					return opts
+				}
+			}
+			return append(append([]EnumOption(nil), opts...), EnumOption{Value: cur, Label: cur})
+		},
 		"formActionVisible": func(form *metadata.FormModule, name string) bool {
 			if form == nil || form.Actions == nil {
 				return true
@@ -2252,6 +2275,7 @@ const tplList = `
     {{end}}
     {{/* Снимаемые отборы формы списка (filter: removable): включённый — с
          галочкой; щелчок переключает, состояние живёт в адресе (lf_off). */}}
+    {{if .FilterInvalid}}<div role="alert">{{t $.Lang "Отбор списка настроен некорректно"}}</div>{{end}}
     {{if .ListFormToggles}}
     <div class="view-switch" data-ob-list-form-toggles>
       {{range .ListFormToggles}}<a class="view-btn{{if .On}} active{{end}}" href="{{listURL $.Query "lf_off" .Off}}" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{if .On}}☑{{else}}☐{{end}} {{.Label}}</a>{{end}}
@@ -4477,6 +4501,7 @@ const tplAccountReg = `
     {{if eq (str (index . "kind")) "active"}}{{t $.Lang "активный"}}
     {{else if eq (str (index . "kind")) "passive"}}{{t $.Lang "пассивный"}}
     {{else}}{{t $.Lang "активно-пассивный"}}{{end}}
+    {{if index . "off_balance"}}({{t $.Lang "забалансовый"}}){{end}}
   </td>
   <td style="color:#94a3b8;font-size:12px">{{index . "parent"}}</td>
 </tr>
