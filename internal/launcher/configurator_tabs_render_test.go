@@ -29,7 +29,7 @@ func renderTabTree(t *testing.T) string {
 	if err := cfgTmpl.ExecuteTemplate(&buf, "tab-tree", data); err != nil {
 		t.Fatalf("ExecuteTemplate tab-tree: %v", err)
 	}
-	return buf.String()
+	return buf.String() + renderEntityPanels(t, data)
 }
 
 func TestConfigurator_EntityTabs(t *testing.T) {
