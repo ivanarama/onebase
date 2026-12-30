@@ -222,11 +222,7 @@ func TestEntityPrintTab_ShowsAllFormKinds(t *testing.T) {
 			},
 		}},
 	}
-	var buf bytes.Buffer
-	if err := cfgTmpl.ExecuteTemplate(&buf, "tab-tree", data); err != nil {
-		t.Fatalf("ExecuteTemplate tab-tree: %v", err)
-	}
-	html := buf.String()
+	html := renderEntityPanels(t, data)
 	for _, sub := range []string{
 		`cfgSelectPanel('dpf-упд')`,      // DSL-форма
 		`cfgSelectPanel('mkt-Счет2')`,    // декларативный макет

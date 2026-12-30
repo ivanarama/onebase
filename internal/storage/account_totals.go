@@ -11,10 +11,8 @@ import (
 
 // Итоги бухрегистра (план 80): таблица итоги_акк_<name> хранит ПОМЕСЯЧНЫЕ обороты
 // Дт и Кт каждого ресурса по ключу (счёт, субконто1…N, месяц YYYY-MM). В отличие
-// от регистра накопления, где строка движения относится к одному кортежу
-// измерений, проводка бухрегистра затрагивает ДВА счёта: сумма идёт в дебет счётдт
-// и в кредит счёткт. Поэтому итоги строятся разворотом каждой проводки на две
-// половины (UNION ALL по счётдт и счёткт).
+// от регистра накопления, проводка бухрегистра учитывается отдельно на каждой
+// заполненной стороне. У забалансовой проводки заполнена только одна сторона.
 //
 // Сальдо счёта = Σ(Дт − Кт) по месяцам (зеркалит query.genAccountBalances, где
 // остаток = SUM(CASE WHEN счётдт THEN res ELSE −res)); обороты за период — Σ Дт /
@@ -114,6 +112,8 @@ func insertAccountTotalsSelectSQL(d Dialect, ar *metadata.AccountRegister, where
 		q := "SELECT " + strings.Join(sel, ", ") + " FROM " + src
 		if where != "" {
 			q += " WHERE " + where
+		} else {
+			q += " WHERE " + acctCol + " IS NOT NULL"
 		}
 		return q
 	}
@@ -235,8 +235,8 @@ func (db *DB) recalcAccountTotalsInTx(ctx context.Context, ar *metadata.AccountR
 
 // distinctAccountTuples возвращает уникальные кортежи (счёт, субконто…),
 // затронутые проводками регистратора. Счёт берётся и из счётдт, и из счёткт —
-// проводка бьёт по обоим счетам. Значения берутся из самой таблицы акк_ (уже
-// нормализованы), что совпадает с ключом итогов.
+// пустая сторона забалансовой проводки своего кортежа не образует. Значения из акк_ уже
+// нормализованы и совпадают с ключом итогов.
 func (db *DB) distinctAccountTuples(ctx context.Context, ar *metadata.AccountRegister, recorderID any) ([][]any, error) {
 	d := db.dialect
 	table := metadata.AccountRegTableName(ar.Name)
@@ -245,8 +245,8 @@ func (db *DB) distinctAccountTuples(ctx context.Context, ar *metadata.AccountReg
 		subSel.WriteString(", ")
 		subSel.WriteString(c)
 	}
-	sql := "SELECT DISTINCT счётдт" + subSel.String() + " FROM " + table + " WHERE регистратор = " + d.Placeholder(1) +
-		" UNION SELECT DISTINCT счёткт" + subSel.String() + " FROM " + table + " WHERE регистратор = " + d.Placeholder(2)
+	sql := "SELECT DISTINCT счётдт" + subSel.String() + " FROM " + table + " WHERE регистратор = " + d.Placeholder(1) + " AND счётдт IS NOT NULL" +
+		" UNION SELECT DISTINCT счёткт" + subSel.String() + " FROM " + table + " WHERE регистратор = " + d.Placeholder(2) + " AND счёткт IS NOT NULL"
 	rows, err := db.Query(ctx, sql, recorderID, recorderID)
 	if err != nil {
 		return nil, err
