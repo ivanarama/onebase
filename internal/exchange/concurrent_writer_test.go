@@ -29,7 +29,12 @@ func TestExchangeConcurrentWriter(t *testing.T) {
 		t.Helper()
 		tx, wctx, err := writer.BeginTx(ctx)
 		require.NoError(t, err)
-		defer tx.Rollback(ctx)
+		committed := false
+		defer func() {
+			if !committed {
+				require.NoError(t, tx.Rollback(ctx))
+			}
+		}()
 		_, err = writer.Exec(wctx, "INSERT INTO activity VALUES (1)")
 		require.NoError(t, err)
 		done := make(chan error, 1)
@@ -40,6 +45,7 @@ func TestExchangeConcurrentWriter(t *testing.T) {
 		case <-time.After(150 * time.Millisecond):
 		}
 		require.NoError(t, tx.Commit(ctx))
+		committed = true
 		require.NoError(t, <-done)
 	}
 	plan := planTovar()
