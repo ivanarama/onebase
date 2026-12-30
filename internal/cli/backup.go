@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/ivantit66/onebase/internal/backup"
@@ -52,8 +53,11 @@ func runBackup(cmd *cobra.Command, args []string) error {
 	dbType := "postgres"
 	if backupSQLite != "" {
 		dbType = "sqlite"
+		if _, err := os.Stat(backupSQLite); err != nil {
+			return fmt.Errorf("не удалось открыть исходную базу SQLite: %w", err)
+		}
 	}
-	guardDB, err := openCLIStorageReadOnly(cmd.Context(), dbType, backupSQLite, backupDB)
+	guardDB, err := openCLIStorageWithMode(cmd.Context(), dbType, backupSQLite, backupDB, false, dbType == "sqlite")
 	if err != nil {
 		return err
 	}

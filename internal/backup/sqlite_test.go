@@ -618,3 +618,42 @@ func TestPublishSQLiteBackupSyncFailureKeepsPublishedBackup(t *testing.T) {
 		t.Fatalf("published backup lost: contents=%q err=%v", contents, readErr)
 	}
 }
+
+func TestDumpSQLiteMissingSource(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "missing.db")
+	out := filepath.Join(dir, "copies")
+	if path, err := DumpSQLite(t.Context(), src, out); err == nil || path != "" {
+		t.Errorf("unexpected backup %q: %v", path, err)
+	}
+	for _, path := range []string{src, out} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("unexpected path %s: %v", path, err)
+		}
+	}
+}
+
+func TestDumpSQLiteActiveWAL(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "active.db")
+	createRestoreTestDatabase(t, src, "base")
+	db, err := sql.Open("sqlite", sqliteFileURI(src, "mode=rw"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	for _, stmt := range []string{"PRAGMA journal_mode=WAL", "PRAGMA wal_autocheckpoint=0", "INSERT INTO restore_values VALUES ('committed')"} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st, err := os.Stat(src + "-wal"); err != nil || st.Size() == 0 {
+		t.Fatalf("expected active WAL: %v", err)
+	}
+	path, err := DumpSQLite(t.Context(), src, filepath.Join(dir, "copies"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireSQLiteRestoreTestValues(t, path, "base", "committed")
+}

@@ -27,6 +27,14 @@ func DumpSQLite(ctx context.Context, dbPath, outDir string) (string, error) {
 	if strings.TrimSpace(outDir) == "" {
 		return "", errors.New("sqlite backup: output directory is empty")
 	}
+	// Open without CREATE before touching the destination. VACUUM INTO
+	// writes a separate file and reads committed WAL data from the source.
+	db, err := storage.ConnectSQLiteReadOnly(ctx, dbPath)
+	if err != nil {
+		return "", fmt.Errorf("sqlite backup: open source: %w", err)
+	}
+	defer db.Close()
+
 	absOutDir, err := filepath.Abs(outDir)
 	if err != nil {
 		return "", err
@@ -63,12 +71,6 @@ func DumpSQLite(ctx context.Context, dbPath, outDir string) (string, error) {
 		// it never affects the published inode.
 		_ = os.Remove(tmpPath)
 	}()
-
-	db, err := storage.ConnectSQLite(ctx, dbPath)
-	if err != nil {
-		return "", fmt.Errorf("sqlite backup: open source: %w", err)
-	}
-	defer db.Close()
 
 	// VACUUM INTO 'path' — atomic, no locks held longer than necessary.
 	// We can't use parameters (it's not a query but a meta-command); embed
