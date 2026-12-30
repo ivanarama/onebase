@@ -45,6 +45,7 @@ func (s *Server) printDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	formName := printFormParam(r, "form")
+	pdfURL := r.URL.EscapedPath() + "/pdf"
 
 	ref, ok := s.reg.GetPrintFormRef(entity.Name, formName)
 	if !ok {
@@ -56,7 +57,7 @@ func (s *Server) printDocument(w http.ResponseWriter, r *http.Request) {
 		}
 		backPath := fmt.Sprintf("/ui/%s/%s/%s", strings.ToLower(string(entity.Kind)), strings.ToLower(entity.Name), id.String())
 		sd.SetBackURL(backPath)
-		html := sd.Doc.HTML(sheet.HTMLOptions{BackURL: sd.Doc.BackURL, PDFURL: r.URL.Path + "/pdf"})
+		html := sd.Doc.HTML(sheet.HTMLOptions{BackURL: sd.Doc.BackURL, PDFURL: pdfURL})
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		writeBody(w, []byte(html))
 		return
@@ -70,7 +71,7 @@ func (s *Server) printDocument(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		backPath := fmt.Sprintf("/ui/%s/%s/%s", strings.ToLower(string(entity.Kind)), strings.ToLower(entity.Name), id.String())
-		html := doc.HTML(sheet.HTMLOptions{BackURL: backPath, PDFURL: r.URL.Path + "/pdf"})
+		html := doc.HTML(sheet.HTMLOptions{BackURL: backPath, PDFURL: pdfURL})
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		writeBody(w, []byte(html))
 
@@ -81,7 +82,7 @@ func (s *Server) printDocument(w http.ResponseWriter, r *http.Request) {
 		}
 		backPath := fmt.Sprintf("/ui/%s/%s/%s", strings.ToLower(string(entity.Kind)), strings.ToLower(entity.Name), id.String())
 		sd.SetBackURL(backPath)
-		html := sd.Doc.HTML(sheet.HTMLOptions{BackURL: sd.Doc.BackURL, PDFURL: r.URL.Path + "/pdf"})
+		html := sd.Doc.HTML(sheet.HTMLOptions{BackURL: sd.Doc.BackURL, PDFURL: pdfURL})
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		writeBody(w, []byte(html))
 
@@ -97,7 +98,7 @@ func (s *Server) printDocument(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		backPath := fmt.Sprintf("/ui/%s/%s/%s", strings.ToLower(string(entity.Kind)), strings.ToLower(entity.Name), id.String())
-		html := doc.HTML(sheet.HTMLOptions{BackURL: backPath, PDFURL: r.URL.Path + "/pdf"})
+		html := doc.HTML(sheet.HTMLOptions{BackURL: backPath, PDFURL: pdfURL})
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		writeBody(w, []byte(html))
 	}
