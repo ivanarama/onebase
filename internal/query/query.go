@@ -3162,7 +3162,9 @@ func (tr *translator) genBalancesAndTurnoversFromTotals(reg *metadata.Register, 
 			"SUM("+n+") AS "+c+"начальный",
 			"SUM("+p+") AS "+c+"приход",
 			"SUM("+r+") AS "+c+"расход",
-			"SUM("+n+") + SUM("+p+") - SUM("+r+") AS "+c+"конечный")
+			// В строке UNION ALL ненулевым бывает только одно из n, p, r.
+			// Один точный SUM исключает арифметику над REAL-суммами SQLite.
+			"SUM("+n+" + "+p+" - "+r+") AS "+c+"конечный")
 	}
 	sql := "SELECT " + strings.Join(outer, ", ") + " FROM (" + inner + ") AS оио_" + lowerFast(reg.Name)
 	if len(dims) > 0 {
