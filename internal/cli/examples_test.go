@@ -62,7 +62,8 @@ func TestExampleKindsSorted(t *testing.T) {
 
 func TestExamplesFormLoadsAsManagedForm(t *testing.T) {
 	output, err := captureStdout(t, func() error {
-		return runExamples(examplesCmd, []string{"form"})
+		_, err := executeRootArgs(t, "examples", "form")
+		return err
 	})
 	require.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "пример.form.yaml")
