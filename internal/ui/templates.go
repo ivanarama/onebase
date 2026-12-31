@@ -780,6 +780,11 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		// элемента, а не имя: пустые и повторяющиеся имена не идентифицируют
 		// конкретное размещение (#1543). Соответствие «указатель → путь» кладёт
 		// в контекст prepareManagedFormData рядом с картами состояний.
+		"elConditionalReadOnly": func(ctx map[string]any, el *metadata.FormElement) bool {
+			set, _ := ctx["ElReadOnly"].(map[string]bool)
+			_, ok := set[elementStatePath(ctx, el)]
+			return ok
+		},
 		"elReadOnly": func(ctx map[string]any, el *metadata.FormElement) bool {
 			if el == nil {
 				return false
@@ -2270,6 +2275,7 @@ const tplList = `
     {{end}}
     {{/* Снимаемые отборы формы списка (filter: removable): включённый — с
          галочкой; щелчок переключает, состояние живёт в адресе (lf_off). */}}
+    {{if .FilterInvalid}}<div role="alert">{{t $.Lang "Отбор списка настроен некорректно"}}</div>{{end}}
     {{if .ListFormToggles}}
     <div class="view-switch" data-ob-list-form-toggles>
       {{range .ListFormToggles}}<a class="view-btn{{if .On}} active{{end}}" href="{{listURL $.Query "lf_off" .Off}}" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{if .On}}☑{{else}}☐{{end}} {{.Label}}</a>{{end}}
