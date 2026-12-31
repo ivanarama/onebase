@@ -42,7 +42,7 @@
 В списках цены сохраняются числами, если укладываются в точность Excel.
 Для более длинных значений сохраняется точный текст (#2784, #2783).
 
-![Остатки по складу и местам хранения с выгрузкой в Excel](https://raw.githubusercontent.com/ivanarama/onebase/v0.16.0/docs/images/releases/v0.16.0-stock.png)
+![Остатки по складу и организации с выгрузкой в Excel](https://raw.githubusercontent.com/ivanarama/onebase/v0.16.0/docs/images/releases/v0.16.0-stock.png)
 
 ## Вход и обслуживание базы
 
@@ -147,3 +147,5 @@
 
 Спасибо всем, кто присылал примеры из рабочих конфигураций, проверял
 исправления и готовил pull request. С Новым годом!
+
+<!-- release-check: omit #3108 reason=этот PR подготовил заметку v0.16.0, CHANGELOG и три скриншота -->
