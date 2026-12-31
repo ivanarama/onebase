@@ -21,13 +21,17 @@ func init() {
 		return time.Date(t.Year(), 1, 1, 0, 0, 0, 0, t.Location())
 	})
 	endYear := dateBuiltin(func(t time.Time) any {
-		return time.Date(t.Year(), 12, 31, 23, 59, 59, 0, t.Location())
+		return time.Date(t.Year(), 12, 31, 23, 59, 59, 0, time.Local)
 	})
 	begDay := dateBuiltin(func(t time.Time) any {
-		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+		y, m, d := t.Date()
+		if y == 1 && m == time.January && d == 1 {
+			return time.Time{}
+		}
+		return time.Date(y, m, d, 0, 0, 0, 0, time.Local)
 	})
 	endDay := dateBuiltin(func(t time.Time) any {
-		return time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, t.Location())
+		return time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, time.Local)
 	})
 
 	builtins["началомесяца"] = begMonth
