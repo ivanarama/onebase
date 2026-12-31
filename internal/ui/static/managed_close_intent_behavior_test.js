@@ -250,8 +250,9 @@ function capturedCloseBody(options) {
   return body;
 }
 
-function dispatchSubmit(app) {
+function dispatchSubmit(app, submitter) {
   const event = {
+    submitter,
     target: app.form, defaultPrevented: false,
     preventDefault() { this.defaultPrevented = true; },
     stopPropagation() { this.propagationStopped = true; },
@@ -1899,6 +1900,50 @@ test('before-post: standard submit carries edits from before the question into p
   assert.equal(posted.get('Наименование'), 'До вопроса');
   assert.equal(posted.get('tp_json.Товары'), '[{"Количество":2}]');
 });
+
+for (const beforePost of [false, true]) {
+  for (const action of ['submit', 'post_and_close']) {
+    test('pending form event blocks ' + action + ' with a message and allows retry, beforePost=' + beforePost, async () => {
+      let finish;
+      const calls = [];
+      const app = runtime((url, options) => {
+        calls.push({url, options});
+        if (calls.length === 1) return new Promise(resolve => { finish = resolve; });
+        if (url.endsWith('/form-close-intent')) {
+          return Promise.resolve(response({ok: true, close: {intentId: closeIntent(options), allowed: true, saved: true}}));
+        }
+        return Promise.resolve(response({ok: true}));
+      }, {kind: 'document', docId: 'doc-1', beforePost, closeTimeoutMs: 100, closeMessages: {operationPending: 'Busy'}});
+      let submits = 0;
+      const submitter = {name: '_action', value: 'post'};
+      function submit() {
+        if (!dispatchSubmit(app, submitter).defaultPrevented) submits++;
+      }
+      app.form.requestSubmit = submit;
+      const postClose = () => app.context.obRequestFormClose({reason: action, mode: 'post'});
+      const pending = app.context.obFire('Поле', 'ПриИзменении');
+      await waitFor(() => finish);
+      if (action === 'submit') submit();
+      else assert.equal((await postClose()).allowed, false);
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(submits, 0);
+      assert.equal(calls.length, 1);
+      assert.deepEqual(app.applied.filter(entry => entry[0] === 'flash').map(entry => [...entry]), [['flash', 'Busy', 'err']]);
+
+      finish(response({ok: true}));
+      await pending;
+      if (action === 'submit') {
+        submit();
+        await waitFor(() => submits === 1);
+      } else {
+        assert.equal((await postClose()).allowed, true);
+        assert.equal(closeMode(calls.at(-1).options), 'post');
+      }
+      assert.equal(calls.length, 1 + Number(beforePost) + Number(action === 'post_and_close'));
+      if (beforePost) assert.equal(formEventName(calls[1]), 'ПередПроведением');
+    });
+  }
+}
 
 test('before-post: Отказ cancels post-and-close without a close intent', async () => {
   const {app, calls} = beforePostRuntime([{ok: true, cancel: true, messages: ['нельзя']}]);

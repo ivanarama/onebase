@@ -74,7 +74,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	params = s.applyListFormFilter(r, entity, params)
+	params, filterErr := s.applyListFormFilter(r, entity, params)
 
 	view := r.URL.Query().Get("view")
 	// tree проходит мимо нормализации: иерархический вид открывается по
@@ -223,6 +223,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		"BasedOnActions":   s.basedOnActions(r, entity, lang),
 		"ProcessorLinks":   s.listProcessorLinks(r, entity, lang),
 		"RequestURI":       r.URL.RequestURI(),
+		"FilterInvalid":    filterErr != nil,
 		"ListFormToggles":  s.listFormFilterToggles(r, entity),
 		"ListFormOff":      r.URL.Query().Get(listFormFilterOffParam),
 		"ListFilterExtra":  listFilterExtra,
@@ -1437,7 +1438,7 @@ func (s *Server) treeChildrenJSON(w http.ResponseWriter, r *http.Request) {
 	}
 	// Ветка дерева — тот же список: постоянный отбор формы списка действует и
 	// здесь, иначе раскрытие папки показало бы записи, скрытые в её списке.
-	params = s.applyListFormFilter(r, ent, params)
+	params, _ = s.applyListFormFilter(r, ent, params) // Invalid filters already deny all children.
 	rows, err := s.store.List(r.Context(), ent.Name, ent, params)
 	if err != nil {
 		s.serverError(w, r, err)

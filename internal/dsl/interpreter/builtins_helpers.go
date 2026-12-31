@@ -173,6 +173,13 @@ func parseDateString(s string) (time.Time, bool) {
 	}
 	for _, l := range dateLayouts {
 		if t, err := time.ParseInLocation(l, s, time.Local); err == nil {
+			// Без зоны полночь 01.01.0001 задаёт пустоту. С явным
+			// смещением сохраняем ровно указанный момент.
+			if t.Year() == 1 {
+				if utc, err := time.Parse(l, s); err == nil && utc.IsZero() {
+					return time.Time{}, true
+				}
+			}
 			return t, true
 		}
 	}
@@ -285,9 +292,11 @@ func dateConstructor(args []any, _ string, _ int) (any, error) {
 	if d < 1 {
 		d = 1
 	}
-	return safeDateResult(time.Date(y, time.Month(mo), d,
-		dateComponentArg(args, 3), dateComponentArg(args, 4), dateComponentArg(args, 5),
-		0, time.Local)), nil
+	h, m, sec := dateComponentArg(args, 3), dateComponentArg(args, 4), dateComponentArg(args, 5)
+	if y == 1 && mo == 1 && d == 1 && h == 0 && m == 0 && sec == 0 {
+		return time.Time{}, nil
+	}
+	return safeDateResult(time.Date(y, time.Month(mo), d, h, m, sec, 0, time.Local)), nil
 }
 
 func dateDiffBuiltin(args []any, _ string, _ int) (any, error) {
