@@ -117,5 +117,20 @@ func anyToString(v any) string {
 	if v == nil {
 		return ""
 	}
+	if t, ok := v.(time.Time); ok {
+		return dateToString(t)
+	}
 	return fmt.Sprintf("%v", v)
+}
+
+// dateToString — дата без формата. Вид тот же, что у Строка() и у склеивания
+// через «+» в DSL (#2262): местные дата и время. Без этого печаталось значение
+// Go вместе с зоной драйвера: «2026-12-28 19:00:00 +0000 UTC».
+func dateToString(t time.Time) string {
+	// Пустая дата — признак «не заполнено», а не момент: перевод в местную зону
+	// сдвинул бы её, а западнее UTC дал бы 31.12.0000.
+	if t.IsZero() {
+		return "01.01.0001 00:00:00"
+	}
+	return t.In(time.Local).Format("02.01.2006 15:04:05")
 }
