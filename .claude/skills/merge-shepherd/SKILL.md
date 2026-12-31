@@ -5,6 +5,8 @@ description: Безопасное слияние PR ivanarama/onebase через
 
 # MERGE
 
+Применяй [правило самостоятельных технических решений](../technical-decisions.md) в пределах полномочий этого этапа.
+
 <!-- pp:review-routing-v1-consumer stage=merge -->
 <!-- pp:positive-review-v1-consumer stage=merge -->
 
