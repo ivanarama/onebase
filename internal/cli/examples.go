@@ -181,24 +181,28 @@ chart_kind: line
 x_field: Период
 y_fields: [Сумма]
 `,
-	"form": `entity: ЗаказПокупателя
-name: ФормаОбъекта
-kind: object
-layout_kind: managed
-title:
-  ru: Заказ покупателя
-events:
-  ПриОткрытии: ПриОткрытии
+	"form": `schema: onebase.form/v1
+form:
+  entity: ЗаказПокупателя
+  name: ФормаОбъекта
+  kind: object
+  title:
+    ru: Заказ покупателя
+attributes:
+  - name: Объект
+    type: DocumentRef.ЗаказПокупателя
+    main: true
+    save: true
 elements:
   - name: Дата
-    kind: ПолеДаты
-    field: Дата
+    kind: ПолеВвода
+    data_path: Объект.Дата
   - name: Контрагент
     kind: ПолеВвода
-    field: Контрагент
+    data_path: Объект.Контрагент
   - name: Товары
     kind: ТабличнаяЧасть
-    table_part: Товары
+    data_path: Объект.Товары
 `,
 	"page": `name: ПанельПродаж
 title: Панель продаж
