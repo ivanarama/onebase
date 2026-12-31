@@ -61,6 +61,21 @@ func docEntity(t *testing.T, proj *project.Project) *metadata.Entity {
 	return nil
 }
 
+func numberDocEntity(t *testing.T, proj *project.Project) *metadata.Entity {
+	t.Helper()
+	e := docEntity(t, proj)
+	for _, f := range e.Fields {
+		if f.Name == "Сумма" {
+			if f.Type != metadata.FieldTypeNumber || f.Length != 15 || f.Scale != 2 {
+				t.Fatalf("Сумма: ожидался number(15,2), получено %+v", f)
+			}
+			return e
+		}
+	}
+	t.Fatal("нет поля Сумма")
+	return nil
+}
+
 func TestСинтезированныйНомер_НеПланируетсяКУдалению(t *testing.T) {
 	ctx := context.Background()
 	db, err := storage.ConnectSQLite(ctx, filepath.Join(t.TempDir(), "num.db"))
@@ -70,11 +85,11 @@ func TestСинтезированныйНомер_НеПланируетсяКУ
 	t.Cleanup(db.Close)
 
 	// Было: «Номер» объявлен явно, со своим id.
-	before := docEntity(t, writeDocProject(t, `name: Реализация
+	before := numberDocEntity(t, writeDocProject(t, `name: Реализация
 numerator: {prefix: "Р-", length: 6}
 fields:
   - {id: f_number, name: Номер, type: string}
-  - {name: Сумма, type: number(15,2)}
+  - {name: Сумма, type: 'number(15,2)'}
 `))
 	if err := db.Migrate(ctx, []*metadata.Entity{before}); err != nil {
 		t.Fatalf("миграция: %v", err)
@@ -85,10 +100,10 @@ fields:
 	}
 
 	// Стало: строку про «Номер» убрали, numerator: остался — поле синтезируется.
-	after := docEntity(t, writeDocProject(t, `name: Реализация
+	after := numberDocEntity(t, writeDocProject(t, `name: Реализация
 numerator: {prefix: "Р-", length: 6}
 fields:
-  - {name: Сумма, type: number(15,2)}
+  - {name: Сумма, type: 'number(15,2)'}
 `))
 	var synthesized *metadata.Field
 	for i := range after.Fields {
@@ -136,10 +151,10 @@ func TestСинтезированныйНомер_ПовторныйПланПу
 	}
 	t.Cleanup(db.Close)
 
-	doc := docEntity(t, writeDocProject(t, `name: Реализация
+	doc := numberDocEntity(t, writeDocProject(t, `name: Реализация
 numerator: {prefix: "Р-", length: 6}
 fields:
-  - {name: Сумма, type: number(15,2)}
+  - {name: Сумма, type: 'number(15,2)'}
 `))
 	if err := db.Migrate(ctx, []*metadata.Entity{doc}); err != nil {
 		t.Fatalf("миграция: %v", err)

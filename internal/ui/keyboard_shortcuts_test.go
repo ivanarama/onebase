@@ -662,13 +662,22 @@ func TestManagedNoGridShortcutsAndReadOnlyRender(t *testing.T) {
 				style, _ := keyboardHTMLAttr(node, "style")
 				return node.Type == html.ElementNode && node.Data == "button" && strings.Contains(style, "margin:0 0 12px")
 			})
-			if field == nil || remove == nil || add == nil {
-				t.Fatal("rendered NoGrid table lost a field or structural button")
+			if field == nil {
+				t.Fatal("rendered NoGrid table lost a field")
 			}
 			wantDisabled := tc.marker == "1"
 			_, fieldDisabled := keyboardHTMLAttr(field, "disabled")
 			if fieldDisabled != wantDisabled {
 				t.Errorf("field disabled=%v, want %v", fieldDisabled, wantDisabled)
+			}
+			if wantDisabled {
+				if remove != nil || add != nil {
+					t.Fatal("readonly NoGrid table exposes row actions")
+				}
+				return
+			}
+			if remove == nil || add == nil {
+				t.Fatal("editable NoGrid table lost row actions")
 			}
 			for label, node := range map[string]*html.Node{"remove": remove, "add": add} {
 				_, disabled := keyboardHTMLAttr(node, "disabled")

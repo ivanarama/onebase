@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -157,6 +158,38 @@ func TestCurrentHeadReviewedStaysDescriptiveThroughCLI(t *testing.T) {
 	for _, name := range found.ConsumerMustVerify {
 		if !want[name] {
 			t.Fatalf("неожиданная проверка в границе: %q", name)
+		}
+	}
+}
+
+func TestReviewMarkerThroughCLI(t *testing.T) {
+	const marker = "<!-- pp:review pp:tail=0 -->"
+	for _, tc := range []struct {
+		name, replacement string
+		valid             bool
+	}{
+		{"многозначный хвост", "<!-- pp:review pp:tail=12 -->\nТекст", true},
+		{"нет маркера", "", false},
+		{"встроенный маркер", "пример " + marker, false},
+		{"текст после маркера", marker + " пример", false},
+		{"повреждённый маркер", "<!-- pp:review pp:tail=x -->", false},
+	} {
+		for name, id := range map[string]int64{"исходный": 10, "текущий": 30} {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				item := canonicalCurrentPair(integrationBase(), headC)
+				for i, c := range item.Comments {
+					if c.ID == id {
+						item.Comments[i].Body = strings.Replace(c.Body, marker, tc.replacement, 1)
+					}
+				}
+				got := candidateOf(t, pipelinehealthJSON(t, []apiPull{item}), 99)
+				if got == nil || got.FromReview == nil {
+					t.Fatalf("нет данных о паре: %+v", got)
+				}
+				if got.CurrentHeadReviewed != (id != 30 || tc.valid) || (got.FromReview.State == reviewPairConsistent) != (id != 10 || tc.valid) || (id == 10 && !tc.valid && got.FromReview.Outcome != "") {
+					t.Fatalf("current_head_reviewed=%v, from_review=%+v", got.CurrentHeadReviewed, got.FromReview)
+				}
+			})
 		}
 	}
 }
