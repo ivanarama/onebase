@@ -111,9 +111,10 @@ func TestToNumberCompatibility(t *testing.T) {
 		{"decimal", decimal.RequireFromString("12345678901234567890.123456789"), "12345678901234567890.123456789"},
 		{"integer", int64(12), "12"}, {"float", 12.5, "12.5"},
 		{"true", true, "1"}, {"false", false, "0"}, {"nil", nil, "0"},
-		{"date", time.Date(2026, 5, 11, 14, 30, 45, 0, time.FixedZone("test", 10800)), "20260511143045"},
+		// Тот же момент в чужой зоне, как его отдаёт драйвер: в число идут местные часы.
+		{"date", time.Date(2026, 5, 11, 14, 30, 45, 0, time.Local).In(time.FixedZone("test", -11*60*60)), "20260511143045"},
 		{"empty-date", time.Time{}, "0"},
-		{"out-of-range-date", time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), "0"},
+		{"out-of-range-date", time.Date(10000, 1, 1, 0, 0, 0, 0, time.Local), "0"},
 		{"map", map[string]any{"x": 1}, "0"}, {"array", []any{1}, "0"},
 	}
 	for _, alias := range []string{"Число", "Number"} {
