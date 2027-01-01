@@ -9,11 +9,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"golang.org/x/net/html"
 
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -467,6 +469,47 @@ func TestInteractiveCreateFalse_LazyTreeCopyByRole(t *testing.T) {
 			}
 			if got.Rows[0].CopyURL != wantURL {
 				t.Errorf("copy_url = %q, want %q", got.Rows[0].CopyURL, wantURL)
+			}
+		})
+	}
+}
+
+func TestInteractiveCreateF9HTTP(t *testing.T) {
+	doc := loadNoCreateDoc(t)
+	s, ctx := newSubmitTestServer(t, []*metadata.Entity{doc})
+	if err := s.store.Upsert(ctx, doc.Name, uuid.New(), map[string]any{"Описание": "из звонка"}, doc); err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	s.Mount(router)
+	for _, tc := range []struct {
+		user *auth.User
+		want bool
+	}{{operatorNoCreate, false}, {managerCreate, true}, {adminCreate, true}} {
+		t.Run(tc.user.Login, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/ui/document/заявка", nil)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req.WithContext(auth.ContextWithUser(ctx, tc.user)))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET list: %d", rec.Code)
+			}
+			tree, err := html.Parse(rec.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := 0
+			for n := range tree.Descendants() {
+				if _, ok := keyboardHTMLAttr(n, "data-ob-list-row"); !ok {
+					continue
+				}
+				rows++
+				keys, ok := keyboardHTMLAttr(n, "aria-keyshortcuts")
+				if !ok || slices.Contains(strings.Fields(keys), "F9") != tc.want {
+					t.Errorf("aria-keyshortcuts=%q, want F9=%t", keys, tc.want)
+				}
+			}
+			if rows != 1 {
+				t.Fatalf("rows=%d", rows)
 			}
 		})
 	}
