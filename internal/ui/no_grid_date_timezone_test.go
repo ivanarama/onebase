@@ -21,6 +21,10 @@ import (
 )
 
 func TestNoGridDateTimezonesHTTPAndJS(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
 	zone := os.Getenv("ONEBASE_NOGRID_DATE_TEST_ZONE")
 	if zone == "" {
 		for _, zone := range []string{"UTC", "Etc/GMT-3", "Etc/GMT+5"} {
@@ -48,10 +52,6 @@ func TestNoGridDateTimezonesHTTPAndJS(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Local = loc
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Fatal("node is required for the shipped no_grid renderers")
-	}
 	for _, managed := range []bool{false, true} {
 		for _, readonly := range []bool{false, true} {
 			for _, value := range []string{"2026-10-19T09:15:30Z", "2026-10-19T12:15:30+03:00", "2026-10-19T09:15:30"} {

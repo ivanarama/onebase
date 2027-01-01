@@ -239,12 +239,7 @@ test('picker choice keeps styling in subsequent grid input',()=>{
  editor.destroy();
 });
 
-for (const existing of [false,true]) {
- test(`reference picker transfers server styling into its selected option (existing=${existing})`,async()=>{
-  const css='color:rgb(250,0,0);background:rgb(255,255,0)',bg='rgb(255,255,0)';
-  const raw='position:fixed;<img src=x onerror=alert(1)>\nПамятка';
-  let server={preview:'_style',items:[{id:'remote',_label:'Ограниченное направление',_style:raw,_style_bg:'url(/ordinary)','\u0000ref_style':css,'\u0000ref_style_bg':bg}]};
-  const env=runtime([],()=>Promise.resolve({ok:true,json:async()=>server}));
+function pickerDOM(env) {
   const doc=env.sandbox.document,create=doc.createElement,ids={};
   doc.createElement=()=>{
    const el=create();
@@ -254,15 +249,30 @@ for (const existing of [false,true]) {
     if(el.id==='_ref-picker-modal')for(const id of ['_rp-card','_rp-body','_rp-list','_rp-preview','_rp-status','_rp-search','_rp-cancel'])ids[id]=doc.createElement('div');
    }});
    el.querySelectorAll=()=>el.children.filter(c=>c.className==='_rp-item');
+   Object.defineProperty(el,'isConnected',{get(){
+    return !!el.parentElement && el.parentElement.children.includes(el) &&
+      (el.parentElement===doc.body || el.parentElement.isConnected);
+   }});
+   el.dispatchEvent=()=>el.listeners.change?.();
    return el;
   };
-  doc.getElementById=id=>ids[id]||null;
-  const sel=doc.createElement('select');sel.setAttribute('data-ref-entity','Направления');
-  sel.dispatchEvent=()=>{};
-  if(existing){const opt=doc.createElement('option');opt.value='remote';opt.text='Старая подпись';sel.appendChild(opt);}
+  doc.getElementById=id=>doc.body.children.find(el=>el.id===id)||ids[id]||null;
   env.sandbox.Event=class {};
   env.sandbox.setTimeout=()=>0;
   vm.runInContext(ui.slice(ui.indexOf('function openRefPicker(selOrId)'),ui.indexOf('\nfunction openRefCurrent(')),env.sandbox);
+  return ids;
+}
+
+for (const existing of [false,true]) {
+ test(`reference picker transfers server styling into its selected option (existing=${existing})`,async()=>{
+  const css='color:rgb(250,0,0);background:rgb(255,255,0)',bg='rgb(255,255,0)';
+  const raw='position:fixed;<img src=x onerror=alert(1)>\nПамятка';
+  let server={preview:'_style',items:[{id:'remote',_label:'Ограниченное направление',_style:raw,_style_bg:'url(/ordinary)','\u0000ref_style':css,'\u0000ref_style_bg':bg}]};
+  const env=runtime([],()=>Promise.resolve({ok:true,json:async()=>server}));
+  const ids=pickerDOM(env),doc=env.sandbox.document;
+  const sel=doc.createElement('select');sel.setAttribute('data-ref-entity','Направления');
+  doc.body.appendChild(sel);
+  if(existing){const opt=doc.createElement('option');opt.value='remote';opt.text='Старая подпись';sel.appendChild(opt);}
   async function select(){
    env.sandbox.openRefPicker(sel);await new Promise(setImmediate);
    const item=ids['_rp-list'].children.find(c=>c.getAttribute('data-id')==='remote');
@@ -305,3 +315,84 @@ for (const styled of [false,true]) {
   editor.destroy();
  });
 }
+
+function gridPicker(filtered) {
+  const calls=[];
+  const env=runtime([{Выбор:'',Направление:'north'}],url=>{
+    const pending=deferred();
+    calls.push({url,...pending});
+    return pending.promise;
+  });
+  const ids=pickerDOM(env);
+  const {document,openRefPicker}=env.sandbox;
+  env.window.openRefPicker=openRefPicker;
+  vm.runInContext(managed.slice(managed.indexOf('  function refId('),managed.indexOf('  function ObNumberEditor(')),env.sandbox);
+  const container=document.createElement('div');
+  document.body.appendChild(container);
+  const column={...env.grid.columns[0]};
+  if (!filtered) delete column.choiceContext;
+  const commits=[];
+  const editor=new env.sandbox.ObRefEditor('Выбор',[],{
+    column,container,item:env.rows[0],row:0,commitChanges(){commits.push(editor.getValue());}
+  });
+  const [input,button]=container.children[0].children;
+  const event={key:'F4',preventDefault(){},stopPropagation(){}};
+  if (filtered) input.listeners.keydown(event);
+  else button.listeners.click(event);
+  return {env,ids,calls,editor,commits};
+}
+
+async function reply(call,id,total=1) {
+  call.resolve({ok:true,json:async()=>({items:[{id,_label:id}],total})});
+  await new Promise(setImmediate);
+}
+
+for (const filtered of [false,true]) {
+  test('grid picker loads server rows, searches and commits via '+(filtered?'F4 with choice_filter':'button'),async()=>{
+    const {env,ids,calls,editor,commits}=gridPicker(filtered);
+    if (filtered) assert.match(calls[0].url,/north/);
+    await reply(calls[0],'first',60);
+    const list=ids['_rp-list'],search=ids['_rp-search'];
+    assert.equal(list.children[0]?.textContent,'first');
+    assert.equal(ids['_rp-status'].textContent,'Показано 1 из 60');
+    env.sandbox.setTimeout=fn=>fn();
+    search.value='remote';
+    search.listeners.input.call(search);
+    assert.match(calls[1].url,/q=remote/);
+    await reply(calls[1],'remote');
+    assert.equal(ids['_rp-status'].textContent,'');
+    list.listeners.click({target:{closest:()=>list.children[0]}});
+    assert.deepEqual(commits,['remote']);
+    assert.equal(env.window._rpTarget,null);
+    editor.destroy();
+  });
+}
+
+for (const action of ['cancel','destroy','filter change']) {
+  test('grid picker ignores a late reply after '+action,async()=>{
+    const {env,ids,calls,editor,commits}=gridPicker(true);
+    if (action==='cancel') ids['_rp-cancel'].listeners.click();
+    if (action==='destroy') editor.destroy();
+    if (action==='filter change') env.rows[0].Направление='south';
+    else assert.equal(env.window._rpTarget,null);
+    await reply(calls[0],'late');
+    assert.equal(ids['_rp-list'].querySelectorAll('._rp-item').length,0);
+    assert.deepEqual(commits,[]);
+    if (action!=='destroy') editor.destroy();
+  });
+}
+
+test('ordinary select removed during a picker request stays detached',async()=>{
+  const pending=deferred();
+  const env=runtime([],()=>pending.promise);
+  const ids=pickerDOM(env);
+  const {document,openRefPicker}=env.sandbox;
+  const sel=document.createElement('select');
+  sel.setAttribute('data-ref-entity','Цель');
+  document.body.appendChild(sel);
+  openRefPicker(sel);
+  sel.remove();
+  await reply(pending,'late');
+  assert.equal(ids['_rp-list'].querySelectorAll('._rp-item').length,0);
+  ids['_rp-cancel'].listeners.click();
+});

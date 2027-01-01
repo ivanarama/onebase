@@ -1,7 +1,6 @@
 package launcher
 
 import (
-	"bytes"
 	"strings"
 	"testing"
 )
@@ -26,11 +25,7 @@ func TestConfigurator_AddFieldButtonQuotesEntity(t *testing.T) {
 			}},
 		}},
 	}
-	var buf bytes.Buffer
-	if err := cfgTmpl.ExecuteTemplate(&buf, "tab-tree", data); err != nil {
-		t.Fatalf("ExecuteTemplate tab-tree: %v", err)
-	}
-	html := buf.String()
+	html := renderEntityPanels(t, data)
 
 	for _, want := range []string{
 		// реквизиты шапки (строка-кнопка после таблицы полей)
@@ -69,11 +64,7 @@ func TestConfigurator_FieldRowsRenderDeleteButtons(t *testing.T) {
 			}},
 		}},
 	}
-	var buf bytes.Buffer
-	if err := cfgTmpl.ExecuteTemplate(&buf, "tab-tree", data); err != nil {
-		t.Fatalf("ExecuteTemplate tab-tree: %v", err)
-	}
-	html := buf.String()
+	html := renderEntityPanels(t, data)
 
 	for _, want := range []string{
 		`onclick="cfgDeleteField(this)"`,

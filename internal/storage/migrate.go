@@ -580,6 +580,13 @@ func (db *DB) migrateEntities(ctx context.Context, entities []*metadata.Entity) 
 		if err := db.guardEntityColumnChanges(ctx, e); err != nil {
 			return err
 		}
+		// A savepoint cannot suspend SQLite enforcement. Refuse a known
+		// rebuild before service DDL, even if the caller catches the error.
+		if db.IsSQLite() && HasTx(ctx) {
+			if _, err := db.sqliteHeaderRebuildTable(ctx, headerUsersReferences(e)); err != nil {
+				return err
+			}
+		}
 	}
 	// A malformed adoption must fail before any migration writes as well.
 	if len(db.schemaOpts.AdoptIndexes) > 0 {
@@ -587,15 +594,12 @@ func (db *DB) migrateEntities(ctx context.Context, entities []*metadata.Entity) 
 			return err
 		}
 	}
-	// PostgreSQL headers referencing _users prepare their legacy names inside
+	// Entity headers referencing _users prepare their legacy names inside
 	// the per-source transaction below, so FK refusal rolls those changes back.
-	legacyEntities := entities
-	if db.IsPostgres() {
-		legacyEntities = make([]*metadata.Entity, 0, len(entities))
-		for _, e := range entities {
-			if len(headerUsersReferences(e)) == 0 {
-				legacyEntities = append(legacyEntities, e)
-			}
+	legacyEntities := make([]*metadata.Entity, 0, len(entities))
+	for _, e := range entities {
+		if len(headerUsersReferences(e)) == 0 {
+			legacyEntities = append(legacyEntities, e)
 		}
 	}
 	// Repeat under writer/table locks, before any rename or setup DDL.
@@ -645,20 +649,15 @@ func (db *DB) migrateEntities(ctx context.Context, entities []*metadata.Entity) 
 	// быть не перестаёт — база с невыполненным предусловием по-прежнему не
 	// стартует, но один прогон renumber теперь видит всё и лечит всё.
 	for _, e := range ordered {
-		if err := db.WithTxScope(ctx, func(ctx context.Context) error {
+		usersRefs := headerUsersReferences(e)
+		if err := db.withHeaderScope(ctx, usersRefs, func(ctx context.Context) error {
 			table := metadata.TableName(e.Name)
-			var usersRefs []UsersReference
-			if db.IsPostgres() {
-				usersRefs = headerUsersReferences(e)
+			if len(usersRefs) > 0 {
 				if err := db.lockHeaderUsersTarget(ctx, usersRefs); err != nil {
 					return err
 				}
-				if len(usersRefs) > 0 {
-					// Nested preparation retains its locks in this header scope.
-					// Both legacy DDL/map writes and FK DDL commit together.
-					if err := db.prepareEntityLegacyIdents(ctx, []*metadata.Entity{e}); err != nil {
-						return err
-					}
+				if err := db.prepareEntityLegacyIdents(ctx, []*metadata.Entity{e}); err != nil {
+					return err
 				}
 			}
 			exists, err := db.TableExists(ctx, table)
@@ -710,7 +709,7 @@ func (db *DB) migrateEntities(ctx context.Context, entities []*metadata.Entity) 
 				return fmt.Errorf("migrate %s: %w", e.Name, err)
 			}
 			for _, f := range e.Fields {
-				if err := db.AddColumnIfMissing(ctx, table, metadata.ColumnName(f), fieldType(d, f)); err != nil {
+				if err := db.AddColumnIfMissing(ctx, table, metadata.ColumnName(f), db.headerColumnType(ctx, table, f)); err != nil {
 					return fmt.Errorf("migrate %s.%s: %w", e.Name, f.Name, err)
 				}
 			}
