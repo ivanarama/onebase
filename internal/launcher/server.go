@@ -282,6 +282,9 @@ func (s *Server) ListenAndServe() error {
 	r.With(s.h.cfgDBReadMiddleware).Get("/bases/{id}/configurator/logout", s.h.cfgLogout)
 	r.With(s.h.cfgDBReadMiddleware).Get("/bases/{id}/configurator/logo", s.h.configuratorLogo)
 
+	// Set no-store before authentication, including redirects and errors.
+	r.With(panelNoStore, s.h.cfgDBReadMiddleware, s.h.cfgAuthMiddleware).Get("/bases/{id}/configurator/panel", s.h.configuratorPanel)
+
 	// Configurator routes (auth required — admin only)
 	r.Group(func(r chi.Router) {
 		r.Use(s.h.cfgDBReadMiddleware)

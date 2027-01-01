@@ -31,21 +31,9 @@ func isBlankVal(v any) bool {
 	case *Ref:
 		return isEmptyRefUUID(t.UUID)
 	case time.Time:
-		// Пустая дата — нулевая, как в 1С: ЗначениеЗаполнено('00010101') = Ложь.
-		// Раньше её считали заполненной, и это молча выключало проверки: типовой
-		// «БизнесДата = Об.Дата; Если НЕ ЗначениеЗаполнено(БизнесДата) Тогда
-		// БизнесДата = ТекущаяДата()» переставал подставлять текущую дату, срез
-		// версионного регистра на 01.01.0001 возвращал пусто — и правило, которое
-		// должно было заблокировать запись, просто не находилось. Отказ был бы
-		// заметен сразу; тишина обнаруживается через месяц по кривым данным.
-		// Сравниваем локальные компоненты, а не через IsZero: тот верен только для
-		// UTC, а «пустая» дата приезжает и в другой зоне (разбор строки, драйвер
-		// БД) — там IsZero уже ложь, и проверка снова молчала бы. Время проверяем
-		// полностью: 01.01.0001 с ненулевым временем — уже заполненное значение.
-		y, mo, d := t.Date()
-		h, min, s := t.Clock()
-		return y == 1 && mo == time.January && d == 1 &&
-			h == 0 && min == 0 && s == 0 && t.Nanosecond() == 0
+		// Драйвер может вернуть нулевой момент в любой зоне. Местная
+		// полночь первого года с ненулевым смещением — другой момент.
+		return t.IsZero()
 	}
 	return false
 }
@@ -78,6 +66,9 @@ func fmtBuiltin(args []any) (string, error) {
 func fmtBuiltinBounded(args []any, maxDecimalPlaces int32) (string, error) {
 	if len(args) == 0 {
 		return "", nil
+	}
+	if t, ok := args[0].(time.Time); ok && t.IsZero() {
+		return emptyDateText(strArg(args, 1)), nil
 	}
 	if len(args) < 2 {
 		return fmt.Sprintf("%v", args[0]), nil
@@ -149,6 +140,31 @@ func fmtBuiltinBounded(args []any, maxDecimalPlaces int32) (string, error) {
 	}
 
 	return fmt.Sprintf("%v", val), nil
+}
+
+// emptyDateText ищет отдельный параметр ДП. Внутри одинарных кавычек
+// точка с запятой входит в текст, даже если дальше написано «ДП=».
+func emptyDateText(format string) string {
+	for format != "" {
+		key, rest, found := strings.Cut(format, "=")
+		if !found {
+			break
+		}
+		if _, suffix, ok := strings.Cut(key, ";"); ok {
+			key = suffix
+		}
+		var value string
+		if strings.HasPrefix(rest, "'") {
+			value, rest, _ = strings.Cut(rest[1:], "'")
+			_, format, _ = strings.Cut(rest, ";")
+		} else {
+			value, format, _ = strings.Cut(rest, ";")
+		}
+		if strings.EqualFold(strings.TrimSpace(key), "ДП") {
+			return value
+		}
+	}
+	return ""
 }
 
 // extractFormatParam extracts a parameter value from a format string like "ЧДЦ=2; ЧРГ=' '"

@@ -14,7 +14,7 @@ func renderCfgTree(t *testing.T, data *configuratorData) string {
 	if err := cfgTmpl.ExecuteTemplate(&buf, "tab-tree", data); err != nil {
 		t.Fatalf("ExecuteTemplate tab-tree: %v", err)
 	}
-	return buf.String()
+	return buf.String() + renderEntityPanels(t, data)
 }
 
 // Регистр накопления: у числовых полей должны быть инпуты Длина/Точность, а у
