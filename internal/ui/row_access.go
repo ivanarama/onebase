@@ -571,12 +571,12 @@ func (s *Server) queryRowFilters(ctx context.Context) (map[query.SourceRef]*stor
 	)
 }
 
-func (s *Server) compileQueryWithRowAccess(ctx context.Context, text string, params map[string]any) (query.Result, error) {
+func (s *Server) compileQueryWithRowAccess(ctx context.Context, text string, params map[string]any, filterPaths ...map[string][]string) (query.Result, error) {
 	rowFilters, err := s.queryRowFilters(ctx)
 	if err != nil {
 		return query.Result{}, err
 	}
-	return query.Compile(text, query.CompileOpts{
+	opts := query.CompileOpts{
 		Entities:    s.reg.Entities(),
 		Params:      params,
 		Registers:   s.reg.Registers(),
@@ -584,7 +584,11 @@ func (s *Server) compileQueryWithRowAccess(ctx context.Context, text string, par
 		AccountRegs: s.reg.AccountRegisters(),
 		RowFilters:  rowFilters,
 		Dialect:     s.store.Dialect(),
-	})
+	}
+	if len(filterPaths) != 0 {
+		opts.ReportFilterPaths = filterPaths[0]
+	}
+	return query.Compile(text, opts)
 }
 
 func (s *Server) compileDSLQueryWithRowAccess(ctx context.Context, text string, params map[string]any) (query.Result, error) {
