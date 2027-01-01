@@ -145,12 +145,11 @@ func (tr *translator) addSQLiteDateList(items []any) string {
 	return strings.Join(placeholders, ", ")
 }
 
-// Index both halves of a register comparison together. Positions remain tied
+// Index both halves of a register or projected date comparison together. Positions remain tied
 // to the source text so parentheses, repeated parameters and aliases survive
 // emission, while string comparisons and scalar expressions stay unchanged.
 func (tr *translator) indexRegisterDateParams() map[int]int {
-	if dialectOrDefault(tr.opts.Dialect).Name() != "sqlite" || len(tr.paramValues) == 0 ||
-		(len(tr.opts.Registers)+len(tr.opts.InfoRegs)+len(tr.opts.AccountRegs) == 0) {
+	if dialectOrDefault(tr.opts.Dialect).Name() != "sqlite" || len(tr.paramValues) == 0 {
 		return nil
 	}
 	var fields map[int]int
@@ -197,7 +196,7 @@ func (tr *translator) indexRegisterDateParams() map[int]int {
 				field, params = right.token, []int{left.token}
 			}
 		}
-		if len(params) == 0 || !tr.dateOperandBoundary(end, false) || !tr.registerFieldAt(field) || !tr.dateFieldAt(field) {
+		if len(params) == 0 || !tr.dateOperandBoundary(end, false) || !tr.dateFieldAt(field) || !tr.dateNeedsUTCKey(field) {
 			continue
 		}
 		if fields == nil {
