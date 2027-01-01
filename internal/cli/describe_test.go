@@ -162,3 +162,46 @@ func TestRunDescribe_V2Contract(t *testing.T) {
 		t.Fatalf("процедуры модулей не раскрыты с export-флагом: %+v", got.Modules)
 	}
 }
+
+func TestDescribeProcessorsDefaultCLI(t *testing.T) {
+	dir := t.TempDir()
+	writeProcrunFixture(t, dir, "config/app.yaml", "name: describe-roles\nversion: '1.0'\n")
+	writeProcrunFixture(t, dir, "roles/compatibility.yaml", "name: Compatibility\npermissions:\n  processors_default: allow\n")
+	writeProcrunFixture(t, dir, "roles/implicitdeny.yaml", "name: ImplicitDeny\npermissions: {}\n")
+
+	project := describeCmd.Flags().Lookup("project")
+	oldValue, oldChanged := project.Value.String(), project.Changed
+	t.Cleanup(func() {
+		rootCmd.SetArgs(nil)
+		if err := project.Value.Set(oldValue); err != nil {
+			t.Error(err)
+		}
+		project.Changed = oldChanged
+	})
+	rootCmd.SetArgs([]string{"describe", "--project", dir})
+	out, err := captureStdout(t, rootCmd.Execute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Roles []struct {
+			Name        string                     `json:"name"`
+			Permissions map[string]json.RawMessage `json:"permissions"`
+		} `json:"roles"`
+	}
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatalf("describe: %v\n%s", err, out)
+	}
+	roles := make(map[string]map[string]json.RawMessage)
+	for _, role := range result.Roles {
+		roles[role.Name] = role.Permissions
+	}
+	if got := string(roles["Compatibility"]["processors_default"]); got != `"allow"` {
+		t.Errorf("Compatibility: processors_default = %q, want allow", got)
+	}
+	if permissions, ok := roles["ImplicitDeny"]; !ok || permissions == nil {
+		t.Fatal("missing ImplicitDeny permissions")
+	} else if _, present := permissions["processors_default"]; present {
+		t.Error("ImplicitDeny: unexpected processors_default")
+	}
+}
