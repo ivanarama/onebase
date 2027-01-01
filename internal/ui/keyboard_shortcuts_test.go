@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -272,6 +273,44 @@ func TestPageListCtrlFSearchHasStableAssociation(t *testing.T) {
 	}
 	if !strings.Contains(string(uiJS), "document.getElementById('ob-list-search')") {
 		t.Fatal("Ctrl+F не связан со стабильным id спискового поиска")
+	}
+}
+
+func TestListRowShortcutMarkersRespectCreateAvailability(t *testing.T) {
+	for _, view := range []string{"list", "tree", "tiles"} {
+		t.Run(view, func(t *testing.T) {
+			ent := &metadata.Entity{Name: "Контрагент", Kind: metadata.KindCatalog, Hierarchical: view == "tree", Fields: []metadata.Field{{Name: "Наименование", Type: metadata.FieldTypeString}}}
+			rows := []map[string]any{{"id": "11111111-1111-1111-1111-111111111111", "Наименование": "Обычный", "_depth": 0}}
+			for _, canCreate := range []bool{false, true} {
+				var rendered bytes.Buffer
+				if err := tmpl.ExecuteTemplate(&rendered, "page-list", map[string]any{
+					"Entity": ent, "Rows": rows, "Params": storage.ListParams{},
+					"TreeView": view == "tree", "TreeRows": rows, "TilesView": view == "tiles",
+					"RefFilterOptions": map[string]any{}, "CanWrite": true, "CanCreate": canCreate,
+					"Lang": "ru", "Total": 1, "Page": 1, "TotalPages": 1,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				doc, err := html.Parse(&rendered)
+				if err != nil {
+					t.Fatal(err)
+				}
+				count := 0
+				for node := range doc.Descendants() {
+					if _, ok := keyboardHTMLAttr(node, "data-ob-list-row"); !ok {
+						continue
+					}
+					count++
+					keys, ok := keyboardHTMLAttr(node, "aria-keyshortcuts")
+					if !ok || slices.Contains(strings.Fields(keys), "F9") != canCreate {
+						t.Errorf("CanWrite=true CanCreate=%t: aria-keyshortcuts=%q", canCreate, keys)
+					}
+				}
+				if count != 1 {
+					t.Fatalf("rendered rows=%d, want 1", count)
+				}
+			}
+		})
 	}
 }
 
@@ -662,13 +701,22 @@ func TestManagedNoGridShortcutsAndReadOnlyRender(t *testing.T) {
 				style, _ := keyboardHTMLAttr(node, "style")
 				return node.Type == html.ElementNode && node.Data == "button" && strings.Contains(style, "margin:0 0 12px")
 			})
-			if field == nil || remove == nil || add == nil {
-				t.Fatal("rendered NoGrid table lost a field or structural button")
+			if field == nil {
+				t.Fatal("rendered NoGrid table lost a field")
 			}
 			wantDisabled := tc.marker == "1"
 			_, fieldDisabled := keyboardHTMLAttr(field, "disabled")
 			if fieldDisabled != wantDisabled {
 				t.Errorf("field disabled=%v, want %v", fieldDisabled, wantDisabled)
+			}
+			if wantDisabled {
+				if remove != nil || add != nil {
+					t.Fatal("readonly NoGrid table exposes row actions")
+				}
+				return
+			}
+			if remove == nil || add == nil {
+				t.Fatal("editable NoGrid table lost row actions")
 			}
 			for label, node := range map[string]*html.Node{"remove": remove, "add": add} {
 				_, disabled := keyboardHTMLAttr(node, "disabled")

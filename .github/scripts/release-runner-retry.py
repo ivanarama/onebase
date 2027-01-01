@@ -1,4 +1,4 @@
-"""Retry one macOS build when GitHub never assigned its runner (build-1669)."""
+"""Retry at most twice when GitHub never assigned macOS runners."""
 import json
 import os
 from pathlib import Path
@@ -21,30 +21,30 @@ def api(endpoint, method='GET'):
     return json.loads(response) if response.strip() else None
 
 
-def unallocated_job(page, run):
+def unallocated_jobs(page, run):
     jobs = page['jobs']
     expected = BUILDS | {CI} | PUBLISH
     if (page['total_count'] != len(jobs) or len(jobs) != len(expected)
             or {job['name'] for job in jobs} != expected):
         return None
     cancelled = [job for job in jobs if job['conclusion'] == 'cancelled']
-    if len(cancelled) != 1:
+    if len(cancelled) not in (1, 2):
         return None
-    candidate = cancelled[0]
-    if (candidate['name'] not in {'Build darwin/amd64', 'Build darwin/arm64'}
-            or candidate['labels'] != ['macos-latest'] or candidate['steps'] != []
-            or candidate['runner_id'] != 0 or candidate['runner_name'] != ''):
-        return None
+    for candidate in cancelled:
+        if (candidate['name'] not in {'Build darwin/amd64', 'Build darwin/arm64'}
+                or candidate['labels'] != ['macos-latest'] or candidate['steps'] != []
+                or candidate['runner_id'] != 0 or candidate['runner_name'] != ''):
+            return None
 
     for job in jobs:
-        if (job['run_id'] != run['id'] or job['run_attempt'] != 1
+        if (job['run_id'] != run['id'] or job['run_attempt'] != run['run_attempt']
                 or job['head_sha'] != run['head_sha'] or job['status'] != 'completed'):
             return None
-        if job is not candidate:
+        if job not in cancelled:
             required = 'skipped' if job['name'] in PUBLISH else 'success'
             if job['conclusion'] != required:
                 return None
-    return candidate
+    return cancelled
 
 
 def handle(event, trusted_release_blob, request=api):
@@ -52,25 +52,27 @@ def handle(event, trusted_release_blob, request=api):
     if (event['action'] != 'completed' or event['repository']['full_name'] != REPO
             or event['workflow']['path'] != WORKFLOW or event['workflow']['id'] != run['workflow_id']
             or run['path'] != WORKFLOW or run['head_repository']['full_name'] != REPO
-            or run['event'] != 'push' or run['head_branch'] != 'main' or run['run_attempt'] != 1
+            or run['event'] != 'push' or run['head_branch'] != 'main' or run['run_attempt'] not in (1, 2)
             or run['status'] != 'completed' or run['conclusion'] != 'failure'
             or not re.fullmatch('[0-9a-f]{40}', run['head_sha'])):
-        return 'Skipped: not a failed first release attempt on main.'
+        return 'Skipped: not an eligible failed release attempt on main.'
 
     run_path = f"actions/runs/{run['id']}"
-    job = unallocated_job(request(f'{run_path}/attempts/1/jobs?per_page=100'), run)
-    if not job:
-        return 'Skipped: not an isolated unallocated macOS job.'
-    job_id = job['id']
-    check_path = f'check-runs/{job_id}'
-    if job['check_run_url'] != f'https://api.github.com/{BASE}/{check_path}':
-        return 'Skipped: check run does not belong to the cancelled job.'
-    annotations = request(f'{check_path}/annotations?per_page=100')
-    failures = [a for a in annotations if a['annotation_level'] == 'failure']
-    # 100 rows can be a partial page. An unrelated failure must not trigger a retry.
-    if (len(annotations) >= 100 or len(failures) != 1 or failures[0]['path'] != '.github'
-            or failures[0]['message'] != ALLOCATION_FAILURE):
-        return 'Skipped: no isolated GitHub hosted runner allocation failure.'
+    attempt = run['run_attempt']
+    for index in range(1, attempt + 1):
+        jobs = unallocated_jobs(request(f'{run_path}/attempts/{index}/jobs?per_page=100'),
+                                dict(run, run_attempt=index))
+        if not jobs:
+            return 'Skipped: not an isolated macOS allocation failure.'
+        for job in jobs:
+            check_path = f"check-runs/{job['id']}"
+            if job['check_run_url'] != f'https://api.github.com/{BASE}/{check_path}':
+                return 'Skipped: check run does not belong to the cancelled job.'
+            annotations = request(f'{check_path}/annotations?per_page=100')
+            failures = [a for a in annotations if a['annotation_level'] == 'failure']
+            if (len(annotations) >= 100 or len(failures) != 1 or failures[0]['path'] != '.github'
+                    or failures[0]['message'] != ALLOCATION_FAILURE):
+                return 'Skipped: no isolated GitHub hosted runner allocation failure.'
 
     # A rerun executes the ORIGINAL release workflow. An older version could
     # create its build tag at the new main tip or publish an incomplete matrix.
@@ -88,17 +90,20 @@ def handle(event, trusted_release_blob, request=api):
     if any(current[k] != run[k] for k in (*identity, 'run_attempt', 'status', 'conclusion')):
         return 'Skipped: the release run changed before retry.'
     try:
-        request(f'actions/jobs/{job_id}/rerun', method='POST')
+        # Two independent jobs must be retried atomically. A second POST could
+        # race a newly running workflow. Both publish jobs were skipped.
+        endpoint = f"actions/jobs/{jobs[0]['id']}/rerun" if len(jobs) == 1 else f"{run_path}/rerun"
+        request(endpoint, method='POST')
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         # A manual retry may win after the final GET, or the POST response may
         # be lost. Read the run once, without resending the mutation.
         observed = request(run_path)
-        advancing = (observed['run_attempt'] > 1 or
-                     (observed['run_attempt'] == 1 and observed['status'] in {'queued', 'in_progress'}))
+        advancing = (observed['run_attempt'] > attempt or
+                     (observed['run_attempt'] == attempt and observed['status'] in {'queued', 'in_progress'}))
         if not advancing or any(observed[k] != run[k] for k in identity):
             raise
         return f'Skipped: GitHub already advanced {tag} to another attempt.'
-    return f"Requested one retry of {job['name']} (job {job_id}) for {tag}."
+    return f"Requested retry {attempt} for {tag} after {len(jobs)} allocation failure(s)."
 
 
 if __name__ == '__main__':
