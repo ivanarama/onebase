@@ -98,6 +98,8 @@ type Result struct {
 	// of one declared source. It is consumed only by the DSL query boundary;
 	// generic query runners keep SQL NULL unchanged.
 	TypedColumns map[string]typedempty.Descriptor
+	// JoinNumbers identifies direct numeric outputs without implying a typed zero for NULL.
+	JoinNumbers []string
 	// DSLColumnAliases maps the field name requested by a DSL projection to the
 	// actual key returned by the SQL driver when the compiler rewrites a system
 	// register field (Период -> period, ВидДвижения -> вид_движения).
@@ -6933,6 +6935,7 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 		DateColumns:       dateColumns,
 		RefColumns:        refOutputColumns(projectionPlan, tr.refCols),
 		TypedColumns:      typedColumns,
+		JoinNumbers:       joinNumbers(projectionPlan, tr.sourceRefs, projectionKeys, longLabels),
 		DSLColumnAliases:  dslColumnAliases,
 	}, nil
 }
@@ -6957,6 +6960,129 @@ type typedProjectionSource struct {
 	qualifiers map[string]bool
 	system     map[string]bool
 	self       typedempty.Descriptor
+}
+
+// PostgreSQL names bare literals "?column?". SQLite keeps the SQL text:
+// numbers and quoted strings cannot shadow identifiers, but NULL can.
+// Only classify complete literals here, never an expression starting with one.
+func (r *projectionKeyResolver) joinOutputKey(col ProjectionColumn, from, to int) (string, bool) {
+	start, end := trimProjectionParentheses(r.tokens, from, to)
+	if end-start == 2 && r.tokens[start].kind == tOp && r.tokens[start+1].kind == tNum &&
+		(r.tokens[start].val == "-" || r.tokens[start].val == "+") {
+		return "", true
+	}
+	if end-start == 1 {
+		token := r.tokens[start]
+		switch token.kind {
+		case tNum, tStr:
+			return "", true
+		case tIdent:
+			if kw, ok := sqlKW(token.val); ok && kw == "NULL" {
+				if start == from && dialectOrDefault(r.opts.Dialect).Name() == "sqlite" {
+					return "null", true
+				}
+				return "", true
+			}
+		}
+	}
+	return r.resolveOutputSQLKey(col, from, to, true)
+}
+
+// Для сложных шаблонов учитываем имя только в прямой проекции JOIN.
+// Подзапросы и прочие потребители сохраняют прежнюю консервативную проверку.
+func joinRewriteKey(dialect, name string) (string, bool) {
+	// SQLite сохраняет текст всего преобразования, включая скобки.
+	// Такое имя не совпадает с идентификатором даже для CAST и вложенных вызовов.
+	if dialect == "sqlite" {
+		return "", true
+	}
+	if dialect != "postgres" {
+		return "", false
+	}
+	// PostgreSQL наследует имя EXTRACT через CAST. У арифметики
+	// КонецДня выход ?column?, недоступный как идентификатор DSL.
+	switch name {
+	case "год", "year", "месяц", "month", "день", "day":
+		return "extract", true
+	case "началодня", "startofday", "началомесяца", "startofmonth", "началогода", "startofyear":
+		return "date_trunc", true
+	case "конецдня", "endofday":
+		return "", true
+	}
+	return "", false
+}
+
+// Only qualified entity fields have unambiguous provenance here. A wildcard
+// or an unknown output can shadow a numeric key in the driver's row map.
+func joinNumbers(plan ProjectionPlan, sources []SourceOccurrence, keys *projectionKeyResolver, longLabels map[string]string) []string {
+	if !plan.Simple || len(sources) < 2 {
+		return nil
+	}
+	// Сравниваем физические имена до RestoreLongLabels, а DSL получает
+	// ключ строки после восстановления длинных имён.
+	start, ok := singleSelectStart(keys.tokens)
+	if !ok {
+		return nil
+	}
+	from := selectProjectionStart(keys.tokens, start)
+	items := splitProjectionItems(keys.tokens[from:topLevelFrom(keys.tokens, start)])
+	if len(items) != len(plan.Columns) {
+		return nil
+	}
+	physical := make([]string, len(items))
+	counts := map[string]int{}
+	for i, col := range plan.Columns {
+		to := from + len(items[i])
+		key, known := keys.joinOutputKey(col, from, to)
+		if col.Star || !known {
+			return nil
+		}
+		from = to + 1
+		// Физическое имя заведомо не совпадает с идентификатором поля.
+		if key == "" {
+			continue
+		}
+		physical[i] = metadata.SQLIdent(key)
+		counts[physical[i]]++
+	}
+	byAlias := map[string]SourceOccurrence{}
+	for _, src := range sources {
+		key := lowerFast(src.Qualifier)
+		if _, exists := byAlias[key]; exists {
+			return nil
+		}
+		byAlias[key] = src
+	}
+	var out []string
+	for index, col := range plan.Columns {
+		key := physical[index]
+		if len(col.Path) != 2 || counts[key] != 1 {
+			continue
+		}
+		src, ok := byAlias[lowerFast(col.Path[0])]
+		if !ok || src.Virtual || src.TablePart != "" || (src.Kind != "document" && src.Kind != "catalog") {
+			continue
+		}
+		for _, e := range keys.opts.Entities {
+			if e == nil || string(e.Kind) != src.Kind || !strings.EqualFold(e.Name, src.Name) {
+				continue
+			}
+			for i := range e.Fields {
+				f := &e.Fields[i]
+				if strings.EqualFold(f.Name, col.Path[1]) {
+					if desc, ok := typedempty.FromField(f); ok && desc.Type == metadata.FieldTypeNumber {
+						if full, ok := longLabels[key]; ok {
+							key = full
+						}
+						out = append(out, key)
+					}
+					break
+				}
+			}
+			break
+		}
+	}
+	return out
 }
 
 // typedProjectionColumns proves a result type only for a direct field of one

@@ -169,6 +169,10 @@ func scalarProjectionTypes(tokens []tok, ctx sourceContext, scopeID int,
 // Keep this separate from the masking parser, where an expression still
 // requires fail-closed field access.
 func (r *projectionKeyResolver) outputSQLKey(column ProjectionColumn, from, to int) (string, bool) {
+	return r.resolveOutputSQLKey(column, from, to, false)
+}
+
+func (r *projectionKeyResolver) resolveOutputSQLKey(column ProjectionColumn, from, to int, join bool) (string, bool) {
 	tokens, ctx := r.tokens, r.ctx
 	if column.Output == "" {
 		start, end := trimProjectionParentheses(tokens, from, to)
@@ -193,10 +197,14 @@ func (r *projectionKeyResolver) outputSQLKey(column ProjectionColumn, from, to i
 								if r.scalarRewrites == nil {
 									r.scalarRewrites = scalarFuncRewrites(dialectOrDefault(r.opts.Dialect).Name())
 								}
-								if rw, ok := r.scalarRewrites[lowerFast(tokens[start].val)]; ok &&
-									len(rw.prefix) == 2 && rw.prefix[0].kind == tIdent && rw.prefix[1].kind == tLParen &&
-									len(rw.suffix) == 1 && rw.suffix[0].kind == tRParen {
-									fn, known = rw.prefix[0].val, true
+								name := lowerFast(tokens[start].val)
+								if rw, ok := r.scalarRewrites[name]; ok {
+									if len(rw.prefix) == 2 && rw.prefix[0].kind == tIdent && rw.prefix[1].kind == tLParen &&
+										len(rw.suffix) == 1 && rw.suffix[0].kind == tRParen {
+										fn, known = rw.prefix[0].val, true
+									} else if join {
+										return joinRewriteKey(dialectOrDefault(r.opts.Dialect).Name(), name)
+									}
 								}
 							}
 							if known {
