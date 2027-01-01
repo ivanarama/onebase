@@ -363,3 +363,40 @@ test('nested native validation skips hidden ancestors and reveals the next avail
   await input.fill('123');
   expect(await page.locator('#main-form').evaluate((form) => form.reportValidity())).toBe(true);
 });
+
+test('подсказка следует за фокусом конкретной копии поля', async ({ page }) => {
+  await open(page, 'PageMasktruefalsetrue');
+  await tab(page, 'Conditional').click();
+  const field = masked(page);
+  const copy = page.locator('[data-ob-el="VisibleCopy"] input');
+  const hint = page.locator('[data-ob-el="Masked"] > .ob-field-hint');
+  await expect(field).toHaveAccessibleDescription('Основное <поле> & текст');
+  await expect(copy).toHaveAccessibleDescription('Копия');
+  await expect(hint).toBeHidden();
+  await page.keyboard.press('Tab');
+  await expect(field).toBeFocused();
+  await expect(hint).toBeVisible();
+  // Проверяем обработчики без запуска нативной отправки формы по Enter.
+  expect(await field.evaluate(el => el.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'Enter', bubbles: true, cancelable: true,
+  })))).toBe(true);
+  await expect(hint).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(hint).toBeHidden();
+  await expect(field).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('[data-ob-el="Number"] input')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(hint).toBeVisible();
+  await expect(field).toHaveValue('123');
+  await field.evaluate(el => { el.readOnly = true; });
+  await copy.focus();
+  await expect(hint).toBeHidden();
+  await field.focus();
+  await expect(hint).toBeVisible();
+  await field.evaluate(el => { el.disabled = true; });
+  await copy.focus();
+  await expect(hint).toBeVisible();
+  await expect(copy).toBeFocused();
+  expect(await page.evaluate(() => window.nativeSubmissions)).toEqual([]);
+});

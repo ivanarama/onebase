@@ -61,6 +61,8 @@ func managedPageMaskEntity(t *testing.T, required, nested, copyField bool) *meta
 	)
 	if copyField {
 		copy := fieldEl("VisibleCopy", "Объект.Текст")
+		field.Hint = "Основное <поле> & текст"
+		copy.Hint = "Копия"
 		copy.Required, copy.Mask = true, "[a-z]+"
 		form.Elements = append(form.Elements, copy)
 	}
