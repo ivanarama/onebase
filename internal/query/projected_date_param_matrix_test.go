@@ -27,11 +27,22 @@ func TestProjectedDateTimeParamMatrix(t *testing.T) {
 			require.NoError(t, db.Upsert(ctx, entity.Name, uuid.New(), map[string]any{"Момент": date.UTC().Format(time.RFC3339), "Ключ": delta.String()}, entity))
 			require.NoError(t, db.InfoRegSet(ctx, info, map[string]any{"Ключ": delta.String()}, map[string]any{"Момент": date}, nil))
 		}
-		for _, source := range []string{"Справочник.События", "РегистрСведений.Сроки"} {
-			for _, predicate := range []string{"X = &Д", "&Д = П.X", "П.X МЕЖДУ &Д И &Д"} {
-				t.Run(source+"/"+predicate, func(t *testing.T) {
-					sql := "ВЫБРАТЬ Ключ ИЗ (ВЫБРАТЬ Т.Ключ КАК Ключ, Т.Момент КАК X ИЗ " + source + " КАК Т) КАК П ГДЕ " + predicate
-					q, err := query.Compile(sql, query.CompileOpts{Dialect: db.Dialect(), Entities: []*metadata.Entity{entity}, InfoRegs: []*metadata.InfoRegister{info}, Params: map[string]any{"Д": at}})
+		for _, tc := range []struct {
+			name, source string
+			regs         []*metadata.InfoRegister
+		}{
+			{"catalog", "Справочник.События", nil},
+			{"catalogWithRegisters", "Справочник.События", []*metadata.InfoRegister{info}},
+			{"register", "РегистрСведений.Сроки", []*metadata.InfoRegister{info}},
+		} {
+			for _, predicate := range []string{
+				"X = &Д", "&Д = П.X", "П.X МЕЖДУ &Д И &Д",
+				"(П.X) = &Д", "П.X = (&Д)", "(&Д) = ((П.X))",
+				"П.X МЕЖДУ (&Д) И &Д", "(X) МЕЖДУ &Д И (&Д)",
+			} {
+				t.Run(tc.name+"/"+predicate, func(t *testing.T) {
+					sql := "ВЫБРАТЬ Ключ ИЗ (ВЫБРАТЬ Т.Ключ КАК Ключ, Т.Момент КАК X ИЗ " + tc.source + " КАК Т) КАК П ГДЕ " + predicate
+					q, err := query.Compile(sql, query.CompileOpts{Dialect: db.Dialect(), Entities: []*metadata.Entity{entity}, InfoRegs: tc.regs, Params: map[string]any{"Д": at}})
 					require.NoError(t, err)
 					rows, _, err := query.Run(ctx, db, &q)
 					require.NoError(t, err, q.SQL)
