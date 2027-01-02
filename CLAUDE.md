@@ -197,15 +197,16 @@ onebase describe --project <dir>                # вся структура ко
   REST comments/labels; proof целиком предшествует `MergedEvent`, lifecycle edge
   до merge запрещён, а после merge безопасен только необязательный конечный
   delete без restore.
-  Opt-in health дополнительно выдаёт `routing_observation-v1`: точные PR/HEAD,
+  При включённом `-technical-handoff` поле `routing_observation` отчёта
+  содержит `version` со значением `routing-observation-v1`, точные PR/HEAD,
   категории текущего канонического REVIEW, evidence/source, получателя, lifetime
   расход/лимит и время именованного server event. Это отображение, не допуск.
-  Dashboard разделяет technical/engineering, product/safety, insufficient data
+  По контракту Dashboard должен разделять technical/engineering, product/safety, insufficient data
   и фактические failed executions инструментов; старая/неполная история остаётся
   неизвестной. Нельзя выводить продуктовый выбор из одной needs-decision метки,
   сбрасывать попытки или считать паузу/PID доказательством остановленного executor.
   Формат и операторские гейты — в `internal/reviewrouting/C-acceptance.md`;
-  установка/пилот и календарное измерение не завершаются одним merge кода.
+  установка и пилот требуют отдельной операторской приёмки (#2455).
   Перед мержем обязательное
   ревью (`reviewed` / `changes-requested`, до двух обычных доработок).
   В legacy-протоколе после двух отрицательных кругов новое блокирующее
@@ -225,11 +226,15 @@ onebase describe --project <dir>                # вся структура ко
   `needs-decision` — стопы даже при `ship`; перед мержем они проверяются в одном
   согласованном GraphQL snapshot с HEAD и timeline. Этот snapshot — точка
   невозврата: метка, поставленная уже после отправки merge PUT, не может отменить
-  запрос в полёте. MERGE дополнительно требует claim-bound `pp:head-reviewed`
+  запрос в полёте. На legacy-пути MERGE требует claim-bound `pp:head-reviewed`
   ровно для текущего SHA со ссылками `review-comment=<id> claim=<id>
   epoch-sha256=<hash>` и снимает устаревший
   `ship`, если после аудита был произвольный push или `pp:review-again`.
-  Автоматический merge с `main` переносит разрешение через неизменяемую пару
+  Для typed REVIEW нужен подписанный `positive-review-v1` с исходным
+  доказательством `reviewed` по [правилам MERGE](.claude/skills/merge-shepherd/SKILL.md).
+  Создавать legacy-пару для него нельзя. Проверки `ship`, CI, HEAD,
+  идентичности репозитория, `main` и CAS остаются обязательными.
+  На legacy-пути автоматический merge с `main` переносит разрешение через неизменяемую пару
   `pp:base-sync-intent`/`pp:base-sync-done`: новый commit обязан иметь parents
   `[старый HEAD, base]`, REVIEW проверяет его приоритетно, а после зелёного
   completion MERGE продолжает без второго человеческого `ship`. Intent

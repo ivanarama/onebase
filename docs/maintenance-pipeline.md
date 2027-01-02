@@ -2004,8 +2004,8 @@ ticket, обязательные ship/CI/HEAD/identity/main/CAS-гейты и п
 запись. Неопределённый ответ не повторяется; подтверждённый merge завершается
 обычной native cleanup без повторного PUT. TAIL читает исходный typed report
 через native proof-reader и сохраняет общий lease/dedupe/create-intent протокол.
-Дополнительный формат `routing_observation-v1` и его ограничения описаны в
-[приёмке C](../internal/reviewrouting/C-acceptance.md). Dashboard API/UI показывает
+В поле отчёта `routing_observation` ключ `version` имеет значение `routing-observation-v1`. Ограничения описаны в
+[приёмке C](../internal/reviewrouting/C-acceptance.md). По контракту Dashboard API/UI должен показывать
 отдельно техническую доработку, инженерное восстановление, продуктовый выбор,
 исключение безопасности, недостаточные данные и фактические execution errors.
 В строке PR сохраняются полный текущий HEAD, источник REVIEW и hash отчёта,
