@@ -40,6 +40,18 @@ func TestCLISeparatesCorrectedPlanHistoryFromActiveProblems(t *testing.T) {
 		want   []string
 		absent []string
 	}{
+		{"examples", []issue{withBody(mk(4, "ivanarama", ago(1), nil),
+			"~~~yaml\r\nPlans/901-fence.md\r\n~~~\r\n\r\n    план 902\r\n\r\n<div>\nплан 903\n</div>\n\n"+
+				"См. <!-- Plans/904-hidden.md --> здесь\n\n> план 905\nплан 906\n\nплан \n\n907\n\nPlans/<!-- split -->908-not-real.md")},
+			[]string{"хвост чист"}, []string{"ссылка на план, которого нет"}},
+		{"real-markdown", []issue{
+			withBody(mk(5, "ivanarama", ago(1), nil), "- план 917"),
+			withBody(mk(6, "ivanarama", ago(1), nil), "## Plans/918-heading.md"),
+			withBody(mk(7, "ivanarama", ago(1), nil), "См. Plans/919-text.md"),
+			withBody(mk(8, "ivanarama", ago(1), nil), "[описание](../Plans/920-link.md)"),
+			withBody(mk(9, "ivanarama", ago(1), nil), "`Plans/921-inline.md`"),
+			withBody(mk(10, "ivanarama", ago(1), nil, [2]string{"ivanarama", "Ответ\r\n\r\n- Plans/922-comment.md"}), "Описание"),
+		}, []string{"ссылка на план, которого нет — 6", "917", "918-heading.md", "919-text.md", "920-link.md", "921-inline.md", "922-comment.md"}, nil},
 		{"only-history", []issue{corrected},
 			[]string{"хвост чист", "исправленные ссылки на планы (справочно) — 1", "#1", "Plans/157-open-form.md", "Plans/158-open-form.md"},
 			[]string{"застрявших заявок —", "ссылка на план, которого нет —"}},

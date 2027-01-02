@@ -48,6 +48,43 @@ func planRefsAndReplacements(is issue, team map[string]bool) ([]planRef, []planR
 	return planRefs(is), replacements
 }
 
+// Ordinary references include headings, lists, link targets and inline code.
+// Quoted material (including lazy continuations) is context, not a new claim.
+// Keep the stricter top-level rule for trusted declarations separate below.
+func planReferenceText(body string) string {
+	source := []byte(body)
+	doc := goldmark.DefaultParser().Parse(text.NewReader(source))
+	var out strings.Builder
+	last := -1
+	_ = ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch n := node.(type) {
+		case *ast.FencedCodeBlock, *ast.CodeBlock, *ast.HTMLBlock, *ast.Blockquote, *ast.RawHTML:
+			return ast.WalkSkipChildren, nil
+		case *ast.Text:
+			// Goldmark can split a single literal path into adjacent text nodes.
+			// Do not join across markup, comments or distinct blocks.
+			if n.Segment.Start != last {
+				out.WriteString(" | ")
+			}
+			out.Write(n.Segment.Value(source))
+			last = n.Segment.Stop
+		case *ast.Link:
+			out.WriteString(" | ")
+			out.Write(n.Destination)
+			last = -1
+		case *ast.AutoLink:
+			out.WriteString(" | ")
+			out.Write(n.Label(source))
+			last = -1
+		}
+		return ast.WalkContinue, nil
+	})
+	return out.String()
+}
+
 // Only a complete plain-text line in a top-level paragraph can declare a
 // decision. CommonMark parsing also excludes indented code, lazy quote/list
 // continuations, raw HTML and multiline inline code without guessing fences.

@@ -540,6 +540,10 @@ func planRefs(is issue) []planRef {
 		parts = append(parts, c.Body)
 	}
 
+	for i, part := range parts {
+		parts[i] = planReferenceText(part)
+	}
+
 	var out []planRef
 	seen := map[string]int{} // ключ ссылки → её место в out
 	add := func(ref planRef) {
