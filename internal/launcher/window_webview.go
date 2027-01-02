@@ -121,6 +121,15 @@ func newWindowSession(hwnd uintptr, uiThreadID uint32, cc CloseCoordinator) *win
 // the window is closed or done is closed (via /quit).
 // MUST be called from the main goroutine; webview requires the main OS thread.
 func OpenWindow(url, title string, done <-chan struct{}, cc CloseCoordinator) error {
+	return openWindow(url, title, done, cc, false)
+}
+
+// OpenEnterpriseWindow opens an isolated Enterprise window that closes on logout.
+func OpenEnterpriseWindow(url, title string) error {
+	return openWindow(url, title, nil, nil, true)
+}
+
+func openWindow(url, title string, done <-chan struct{}, cc CloseCoordinator, enterprise bool) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
@@ -130,6 +139,9 @@ func OpenWindow(url, title string, done <-chan struct{}, cc CloseCoordinator) er
 	w.SetTitle(title)
 	w.SetSize(900, 600, webview.HintNone)
 	w.Init(`window.addEventListener('load', function(){ window.focus(); });`)
+	if enterprise {
+		installEnterpriseLogout(w, url)
+	}
 	w.Navigate(url)
 
 	// The vendored Win32 backend creates and shows its HWND synchronously in

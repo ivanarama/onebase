@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "OneBase Launcher Logout",
+  "description": "Closes the OneBase app window after its session ends.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "109",
+  "permissions": ["storage", "webRequest"],
+  "host_permissions": ["@ORIGIN@/*"],
+  "background": { "service_worker": "worker.js" },
+  "content_scripts": [
+    {
+      "matches": ["@ORIGIN@/*"],
+      "js": ["register.js"],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}
