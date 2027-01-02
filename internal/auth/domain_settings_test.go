@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -68,4 +69,37 @@ func TestDomainSettingsValidation(t *testing.T) {
 	if got, err := spaced.normalized(); err != nil || got != base {
 		t.Errorf("normalized profile = %+v, err = %v", got, err)
 	}
+}
+
+// Realm домена AD — его DNS-имя заглавными, а помощник проверки билетов
+// сравнивает realm с учётом регистра. Введённый строчными realm работает так
+// же, откуда бы он ни пришёл: из сохранения, из ранее сохранённого профиля или
+// из окружения службы.
+func TestDomainSettingsRealmIsUppercased(t *testing.T) {
+	repo, db, ctx := newCacheTestRepo(t)
+	t.Setenv("ONEBASE_PUBLIC_URL", "https://erp.example.org")
+	t.Setenv("ONEBASE_WINDOWS_SPN", "HTTP/erp.example.org")
+	t.Setenv("ONEBASE_KRB5_REALM", " example.org ")
+	t.Setenv("ONEBASE_KRB5_KEYTAB", "/etc/onebase/erp.keytab")
+	check := func(source string) {
+		t.Helper()
+		got, err := repo.EffectiveDomainSettings(ctx)
+		if err != nil || got.Realm != "EXAMPLE.ORG" {
+			t.Fatalf("%s: realm = %q, err = %v, want EXAMPLE.ORG", source, got.Realm, err)
+		}
+	}
+	check("environment")
+	lower := DomainSettings{"https://erp.example.org", "HTTP/erp.example.org", "Example.org", "/etc/onebase/erp.keytab"}
+	if err := repo.SaveDomainSettings(ctx, lower); err != nil {
+		t.Fatal(err)
+	}
+	check("saved profile")
+	if raw, _, err := db.GetSetting(ctx, domainSettingsKey); err != nil || !strings.Contains(raw, `"realm":"EXAMPLE.ORG"`) {
+		t.Fatalf("stored profile = %s, err = %v", raw, err)
+	}
+	// Профиль, сохранённый прежней версией без приведения регистра.
+	if err := db.SaveSetting(ctx, domainSettingsKey, `{"public_url":"https://erp.example.org","spn":"HTTP/erp.example.org","realm":"example.org","keytab":"/etc/onebase/erp.keytab"}`); err != nil {
+		t.Fatal(err)
+	}
+	check("profile saved before the fix")
 }
