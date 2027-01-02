@@ -431,6 +431,7 @@
   "Конфигурация не загружена в базу данных. Воспользуйтесь вкладкой «Файлы».": "Configuration is not loaded into the database. Use the \"Files\" tab.",
   "Копировать": "Copy",
   "Копировать SQL": "Copy SQL",
+  "Группа недоступна": "Group unavailable",
   "Корень": "Root",
   "Край печатной области листа": "Edge of the sheet's printable area",
   "Кт": "Ct",

@@ -243,17 +243,19 @@ func listSearchesWholeHierarchy(params storage.ListParams) bool {
 func (s *Server) markHierarchyGroups(ctx context.Context, entity *metadata.Entity, rows []map[string]any) {
 	ids := make(map[string]uuid.UUID)
 	for _, row := range rows {
-		if pid, id, ok := uuidFromValue(row["parent_id"]); ok {
+		if pid, id, ok := uuidFromValue(row["parent_id"]); ok && id != uuid.Nil {
 			ids[pid] = id
 		}
 	}
 	labels := make(map[string]string, len(ids))
 	s.batchReadableLabels(ctx, entity, ids, labels)
 	for _, row := range rows {
-		if pid, _, ok := uuidFromValue(row["parent_id"]); ok {
+		if pid, id, ok := uuidFromValue(row["parent_id"]); ok && id != uuid.Nil {
 			if label, readable := labels[pid]; readable {
 				row["_group_id"] = pid
 				row["_group_label"] = label
+			} else {
+				row["_group_unavailable"] = true
 			}
 		}
 	}

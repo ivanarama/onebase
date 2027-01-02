@@ -120,6 +120,8 @@ func TestHierarchyListSearchHidesUnreadableGroups(t *testing.T) {
 			parent          string
 			folder, allowed bool
 		}{
+			{uuid.New(), "Найденный_корневой", "", false, true},
+			{uuid.New(), "Найденный_нуль", uuid.Nil.String(), false, true},
 			{hidden, "Секретная_группа", "", true, false},
 			{visible, "Открытая_группа", "", true, true},
 			{hiddenChild, "Найденный_ребёнок_скрытой", hidden.String(), false, true},
@@ -170,18 +172,30 @@ func TestHierarchyListSearchHidesUnreadableGroups(t *testing.T) {
 					t.Fatalf("%s: нет строки ребёнка %s", query, id)
 				}
 			}
+			for name, label := range map[string]string{"Найденный_ребёнок_скрытой": "Группа недоступна", "Найденный_нуль": "Корень", "Найденный_корневой": "Корень"} {
+				_, tail, found := strings.Cut(body, name)
+				row, _, _ := strings.Cut(tail, "</tr>")
+				_, group, ok := strings.Cut(row, "data-ob-list-group>")
+				cell, _, _ := strings.Cut(group, "</td>")
+				if !found || !ok || !strings.Contains(cell, ">"+label+"<") || strings.Contains(cell, "href=") || strings.Contains(cell, hidden.String()) || strings.Contains(cell, "Секретная_группа") {
+					t.Errorf("%s: %s: ожидалась подпись %q без ссылки, получено %q", query, name, label, cell)
+				}
+			}
 			if strings.Contains(body, "Секретная_группа") || strings.Contains(body, "?parent="+hidden.String()) {
 				t.Errorf("%s: раскрыты подпись или ссылка закрытой группы", query)
 			}
 			if !strings.Contains(body, "📁 Открытая_группа") || !strings.Contains(body, "?parent="+visible.String()) {
 				t.Errorf("%s: нет подписи или ссылки разрешённой группы", query)
 			}
-		}
-		// Администратор видит обе группы: ограничение не меняет его права.
-		rec := get(listURL+"?q="+url.QueryEscape("Найденный"), &auth.User{Login: "admin", IsAdmin: true})
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "📁 Секретная_группа") ||
-			!strings.Contains(rec.Body.String(), "?parent="+hidden.String()) {
-			t.Fatal("администратор не видит подпись и ссылку группы")
+			admin := get(listURL+query, &auth.User{Login: "admin", IsAdmin: true})
+			if admin.Code != http.StatusOK {
+				t.Fatalf("admin: %s: %d", query, admin.Code)
+			}
+			for id, label := range map[uuid.UUID]string{hidden: "Секретная_группа", visible: "Открытая_группа"} {
+				if !strings.Contains(admin.Body.String(), "📁 "+label) || !strings.Contains(admin.Body.String(), "?parent="+id.String()) {
+					t.Errorf("admin: %s: нет подписи или ссылки %s", query, label)
+				}
+			}
 		}
 	})
 }
