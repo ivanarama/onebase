@@ -44,19 +44,26 @@ func (c *dslHTTPConnection) CallMethod(name string, args []any) any {
 	switch name {
 	case "получить", "get":
 		req := asHTTPRequest(args, 0, "HTTPСоединение.Получить")
-		return c.do(req, "GET", strArg(args, 1), "HTTPСоединение.Получить")
+		return c.do(req, "GET", strArg(args, 1), "HTTPСоединение.Получить", false)
 	case "отправитьдля", "sendfor":
 		req := asHTTPRequest(args, 0, "HTTPСоединение.ОтправитьДля")
 		method := "POST"
 		if len(args) >= 2 {
 			method = strings.ToUpper(fmt.Sprintf("%v", args[1]))
 		}
-		return c.do(req, method, strArg(args, 2), "HTTPСоединение.ОтправитьДля")
+		return c.do(req, method, strArg(args, 2), "HTTPСоединение.ОтправитьДля", false)
+	case "отправитьоднократно", "sendonce":
+		const caller = "HTTPСоединение.ОтправитьОднократно"
+		if len(args) != 2 {
+			panic(userError{Msg: caller + ": ожидаются запрос и HTTP-метод"})
+		}
+		req := asHTTPRequest(args, 0, caller)
+		return c.do(req, strings.ToUpper(fmt.Sprintf("%v", args[1])), "", caller, true)
 	}
 	panic(userError{Msg: "HTTPСоединение: неизвестный метод " + name})
 }
 
-func (c *dslHTTPConnection) do(req *dslHTTPRequest, method, outFile, caller string) *dslHTTPResponse {
+func (c *dslHTTPConnection) do(req *dslHTTPRequest, method, outFile, caller string, once bool) *dslHTTPResponse {
 	checkNet(c.guard)
 	// Запрет файлов и путь проверяются ДО запроса: иначе ответ скачивался бы
 	// впустую, а песочница узнавала бы о записи только после сетевого вызова.
@@ -90,6 +97,26 @@ func (c *dslHTTPConnection) do(req *dslHTTPRequest, method, outFile, caller stri
 	}
 	for k, v := range req.headers {
 		httpReq.Header.Set(k, v)
+	}
+	if once {
+		// A fresh HTTP/1 connection cannot take the transport's reused
+		// connection retry path. HTTP/2 has separate stream retry rules.
+		transport := &http.Transport{Proxy: http.ProxyFromEnvironment}
+		if base, ok := http.DefaultTransport.(*http.Transport); ok {
+			transport = base.Clone()
+		}
+		transport.DisableKeepAlives = true
+		transport.Protocols = new(http.Protocols)
+		transport.Protocols.SetHTTP1(true)
+		transport.TLSNextProto = nil
+		if transport.TLSClientConfig != nil {
+			transport.TLSClientConfig.NextProtos = []string{"http/1.1"}
+		}
+		client.Transport = transport
+		client.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+		httpReq.GetBody = nil
 	}
 	resp, err := client.Do(httpReq)
 	if err != nil {
