@@ -151,16 +151,10 @@ func (db *DB) JournalQuery(
 		colName := strings.ToLower(jf.Field)
 		switch {
 		case jf.Type == "date_range":
-			if fv.From != "" {
-				whereParts = append(whereParts, fmt.Sprintf("%s >= %s", colName, d.Placeholder(argIdx)))
-				args = append(args, fv.From)
-				argIdx++
-			}
-			if fv.To != "" {
-				whereParts = append(whereParts, fmt.Sprintf("%s <= %s", colName, d.Placeholder(argIdx)))
-				args = append(args, fv.To)
-				argIdx++
-			}
+			conds, condArgs, next := dateRangeWhere(d, colName, fv, argIdx)
+			whereParts = append(whereParts, conds...)
+			args = append(args, condArgs...)
+			argIdx = next
 		case strings.HasPrefix(jf.Type, "reference:"):
 			if fv.Value != "" {
 				whereParts = append(whereParts, fmt.Sprintf("%s = %s", colName, d.Placeholder(argIdx)))

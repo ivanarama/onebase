@@ -657,6 +657,79 @@ func dateUpperBound(to string) (string, string) {
 	return to, "<="
 }
 
+// dateRangeWhere строит условия отбора «с/по» по колонке-дате. Граница без
+// времени означает местные сутки: «с» — от полуночи, «по» — весь день; граница
+// со временем — ровно этот момент. Код один на списки и журналы, иначе они
+// находят разные документы.
+//
+// PostgreSQL разбирает границу сам: session TimeZone соединения равна зоне
+// приложения (applyPostgresApplicationTimeZone).
+func dateRangeWhere(d Dialect, column string, f FilterValue, argIdx int) (conds []string, args []any, next int) {
+	if d.Name() == "sqlite" {
+		conds, args = sqliteDateRangeWhere(d, column, f, argIdx)
+		return conds, args, argIdx + len(args)
+	}
+	add := func(op, bound string) {
+		conds = append(conds, fmt.Sprintf("%s %s %s", column, op, d.Placeholder(argIdx)))
+		args = append(args, bound)
+		argIdx++
+	}
+	if f.From != "" {
+		add(">=", f.From)
+	}
+	if f.To != "" {
+		bound, op := dateUpperBound(f.To)
+		add(op, bound)
+	}
+	return conds, args, argIdx
+}
+
+// sqliteDateRangeWhere сравнивает моменты, а не текст: SQLite хранит дату
+// строкой в UTC, и «2026-12-29» по тексту больше, чем «2026-12-28T19:00:00Z» —
+// полночь 29 декабря в UTC+5. Старые значения без зоны ob_utc_datetime считает
+// местными стенными часами, как и чтение объекта.
+//
+// День в тексте значения отличается от дня в UTC не больше чем на сутки, поэтому
+// функция нужна только рядом с границей. Дальше хватает сравнения текста: оно
+// идёт по индексу и на широком периоде не вызывает функцию для каждой строки.
+func sqliteDateRangeWhere(d Dialect, column string, f FilterValue, argIdx int) (conds []string, args []any) {
+	param := func(t time.Time, text string) string {
+		if t.Year() > 9999 {
+			text = ":" // символ после «9»: «10000» по тексту меньше «2026»
+		}
+		args = append(args, text)
+		return d.Placeholder(argIdx + len(args) - 1)
+	}
+	compare := func(op string, moment time.Time) {
+		moment = moment.UTC()
+		outer, inner, textOp := moment.AddDate(0, 0, -1), moment.AddDate(0, 0, 2), ">="
+		if op != ">=" {
+			outer, inner, textOp = inner, outer, "<"
+		}
+		conds = append(conds, fmt.Sprintf("%[1]s %[2]s %[3]s AND (%[1]s %[2]s %[4]s OR ob_utc_datetime(%[1]s) %[5]s %[6]s)",
+			column, textOp, param(outer, outer.Format("2006-01-02")), param(inner, inner.Format("2006-01-02")),
+			op, param(moment, SQLiteDateComparisonKey(moment))))
+	}
+	// Непонятная граница не открывает весь список.
+	if f.From != "" {
+		if from, ok := ParseRegPeriod(f.From); ok {
+			compare(">=", from)
+		} else {
+			conds = append(conds, "1 = 0")
+		}
+	}
+	if f.To != "" {
+		if day, err := time.ParseInLocation("2006-01-02", f.To, time.Local); err == nil {
+			compare("<", day.AddDate(0, 0, 1))
+		} else if to, ok := ParseRegPeriod(f.To); ok {
+			compare("<=", to)
+		} else {
+			conds = append(conds, "1 = 0")
+		}
+	}
+	return conds, args
+}
+
 func activityWhere(d Dialect, entity *metadata.Entity, scope string) string {
 	if entity == nil || entity.Activity == nil || scope == "" || scope == metadata.ActivityScopeAll {
 		return ""
@@ -760,19 +833,10 @@ func (db *DB) listWhere(entityName string, entity *metadata.Entity, params ListP
 		column := metadata.ColumnName(field)
 		switch {
 		case field.Type == metadata.FieldTypeDate:
-			if filter.From != "" {
-				whereParts = append(whereParts, fmt.Sprintf("%s >= %s", column, d.Placeholder(argIdx)))
-				args = append(args, filter.From)
-				argIdx++
-			}
-			if filter.To != "" {
-				// Include the whole selected day: a day-only upper bound is
-				// translated to the start of the following day.
-				bound, op := dateUpperBound(filter.To)
-				whereParts = append(whereParts, fmt.Sprintf("%s %s %s", column, op, d.Placeholder(argIdx)))
-				args = append(args, bound)
-				argIdx++
-			}
+			conds, condArgs, next := dateRangeWhere(d, column, filter, argIdx)
+			whereParts = append(whereParts, conds...)
+			args = append(args, condArgs...)
+			argIdx = next
 		case field.Type == metadata.FieldTypeBool:
 			// Булево — точное сравнение, а не подстрока: на SQLite значение
 			// хранится как 0/1, и «%Да%» не совпадал ни с одной записью. «Нет»
