@@ -1638,6 +1638,7 @@ func (s *Server) formEdit(w http.ResponseWriter, r *http.Request) {
 	langEdit := s.resolveLang(r)
 	enumOpts := s.loadEnumOptions(entity, langEdit)
 	tpEnumLabelsEdit := s.buildTPEnumLabels(entity, langEdit)
+	instants := make(map[string]time.Time)
 	vals := make(map[string]string)
 	for _, f := range entity.Fields {
 		v := row[f.Name]
@@ -1646,6 +1647,7 @@ func (s *Server) formEdit(w http.ResponseWriter, r *http.Request) {
 		}
 		if f.Type == metadata.FieldTypeDate {
 			if t, ok := v.(time.Time); ok {
+				instants[f.Name] = t
 				vals[f.Name] = t.In(time.Local).Format(dateInputLayout)
 				continue
 			}
@@ -1661,6 +1663,7 @@ func (s *Server) formEdit(w http.ResponseWriter, r *http.Request) {
 					"2006-01-02T15:04", "2006-01-02",
 				} {
 					if t, err2 := time.Parse(layout, s2); err2 == nil {
+						instants[f.Name] = t
 						vals[f.Name] = t.In(time.Local).Format(dateInputLayout)
 						parsed = true
 						break
@@ -1751,20 +1754,21 @@ func (s *Server) formEdit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.renderEntityForm(w, r, "object", map[string]any{
-		"Entity":        entity,
-		"IsNew":         false,
-		"Values":        vals,
-		"RefOptions":    refOptions,
-		"EnumOptions":   enumOpts,
-		"TPRefOptions":  tpRefOpts,
-		"TPEnumLabels":  tpEnumLabelsEdit,
-		"TPEnumOrder":   s.buildTPEnumOrder(entity),
-		"TPRefMeta":     tpRefMeta(entity),
-		"TablePartRows": tpRows,
-		"ID":            id.String(),
-		"IsAdmin":       editIsAdmin,
-		"PrintForms":    s.reg.GetPrintForms(entity.Name),
-		"DSLPrintForms": s.reg.GetDSLPrintForms(entity.Name),
+		"Entity":           entity,
+		"IsNew":            false,
+		"Values":           vals,
+		"DeadlineInstants": instants,
+		"RefOptions":       refOptions,
+		"EnumOptions":      enumOpts,
+		"TPRefOptions":     tpRefOpts,
+		"TPEnumLabels":     tpEnumLabelsEdit,
+		"TPEnumOrder":      s.buildTPEnumOrder(entity),
+		"TPRefMeta":        tpRefMeta(entity),
+		"TablePartRows":    tpRows,
+		"ID":               id.String(),
+		"IsAdmin":          editIsAdmin,
+		"PrintForms":       s.reg.GetPrintForms(entity.Name),
+		"DSLPrintForms":    s.reg.GetDSLPrintForms(entity.Name),
 		// AllPrintForms — единый список форм всех видов (план 64, этап 3);
 		// кнопка «Печать ▾» рисуется одним циклом по нему.
 		"AllPrintForms":      s.reg.GetAllPrintForms(entity.Name),

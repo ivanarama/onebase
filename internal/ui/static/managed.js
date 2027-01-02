@@ -5466,10 +5466,40 @@ function obDeadlineState(raw, warnMinutes, now) {
   if (left <= warnMinutes * 60000) return "soon";
   return "";
 }
+// datetime-local omits the zone and browsers strip zero seconds. Keep the
+// original instant (including the DST fold) only while the wall time matches.
+function obDeadlineValue(inp) {
+  var value = inp.value;
+  var original = inp.getAttribute("data-ob-instant");
+  if (original === null || !value) return value;
+  function wall(v) { return (v || "").replace(/(T[0-9]{2}:[0-9]{2}):00$/, "$1"); }
+  if (wall(value) === wall(inp.defaultValue)) return original;
+  var previous = inp.obDeadlineLookup;
+  if (previous && previous.value === value) return previous.instant;
+  // Resolve edits with the server's local zone rules, once per changed value.
+  var lookup = {value: value, instant: ""};
+  inp.obDeadlineLookup = lookup;
+  fetch("/ui/_deadline-instant", {
+    method: "POST", credentials: "same-origin",
+    headers: {"Content-Type": "application/x-www-form-urlencoded"},
+    body: "value=" + encodeURIComponent(value)
+  }).then(function (response) {
+    if (!response.ok) throw new Error("deadline");
+    return response.json();
+  }).then(function (instant) {
+    if (inp.obDeadlineLookup !== lookup) return;
+    lookup.instant = instant;
+    if (inp.value === value) obDeadlineTick();
+  }).catch(function () {
+    // Retry on the next timer tick, never guess the browser offset.
+    if (inp.obDeadlineLookup === lookup) inp.obDeadlineLookup = null;
+  });
+  return "";
+}
 function obDeadlineTick() {
   var now = new Date();
   document.querySelectorAll("input[data-ob-deadline]").forEach(function (inp) {
-    var state = obDeadlineState(inp.value, parseFloat(inp.getAttribute("data-ob-deadline")) || 0, now);
+    var state = obDeadlineState(obDeadlineValue(inp), parseFloat(inp.getAttribute("data-ob-deadline")) || 0, now);
     inp.classList.toggle("ob-deadline-soon", state === "soon");
     inp.classList.toggle("ob-deadline-over", state === "over");
   });

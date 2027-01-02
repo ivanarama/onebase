@@ -38,12 +38,12 @@ test('пустое или нечитаемое значение подсветк
 // Execute the actual DOM startup, timer and input handlers with a fixed browser
 // timezone. A parser-only assertion cannot prove that rendered controls update.
 process.env.TZ = 'Europe/Belgrade';
-function runtime(value) {
+function runtime(value, instant = null, fetch) {
   let now = new Date('2026-10-21T15:00:00Z');
   const classes = new Set();
   const input = {
-    value,
-    getAttribute: name => name === 'data-ob-deadline' ? '30' : null,
+    value, defaultValue: value,
+    getAttribute: name => name === 'data-ob-deadline' ? '30' : instant,
     hasAttribute: name => name === 'data-ob-deadline',
     classList: {toggle(name, on) { if (on) classes.add(name); else classes.delete(name); }}
   };
@@ -52,7 +52,7 @@ function runtime(value) {
     constructor(...args) { super(...(args.length ? args : [now.getTime()])); }
   }
   const browser = {
-    Date: BrowserDate,
+    fetch, Date: BrowserDate,
     window: {},
     document: {
       querySelectorAll(selector) { assert.equal(selector, 'input[data-ob-deadline]'); return [input]; },
@@ -115,4 +115,37 @@ test('DOM accepts leap days, seconds and fractional ISO seconds', () => {
   assert.deepEqual(page.state(), ['ob-deadline-soon']);
   page.tick('2028-02-29T16:00:01Z');
   assert.deepEqual(page.state(), ['ob-deadline-over']);
+});
+
+test('date deadlines retain the instant across zones and discard stale edits', async () => {
+  const previous = process.env.TZ;
+  try {
+    for (const zone of ['UTC', 'Europe/Belgrade', 'America/New_York']) {
+      process.env.TZ = zone;
+      const pending = [];
+      const page = runtime('2026-10-21T18:20:00', '2026-10-21T15:20:00Z',
+        (url, options) => new Promise(resolve => {
+          assert.equal(url, '/ui/_deadline-instant');
+          pending.push({body: options.body, resolve});
+        }));
+      assert.deepEqual(page.state(), ['ob-deadline-soon']);
+      page.enter('2026-10-21T18:20');
+      assert.equal(pending.length, 0);
+      page.enter('2026-10-21T18:40');
+      assert.deepEqual(page.state(), []);
+      page.enter('2026-10-21T17:40');
+      assert.equal(pending[1].body, 'value=2026-10-21T17%3A40');
+      pending[1].resolve({ok: true, json: () => '2026-10-21T14:40:00Z'});
+      await new Promise(setImmediate);
+      assert.deepEqual(page.state(), ['ob-deadline-over']);
+      pending[0].resolve({ok: true, json: () => '2026-10-21T15:40:00Z'});
+      await new Promise(setImmediate);
+      assert.deepEqual(page.state(), ['ob-deadline-over']);
+      page.enter('');
+      assert.deepEqual(page.state(), []);
+      assert.deepEqual(runtime('0001-01-01T03:00', '').state(), []);
+    }
+  } finally {
+    process.env.TZ = previous;
+  }
 });
