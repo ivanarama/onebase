@@ -40,6 +40,55 @@ func layoutTestEntity(el *metadata.FormElement) *metadata.Entity {
 	return ent
 }
 
+func TestManagedGroup_FormHandlerUsesExplicitBorderColor(t *testing.T) {
+	ent := layoutTestEntity(&metadata.FormElement{Kind: metadata.FormElementGroupBox, Name: "Обычная"})
+	ent.Forms[0].Elements = append(ent.Forms[0].Elements,
+		&metadata.FormElement{Kind: metadata.FormElementGroupBox, Name: "Акцент", BorderColor: "#586c83"},
+		&metadata.FormElement{Kind: metadata.FormElementGroupBox, Name: "НекорректныйЦвет", BorderColor: "red;display:none"},
+	)
+	s, ctx := newSubmitTestServer(t, []*metadata.Entity{ent})
+	req := httptest.NewRequest("GET", "/ui/catalog/клиент/new", nil)
+	rctx := chi.NewRouteContext()
+	rctx.URLParams.Add("entity", "клиент")
+	rec := httptest.NewRecorder()
+	s.form(rec, req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx)))
+	if rec.Code != 200 {
+		t.Fatalf("форма не открылась: %d", rec.Code)
+	}
+	doc, err := html.Parse(rec.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	styles := map[string]string{}
+	for node := range doc.Descendants() {
+		if node.Type != html.ElementNode || node.Data != "fieldset" {
+			continue
+		}
+		var name, style string
+		for _, attr := range node.Attr {
+			switch attr.Key {
+			case "data-ob-el":
+				name = attr.Val
+			case "style":
+				style = attr.Val
+			}
+		}
+		if name != "" {
+			styles[name] = style
+		}
+	}
+	const standard = "border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:14px;"
+	for name, want := range map[string]string{
+		"Обычная":          standard,
+		"Акцент":           standard + "border-color:#586c83;",
+		"НекорректныйЦвет": standard,
+	} {
+		if got := styles[name]; got != want {
+			t.Errorf("стиль группы %s: получен %q, ожидался %q", name, got, want)
+		}
+	}
+}
+
 // Карточка, открытая штатным обработчиком: ширина и выравнивание доезжают до
 // разметки. До #1185 в HTML не было ни одного следа этих ключей.
 func TestManagedLayout_FormHandlerAppliesSizeAndAlign(t *testing.T) {

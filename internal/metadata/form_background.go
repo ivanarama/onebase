@@ -25,6 +25,17 @@ func FormElementSupportsBackground(kind FormElementType) bool {
 	return kind == FormElementGroupBox || kind == FormElementPages || kind == FormElementButton
 }
 
+// FormGroupBorderColorCSS возвращает CSS цвета рамки группы после проверки значения.
+func FormGroupBorderColorCSS(el *FormElement) string {
+	if el == nil || el.Kind != FormElementGroupBox {
+		return ""
+	}
+	if color := csssafe.Color(el.BorderColor); color != "" {
+		return "border-color:" + color + ";"
+	}
+	return ""
+}
+
 // FormTableHeaderColors — классы и CSS-переменные контейнера таблицы
 // ТабличнаяЧасть для фона и границы шапки (header_background /
 // header_border_color): SlickGrid, простая таблица и таблица значений.
