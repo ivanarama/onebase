@@ -272,7 +272,8 @@ func (db *DB) PreviewCatalogMerge(ctx context.Context, src CatalogMergeSources, 
 		p.Sites = append(p.Sites, MergeSite{s.ReferenceSite, len(rows), rows})
 		ids = append(ids, rows)
 	}
-	if err := db.mergeKeys(ctx, p, e, sources, replacements, overrides); err != nil {
+	keys, err := db.mergeKeys(ctx, p, e, sources, replacements, overrides)
+	if err != nil {
 		return nil, err
 	}
 	p.CanExecute = len(p.Conflicts) == 0
@@ -281,7 +282,7 @@ func (db *DB) PreviewCatalogMerge(ctx context.Context, src CatalogMergeSources, 
 			p.CanExecute = false
 		}
 	}
-	data, err := json.Marshal([]any{"catalog-preview-v1", name, p, ids, schema, e.Fields, e.Indexes})
+	data, err := json.Marshal([]any{"catalog-preview-v1", name, p, ids, schema, e.Fields, e.Indexes, keys})
 	if err != nil {
 		return nil, err
 	}
@@ -357,9 +358,15 @@ func (db *DB) mergeOwned(ctx context.Context, e *metadata.Entity, p *CatalogMerg
 	return nil
 }
 
+type mergeKey struct {
+	Kind    string
+	Table   string
+	Columns []string
+}
+
 // Project all columns of one future key together. Two changed rows can
 // collide even when neither key currently contains the target alone.
-func (db *DB) mergeKeys(ctx context.Context, p *CatalogMergePreview, e *metadata.Entity, sources []referenceSource, refs map[string]map[string]bool, overrides map[string]any) error {
+func (db *DB) mergeKeys(ctx context.Context, p *CatalogMergePreview, e *metadata.Entity, sources []referenceSource, refs map[string]map[string]bool, overrides map[string]any) ([]mergeKey, error) {
 	tables := map[string]*metadata.Entity{metadata.TableName(e.Name): e}
 	info := map[string][]string{}
 	for _, s := range sources {
@@ -412,30 +419,42 @@ func (db *DB) mergeKeys(ctx context.Context, p *CatalogMergePreview, e *metadata
 		}
 		return nil
 	}
+	var keys []mergeKey
 	for table, obj := range tables {
-		for _, idx := range obj.Indexes {
-			if !idx.Unique {
-				continue
-			}
-			key, err := entityIndexColumns(obj, idx)
-			if err != nil {
-				return err
-			}
-			if err = check(table, "unique", key); err != nil {
-				return err
+		indexes, err := desiredEntityIndexes(obj)
+		if err != nil {
+			return nil, err
+		}
+		for _, idx := range indexes {
+			if idx.Unique {
+				keys = append(keys, mergeKey{"unique", table, idx.Columns})
 			}
 		}
 	}
 	for table, key := range info {
-		if err := check(table, "info_pk", key); err != nil {
-			return err
+		keys = append(keys, mergeKey{"info_pk", table, key})
+	}
+	// Use the same ordered keys for collision checks and the schema fingerprint.
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := keys[i], keys[j]
+		if a.Kind != b.Kind {
+			return a.Kind < b.Kind
+		}
+		if a.Table != b.Table {
+			return a.Table < b.Table
+		}
+		return strings.Join(a.Columns, ",") < strings.Join(b.Columns, ",")
+	})
+	for _, k := range keys {
+		if err := check(k.Table, k.Kind, k.Columns); err != nil {
+			return nil, err
 		}
 	}
 	sort.Slice(p.Conflicts, func(i, j int) bool {
 		a, b := p.Conflicts[i], p.Conflicts[j]
 		return a.Kind+"."+a.Object+"."+strings.Join(a.Key, ",") < b.Kind+"."+b.Object+"."+strings.Join(b.Key, ",")
 	})
-	return nil
+	return keys, nil
 }
 
 func (db *DB) verifyMergePK(ctx context.Context, table string, expected []string) error {

@@ -129,3 +129,53 @@ func mergeSnapshot(t *testing.T, db *storage.DB, tables []string) map[string][]s
 	}
 	return out
 }
+
+func TestPreviewCatalogMergeKeysMatrix(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		cat := uniqueCatalog("Items", true)
+		ref := graphRef("Item", cat.Name)
+		other := &metadata.Entity{Name: "Other", Kind: metadata.KindCatalog, Fields: []metadata.Field{ref}}
+		src := graphSources{entities: []*metadata.Entity{cat, other}}
+		graphMust(t, db.Migrate(ctx, src.entities))
+		for i, code := range []string{"A", "B", "C"} {
+			graphMust(t, db.Upsert(ctx, cat.Name, graphID(i+1), map[string]any{metadata.StandardCodeField: code}, cat))
+		}
+		req := storage.CatalogMergeRequest{Target: graphID(1), Duplicate: graphID(2), TargetVersion: 1, DuplicateVersion: 1}
+		preview := func() *storage.CatalogMergePreview {
+			t.Helper()
+			p, err := db.PreviewCatalogMerge(ctx, src, cat.Name, req, nil)
+			graphMust(t, err)
+			return p
+		}
+		req.Resolution = map[string]storage.MergeResolution{metadata.StandardCodeField: {Use: "value", Value: "C"}}
+		if p := preview(); p.CanExecute || len(p.Conflicts) != 1 || p.Conflicts[0].Kind != "unique" {
+			t.Errorf("occupied code C: %+v", p)
+		}
+		req.Resolution = nil
+		graphMust(t, db.Upsert(ctx, other.Name, graphID(4), map[string]any{ref.Name: req.Duplicate}, other))
+		before := preview()
+		other.Indexes = []metadata.IndexSpec{{Unique: true, Fields: []string{ref.Name}}}
+		graphMust(t, db.Migrate(ctx, src.entities))
+		after := preview()
+		if !before.CanExecute || !after.CanExecute || before.Hash == after.Hash || after.Hash != preview().Hash {
+			t.Errorf("referencing index migration: before=%+v after=%+v", before, after)
+		}
+
+		cat.Fields = append(cat.Fields, graphString("Org"))
+		cat.Numerator.Scope = "Org"
+		graphMust(t, db.Migrate(ctx, src.entities))
+		for i, org := range []string{"X", "Y"} {
+			graphMust(t, db.Upsert(ctx, cat.Name, graphID(5+i), map[string]any{"Org": org, metadata.StandardCodeField: org}, cat))
+		}
+		req.Target = graphID(5)
+		req.Resolution = map[string]storage.MergeResolution{metadata.StandardCodeField: {Use: "value", Value: "Y"}}
+		if !preview().CanExecute {
+			t.Fatal("same code in another scope must be allowed")
+		}
+		req.Resolution["Org"] = storage.MergeResolution{Use: "value", Value: "Y"}
+		if p := preview(); p.CanExecute || len(p.Conflicts) != 1 || len(p.Conflicts[0].Key) != 2 {
+			t.Fatalf("scoped code conflict: %+v", p)
+		}
+	})
+}
