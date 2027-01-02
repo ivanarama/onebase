@@ -19,6 +19,8 @@ var deployCmd = &cobra.Command{ //nolint:gosec // G101: это не секрет
 	Long: `Deploy loads a local project folder into PostgreSQL so the server
 can run in database mode without needing the project files on disk.
 
+Set DATABASE_URL or pass --db to select the target database.
+
 Steps performed:
   1. Create the database if it does not exist
   2. Create platform schema (_onebase_config, _users, _sessions, ...)
@@ -28,21 +30,23 @@ Steps performed:
 
 After deploy, start the server with:
   onebase run --config-source database --db <DSN> --port <PORT>`,
-	Example: `  onebase deploy --project ./myapp --db "postgres://user:pass@server/mydb?sslmode=disable" --message "release 1.4.0"`,
+	Example: `  onebase deploy --project ./myapp --message "release 1.4.0"`,
 	RunE:    runDeploy,
 }
 
 func init() {
 	deployCmd.Flags().String("project", ".", "path to local project directory")
-	deployCmd.Flags().String("db", "", "PostgreSQL connection string (required)")
+	deployCmd.Flags().String("db", "", "PostgreSQL connection string (overrides DATABASE_URL env)")
 	deployCmd.Flags().String("message", "", "configuration version message for this release")
-	_ = deployCmd.MarkFlagRequired("db")
 }
 
 func runDeploy(cmd *cobra.Command, _ []string) error {
 	dir, _ := cmd.Flags().GetString("project")
 	messageFlag, _ := cmd.Flags().GetString("message")
-	dsn := dsnFromFlags(cmd)
+	dsn := explicitDSN(cmd)
+	if strings.TrimSpace(dsn) == "" {
+		return fmt.Errorf("для deploy укажите --db или задайте переменную окружения DATABASE_URL")
+	}
 	ctx := context.Background()
 
 	appCfg, err := project.LoadConfig(dir)
@@ -114,11 +118,15 @@ func runDeploy(cmd *cobra.Command, _ []string) error {
 	outln("✓ Деплой завершён успешно!")
 	outln("")
 	outf("  Приложение: %s\n", appName)
-	outf("  База данных: %s\n", dsn)
 	outf("  Версия конфигурации: %s (%s)\n", version.ID, version.Message)
 	outln("")
 	outln("Запустите сервер командой:")
-	outf("  onebase run --config-source database --db \"%s\" --port 8080\n", dsn)
+	// Не выводим строку подключения: она может содержать пароль.
+	if dbFlag, _ := cmd.Flags().GetString("db"); dbFlag != "" {
+		outln("  onebase run --config-source database --db <DSN> --port 8080")
+	} else {
+		outln("  onebase run --config-source database --port 8080")
+	}
 	return nil
 }
 
