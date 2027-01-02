@@ -190,6 +190,37 @@ func canonicalRef(ref, repo string) string {
 	return parts[0] + "#" + n
 }
 
+// quotedFenceEnd accepts only an isolated, single-level quote. Never search
+// past a possible earlier closer: a later matching fence could open new code.
+func quotedFenceEnd(lines []string, start int, marker string) int {
+	if start > 0 && strings.Trim(lines[start-1], " \t") != "" {
+		return -1
+	}
+	if strings.ContainsRune(lines[start], '\r') || !strings.HasPrefix(lines[start], "> "+marker) {
+		return -1
+	}
+	for i := start + 1; i < len(lines); i++ {
+		content, ok := strings.CutPrefix(lines[i], "> ")
+		if (!ok && lines[i] != ">") || strings.ContainsRune(content, '\r') {
+			return -1
+		}
+		text := strings.Trim(content, " \t")
+		if strings.HasPrefix(text, ">") {
+			return -1
+		}
+		if strings.HasPrefix(text, "~~~") || strings.HasPrefix(text, "```") {
+			if strings.TrimRight(content, " \t") != marker {
+				return -1
+			}
+			if i+1 < len(lines) && lines[i+1] != "" && !declarationRE.MatchString(lines[i+1]) {
+				return -1
+			}
+			return i
+		}
+	}
+	return -1
+}
+
 // Deliberately accept only plain, whole-line declarations. The scanner is
 // conservative around nested fences and HTML: uncertainty cannot authorize a
 // closure. It never strips markup and joins fragments into a declaration.
@@ -202,7 +233,9 @@ func declarations(body, repo string) map[string]bool {
 	var rawTags []string
 	inTag := false
 	var tagQuote byte
-	for _, line := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
+	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	for pos := 0; pos < len(lines); pos++ {
+		line := lines[pos]
 		trimmed := strings.TrimSpace(line)
 		if fence != 0 {
 			closing := strings.TrimLeft(line, " ")
@@ -217,12 +250,14 @@ func declarations(body, repo string) map[string]bool {
 		if !inComment && !inHTML && htmlEnd == "" && len(rawTags) == 0 && spanLen == 0 && len(candidate) > 0 && (candidate[0] == '`' || candidate[0] == '~') {
 			n := runLength(candidate, candidate[0])
 			if n >= 3 && (candidate[0] != '`' || !strings.Contains(candidate[n:], "`")) {
-				// Indented fences may continue a list; container fences can
-				// end with their container. Without a container parser, a later
-				// top-level opener is not a safe closer. Keep only earlier
-				// declarations rather than authorize text in a later code block.
 				if candidate != strings.TrimRight(line, " \t") {
-					return result
+					// Lists, indentation and ambiguous quote boundaries stop the scan.
+					end := quotedFenceEnd(lines, pos, candidate[:n])
+					if end < 0 {
+						return result
+					}
+					pos = end
+					continue
 				}
 				fence, fenceLen = candidate[0], n
 				continue
