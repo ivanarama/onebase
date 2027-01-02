@@ -165,3 +165,29 @@ func mustWrite(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestCheckDirBlockedHelpLinks(t *testing.T) {
+	dir := t.TempDir()
+	help := filepath.Join(dir, "docs", "help")
+	if err := os.MkdirAll(help, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"index.yaml": "title: Help\nchapters:\n  - id: calls\n    title: Calls\n    file: calls.md\n",
+		"calls.md":   "[call](tel:+123) <ms-settings:privacy> [mail](mailto:a@example.org) [here](#here)",
+	} {
+		if err := os.WriteFile(filepath.Join(help, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	issues, warnings := CheckDir(dir)
+	if len(issues) != 0 || len(warnings) != 2 {
+		t.Fatalf("issues %v, warnings %v", issues, warnings)
+	}
+	for i, dest := range []string{"tel:+123", "ms-settings:privacy"} {
+		w := warnings[i]
+		if w.Code != "help.warning" || !strings.Contains(w.Message, "calls.md") || !strings.Contains(w.Message, dest) {
+			t.Errorf("missing diagnostic for %s: %+v", dest, w)
+		}
+	}
+}
