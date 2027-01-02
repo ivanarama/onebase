@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/ivantit66/onebase/internal/dsl/ast"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/entityservice"
@@ -534,5 +536,81 @@ func TestDSLMarkForDeletion_RunsUnpostHook(t *testing.T) {
 	}
 	if !asBool(row["posted"]) || asBool(row["deletion_mark"]) {
 		t.Fatalf("документ должен остаться проведённым и непомеченным: posted=%v deletion_mark=%v", row["posted"], row["deletion_mark"])
+	}
+}
+
+func TestListActionsKeepFiltersAndAuditMark(t *testing.T) {
+	ctx, db, s, dp, doc := newPostingDoc(t)
+	s.cfg = Config{AppName: "test"}
+	if err := db.EnsureAuditSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	obj := postOne(t, dp).obj
+	query := url.Values{"q": {"Авито_2"}, "f.Номер.eq": {"123"}, "page": {"2"}}
+	list := (&url.URL{Path: listURL(doc), RawQuery: query.Encode()}).RequestURI()
+	card := (&url.URL{Path: listURL(doc) + "/" + obj.ID.String()}).RequestURI()
+	router := chi.NewRouter()
+	s.Mount(router)
+	request := func(method, path, referer string, values url.Values, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(values.Encode()))
+		r.Header.Set("Referer", referer)
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r = r.WithContext(storage.WithAuditUser(r.Context(), "", "list-user"))
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s: статус %d, ожидался %d; %s", method, path, w.Code, want, w.Body.String())
+		}
+		return w
+	}
+	form := request(http.MethodGet, card, "http://example.com"+list, nil, http.StatusOK)
+	if !strings.Contains(form.Body.String(), `href="`+html.EscapeString(list)+`" data-ob-close-tab`) {
+		t.Fatalf("в карточке отсутствует ссылка для закрытия: %s", list)
+	}
+	cardWithList := card + "?" + url.Values{listReturnParam: {list}}.Encode()
+	values := url.Values{"Номер": {"123"}, "tp.Товары.0.Номенклатура": {"Тумбочка"}, "tp.Товары.0.Количество": {"1"}}
+	saved := request(http.MethodPost, cardWithList, "http://example.com"+cardWithList, values, http.StatusSeeOther)
+	savedURL, err := url.Parse(saved.Header().Get("Location"))
+	if err != nil || savedURL.Query().Get(listReturnParam) != list {
+		t.Fatalf("сохранение потеряло отбор: %v, %v", savedURL, err)
+	}
+	values.Set("_action", "post_and_close")
+	closed := request(http.MethodPost, savedURL.RequestURI(), "", values, http.StatusSeeOther)
+	if got := closed.Header().Get("Location"); got != list {
+		t.Fatalf("проведение и закрытие: переход %q, ожидался %q", got, list)
+	}
+	for _, mark := range []string{"1", "1", "0"} {
+		response := request(http.MethodPost, card+"/delete?mark="+mark, "http://example.com"+list, nil, http.StatusSeeOther)
+		if got := response.Header().Get("Location"); got != list {
+			t.Fatalf("пометка %s: переход %q, ожидался %q", mark, got, list)
+		}
+	}
+	entries, err := db.AuditByRecord(ctx, doc.Name, obj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marks := map[[2]any]int{}
+	for _, entry := range entries {
+		if entry.Action != "update" || entry.Field != "deletion_mark" {
+			continue
+		}
+		if entry.UserLogin != "list-user" {
+			t.Fatalf("автор записи аудита: %q", entry.UserLogin)
+		}
+		marks[[2]any{entry.OldValue, entry.NewValue}]++
+	}
+	if len(marks) != 2 || marks[[2]any{true, false}] != 1 || marks[[2]any{false, true}] != 1 {
+		t.Fatalf("аудит пометки и снятия: %v", marks)
+	}
+}
+
+func TestListReturnRejectsOtherDestinations(t *testing.T) {
+	entity := &metadata.Entity{Name: "Товар", Kind: metadata.KindCatalog}
+	for _, candidate := range []string{"https://example.com" + listURL(entity), "//elsewhere.test" + listURL(entity), "/ui/document/Документ", listURL(entity) + "/.."} {
+		r := httptest.NewRequest(http.MethodGet, "/?"+url.Values{listReturnParam: {candidate}}.Encode(), nil)
+		if got := listActionReturnURL(r, entity); got != listURL(entity) {
+			t.Errorf("адрес %q принят: %q", candidate, got)
+		}
 	}
 }
