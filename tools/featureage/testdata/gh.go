@@ -17,6 +17,11 @@ func main() {
 		if os.Getenv("FEATUREAGE_TEST_MOVE_CATALOG") != "1" || os.Rename("remove-during-lookup.md", "moved.md") != nil {
 			os.Exit(2)
 		}
+	case "7":
+		revision := os.Getenv("FEATUREAGE_TEST_REVISION")
+		if revision == "" || os.WriteFile("edit-during-lookup.md", []byte(revision), 0600) != nil {
+			os.Exit(2)
+		}
 	case "3":
 		state = "open"
 	case "4":

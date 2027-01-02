@@ -21,9 +21,11 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -106,7 +108,7 @@ func main() {
 		fmt.Println("\nничего не изменено; чтобы применить: go run ./tools/featureage -apply")
 		return
 	}
-	if err := writeCatalog(*path, updated); err != nil {
+	if err := writeCatalog(*path, raw, updated); err != nil {
 		fmt.Fprintf(os.Stderr, "featureage: запись %s: %v\n", *path, err)
 		os.Exit(2)
 	}
@@ -205,7 +207,7 @@ func bodyIsEmpty(body string) bool {
 
 // writeCatalog updates only an existing file. Preserve its permissions and
 // never recreate a catalog deleted while issue lookups were in progress.
-func writeCatalog(path, updated string) error {
+func writeCatalog(path string, original []byte, updated string) (err error) {
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return err
@@ -215,10 +217,22 @@ func writeCatalog(path, updated string) error {
 		return err
 	}
 	defer func() { _ = dir.Close() }()
-	f, err := dir.OpenFile(filepath.Base(resolved), os.O_WRONLY|os.O_TRUNC, 0)
+	f, err := dir.OpenFile(filepath.Base(resolved), os.O_RDWR, 0)
 	if err != nil {
 		return err
 	}
-	_, writeErr := f.WriteString(updated)
-	return errors.Join(writeErr, f.Close())
+	defer func() { err = errors.Join(err, f.Close()) }()
+
+	// Issue lookups can take long enough for an editor to save a new revision.
+	current, err := io.ReadAll(f)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(current, original) {
+		return errors.New("каталог изменился после чтения, повторите команду")
+	}
+	if _, err := f.WriteAt([]byte(updated), 0); err != nil {
+		return err
+	}
+	return f.Truncate(int64(len(updated)))
 }
