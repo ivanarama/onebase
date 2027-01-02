@@ -52,7 +52,8 @@ func run(t *testing.T) (string, []verdict, int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return process(doc, now, 6)
+	out, ripe, skipped := process(doc, now, 6, func(string) string { return "open" })
+	return out, ripe, len(skipped)
 }
 
 func TestProcess_RipeSectionBecomesStable(t *testing.T) {

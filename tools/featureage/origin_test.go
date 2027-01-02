@@ -4,17 +4,40 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
+// Each test owns the executable and the optional, offline gh stand-in.
+func buildTestCLI(t *testing.T, dir string, fakeGH bool) func(...string) ([]byte, error) {
+	t.Helper()
+	suffix := ""
+	if runtime.GOOS == "windows" {
+		suffix = ".exe"
+	}
+	binary := filepath.Join(dir, "featureage"+suffix)
+	build := func(name, src string) {
+		t.Helper()
+		//nolint:gosec // G204: the output executable is inside the private test directory.
+		if out, err := exec.Command("go", "build", "-o", name, src).CombinedOutput(); err != nil {
+			t.Fatalf("build %s: %v\n%s", src, err, out)
+		}
+	}
+	build(binary, ".")
+	if fakeGH {
+		build(filepath.Join(dir, "gh"+suffix), "./testdata/gh.go")
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+	return func(args ...string) ([]byte, error) {
+		//nolint:gosec // G204: executable built from this package by the test.
+		return exec.Command(binary, args...).CombinedOutput()
+	}
+}
+
 func TestFeatureageCLIUsesFirstParentForProvenance(t *testing.T) {
 	temp := t.TempDir()
-	binary := filepath.Join(temp, "featureage.exe")
-	//nolint:gosec // G204: the output executable is inside the private test directory.
-	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
+	run := buildTestCLI(t, temp, false)
 	dir := filepath.Join(temp, "source")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -58,9 +81,7 @@ func TestFeatureageCLIUsesFirstParentForProvenance(t *testing.T) {
 	if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	//nolint:gosec // G204: executable built from this package by the test.
-	cmd := exec.Command(binary, "-file", path, "-now", "2026-11-29")
-	out, err := cmd.CombinedOutput()
+	out, err := run("-file", path, "-now", "2026-11-29")
 	if err != nil {
 		t.Fatalf("featureage: %v\n%s", err, out)
 	}
