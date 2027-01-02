@@ -114,6 +114,11 @@ func RunFullWithOptions(dir string, opts Options) Result {
 			issues = append(issues, CheckModuleQueries(proj, validate)...)
 			closeDB()
 		} else {
+			issues = append(issues, Issue{
+				Kind:    "Схема базы данных",
+				Code:    "schema.build",
+				Message: "Не удалось создать временную схему SQLite: " + derr.Error(),
+			})
 			issues = append(issues, CheckModuleQueries(proj, nil)...)
 		}
 		proj.Close()

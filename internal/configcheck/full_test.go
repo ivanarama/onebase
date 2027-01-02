@@ -116,3 +116,23 @@ func TestRunFullReportsMalformedRole(t *testing.T) {
 	}
 	t.Fatalf("malformed role was not reported: %+v", res.Issues)
 }
+
+func TestRunFullReportsSchemaBuildFailure(t *testing.T) {
+	dir := t.TempDir()
+	mkFile(t, filepath.Join(dir, "config", "app.yaml"), "name: Demo\nattachments:\n  storage_type: onebase_attachments\n")
+	mkFile(t, filepath.Join(dir, "documents", "order.yaml"), "name: Order\nfields: [{name: Memo, type: string}]\n")
+	res := RunFull(dir)
+	if res.OK || res.Total != 1 || len(res.Issues) != 1 {
+		t.Fatalf("expected one schema error, got %+v", res)
+	}
+	issue := res.Issues[0]
+	if issue.Code != "schema.build" || !strings.Contains(strings.ToLower(issue.Message), "order") {
+		t.Fatalf("missing schema diagnostic: %+v", issue)
+	}
+	for _, warning := range res.Warnings {
+		if warning.Code == "config.deprecated-key" {
+			return
+		}
+	}
+	t.Fatalf("independent warning missing: %+v", res.Warnings)
+}
