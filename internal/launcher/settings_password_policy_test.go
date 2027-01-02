@@ -312,6 +312,28 @@ func TestSettingsPasswordPolicyLocalizesNewControls(t *testing.T) {
 	}
 }
 
+func TestSettingsFormOpenModeLockLanguages(t *testing.T) {
+	saved := launcherBundle
+	t.Cleanup(func() { launcherBundle = saved })
+	bundle, err := i18n.Load(i18n.EmbeddedLocales, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	launcherBundle = bundle
+	_, _, _, settingsHTML, _ := policyBase(t, "form-mode-lock-lang")
+	for _, tc := range []struct{ lang, label, hint string }{
+		{"en", "Lock the form opening mode for all users", "Personal preferences no longer apply, and the Tabs/Pages switch is hidden. Only an administrator can change the mode selected above."},
+		{"ru", "Закрепить режим: пользователи не меняют его", "Личные настройки режима перестают действовать, переключатель «Вкладки/Страницы» у пользователей скрыт. Режим выше меняет только администратор."},
+	} {
+		body := settingsHTML(tc.lang)
+		for _, want := range []string{`id="st-formlock"`, tc.label, tc.hint} {
+			if !strings.Contains(body, want) {
+				t.Errorf("Accept-Language %s: missing %q", tc.lang, want)
+			}
+		}
+	}
+}
+
 // Флажок «Закрепить режим» в «Параметрах базы»: сохраняется публичной точкой
 // входа конфигуратора, отображается на странице, снимается тем же путём.
 func TestSettingsFormOpenModeLock(t *testing.T) {

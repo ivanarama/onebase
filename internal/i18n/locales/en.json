@@ -859,6 +859,8 @@
   "Редактируйте файлы напрямую. Сервер перезагружает конфигурацию автоматически.": "Edit files directly. The server reloads the configuration automatically.",
   "Режим": "Mode",
   "Режим открытия форм": "Form opening mode",
+  "Закрепить режим: пользователи не меняют его": "Lock the form opening mode for all users",
+  "Личные настройки режима перестают действовать, переключатель «Вкладки/Страницы» у пользователей скрыт. Режим выше меняет только администратор.": "Personal preferences no longer apply, and the Tabs/Pages switch is hidden. Only an administrator can change the mode selected above.",
   "Резервное копирование и восстановление базы данных": "Database backup and restore",
   "Результат": "Result",
   "Реквизит активности «%s» должен иметь тип bool": "Activity attribute \"%s\" must have type bool",
