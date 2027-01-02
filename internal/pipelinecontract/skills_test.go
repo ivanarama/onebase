@@ -3716,6 +3716,42 @@ func TestEarlyIssueHandoffUsesDecisionGateBeforeBranchClaim(t *testing.T) {
 	}
 }
 
+func TestAnsweredScopeHandoffRequiresFreshElection(t *testing.T) {
+	body, err := os.ReadFile("../../.claude/skills/fix-approved/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	skill := strings.ReplaceAll(string(body), "\r\n", "\n")
+	gate := strings.Index(skill, "Сначала проверь узкое исключение")
+	recovery := strings.Index(skill, "До обычного выбора работы ищи")
+	_, rule, found := strings.Cut(skill, "**Ответ владельца после вопроса о границах работы.**")
+	if gate < 0 || recovery < gate || !found {
+		t.Fatal("check for an explicit owner answer before starting recovery")
+	}
+	rule = strings.Join(strings.Fields(rule), " ")
+	for _, required := range []string{
+		"двух одинаковых GraphQL timeline", "deletion/edit fence", "пересчёт обоих digest",
+		"reason=scope", "labels=approved,needs-decision", "действительное исходное решение",
+		"старше 30 минут", "других claim, lease и done нет", "ровно два комментария",
+		"точным marker этого claim", "author_association=OWNER", "без правок",
+		"issues/<N>#issuecomment-<question-id>", "Возвращаю #<N> в FIX", "Цитата, отрицание",
+		"Дважды прочитай все страницы REST issue events", "по обе стороны пары GraphQL timeline",
+		"Первым событием после watermark", "unlabeled needs-decision", "строго после ответа",
+		"только два варианта истории", "Только это событие", "ровно одна завершённая пауза владельца",
+		"`labeled hold`, затем `unlabeled hold`", "В обоих событиях actor — `ivanarama`",
+		"разные id и строго возрастающие времена", "Незакрытая пауза, другой actor, повторная пара",
+		"одинаковое время или любое постороннее событие запрещают новый выбор",
+		"Время последнего события совпадает с текущим updated_at",
+		"снимать его исполнителю запрещено", "оба id паузы",
+		"не публикуй done", "не бери старую lease", "не меняй метки", "отсутствие PR",
+		"новый issue-contract", "id события снятия метки", "Повтори сверку до захвата ветки",
+	} {
+		if !strings.Contains(rule, required) {
+			t.Errorf("missing answered handoff safeguard %q", required)
+		}
+	}
+}
+
 type modeledIssueHandoff struct {
 	canonicalRoot int
 	questionCount int
