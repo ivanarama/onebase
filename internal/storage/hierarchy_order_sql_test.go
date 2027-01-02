@@ -12,7 +12,10 @@ import (
 	"github.com/ivantit66/onebase/internal/storage"
 )
 
-func TestList_HierarchyIndexedLimitedSQL(t *testing.T) {
+// All six forms check returned codes and the executed ORDER BY and LIMIT.
+// Only ExcludeFolders and OnlyFolders without metadata OrderBy also check
+// the SQLite index order or PostgreSQL EXPLAIN success.
+func TestList_HierarchyOrderAndLimitSQL(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		ctx := context.Background()
 		ent := &metadata.Entity{Name: "HierarchyIndexed", Kind: metadata.KindCatalog, Hierarchical: true, Fields: []metadata.Field{{Name: "Code", Type: metadata.FieldTypeString}}}
@@ -85,12 +88,13 @@ func TestList_HierarchyIndexedLimitedSQL(t *testing.T) {
 					t.Errorf("redundant/missing folder sort: %s", order)
 				}
 				if !strings.Contains(order, col) || !strings.HasSuffix(sqlText, " LIMIT 3 OFFSET 0") {
-					t.Errorf("missing indexed key or LIMIT: %s", sqlText)
+					t.Errorf("missing order key or LIMIT: %s", sqlText)
 				}
-				// Explain the exact observed SQL with its real bound values. Assert
-				// structural properties, not a whole optimizer/version-specific plan.
-				if !tc.metadataOrder && !tc.foldersFirst {
-					if db.Dialect().Name() == "sqlite" {
+				if tc.metadataOrder || tc.foldersFirst {
+					return
+				}
+				if db.Dialect().Name() == "sqlite" {
+					t.Run("SQLiteIndexOrder", func(t *testing.T) {
 						plan, err := db.QueryAll(ctx, "EXPLAIN QUERY PLAN "+sqlText, args...)
 						if err != nil {
 							t.Fatal(err)
@@ -102,14 +106,15 @@ func TestList_HierarchyIndexedLimitedSQL(t *testing.T) {
 						if !strings.Contains(details, "hierarchy_code_idx") || strings.Contains(strings.ToUpper(details), "TEMP B-TREE") {
 							t.Errorf("List lost index order: %s", details)
 						}
-					} else {
-						// SQL assertions above are the stable optimization contract on PG;
-						// the optimizer may legitimately select a different scan by size.
+					})
+				} else {
+					// PostgreSQL may choose a different scan based on table size.
+					t.Run("PostgreSQLExplain", func(t *testing.T) {
 						plan, err := db.QueryAll(ctx, "EXPLAIN (FORMAT JSON) "+sqlText, args...)
 						if err != nil || len(plan) != 1 {
 							t.Fatalf("EXPLAIN: rows=%v err=%v", plan, err)
 						}
-					}
+					})
 				}
 			})
 		}
