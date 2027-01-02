@@ -108,15 +108,19 @@ type RefSources interface {
 // по несуществующей ссылке — остатки и обороты «висели» бы на пустом месте.
 func (db *DB) CheckRefs(ctx context.Context, entityName string, id uuid.UUID, src RefSources) ([]RefInfo, error) {
 	var refs []RefInfo
-	for _, s := range referenceSources(entityName, src) {
+	sources, err := referenceSources(entityName, src)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range sources {
 		var count int
 		if err := db.QueryRow(ctx,
-			fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s = %s", s.table, s.column, db.dialect.Placeholder(1)),
+			fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s = %s", s.Table, s.Column, db.dialect.Placeholder(1)),
 			idArg(db.dialect, id)).Scan(&count); err != nil {
-			return nil, fmt.Errorf("проверка ссылок %s.%s: %w", s.label, s.field.Name, err)
+			return nil, fmt.Errorf("проверка ссылок %s.%s: %w", s.label, s.Field, err)
 		}
 		if count > 0 {
-			refs = append(refs, RefInfo{EntityName: s.label, FieldName: s.field.Name, Count: count})
+			refs = append(refs, RefInfo{EntityName: s.label, FieldName: s.Field, Count: count})
 		}
 	}
 	return refs, nil

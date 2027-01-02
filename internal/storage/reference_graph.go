@@ -108,9 +108,13 @@ func referenceProjections(rootName string, src RefSources) ([]referenceProjectio
 	}
 	var out []referenceProjection
 	add := func(s referenceSource, node *metadata.Entity, direction, relation string) {
-		out = append(out, referenceProjection{s, ReferenceSourceKey{direction, s.kind, s.name, s.part, s.field.Name, node.Name}, node, relation})
+		out = append(out, referenceProjection{s, ReferenceSourceKey{direction, s.Kind, s.Owner, s.Part, s.Field, node.Name}, node, relation})
 	}
-	for _, s := range referenceSources(root.Name, src) {
+	sources, err := referenceSources(root.Name, src)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range sources {
 		if !s.navigable {
 			continue
 		}
@@ -134,7 +138,11 @@ func referenceProjections(rootName string, src RefSources) ([]referenceProjectio
 		if !referenceBasedOn(root, target.Name) {
 			continue
 		}
-		for _, s := range referenceSources(target.Name, src) {
+		sources, err := referenceSources(target.Name, src)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range sources {
 			if s.entity != nil && s.entity.Name == root.Name {
 				add(s, target, "basis", "based_on")
 			}
@@ -190,11 +198,11 @@ func (db *DB) referenceSQL(rootID uuid.UUID, s referenceProjection, predicate *P
 	d := db.dialect
 	p := s.physical
 	args := []any{idArg(d, rootID)}
-	from := p.table + " r"
+	from := p.Table + " r"
 	qualifier := "r"
 	idColumn := "r.id"
-	where := "r." + p.column + " = " + d.Placeholder(1)
-	if p.part != "" {
+	where := "r." + p.Column + " = " + d.Placeholder(1)
+	if p.Part != "" {
 		from += " JOIN " + metadata.TableName(p.entity.Name) + " o ON o.id = r.parent_id"
 		qualifier = "o"
 		idColumn = "o.id"
@@ -207,11 +215,11 @@ func (db *DB) referenceSQL(rootID uuid.UUID, s referenceProjection, predicate *P
 	}
 	if s.key.Direction == "basis" {
 		ownerColumn := "r.id"
-		if p.part != "" {
+		if p.Part != "" {
 			ownerColumn = "o.id"
 		}
 		where = ownerColumn + " = " + d.Placeholder(1)
-		from += " JOIN " + metadata.TableName(s.node.Name) + " n ON n.id = r." + p.column
+		from += " JOIN " + metadata.TableName(s.node.Name) + " n ON n.id = r." + p.Column
 		idColumn = "n.id"
 	}
 	cond, condArgs, _, err := PredicateSQLQualified(d, p.predicateEntity, predicate, len(args)+1, qualifier)
