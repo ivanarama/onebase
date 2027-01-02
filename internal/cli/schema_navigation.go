@@ -1,5 +1,21 @@
 package cli
 
+import "github.com/ivantit66/onebase/internal/metadata"
+
+// Настройки сообщений читаются только из глобальной config/home_page.yaml.
+func globalHomePageSchema() map[string]any {
+	home := navigationContainerSchema(true)
+	props := home["properties"].(map[string]any)
+	modes := enumSchema("", metadata.MessagesPanel, metadata.MessagesPopup)
+	modes["default"] = metadata.MessagesPanel
+	props["messages"] = modes
+	props["message_seconds"] = map[string]any{
+		"type": "integer", "minimum": 0, "maximum": 300, "default": metadata.DefaultMessageSeconds,
+		"description": "Время показа сообщения в секундах. Ноль означает время по умолчанию.",
+	}
+	return home
+}
+
 func navigationContainerSchema(home bool) map[string]any {
 	names := arrayOf(stringSchema("Имя объекта"))
 	contents := map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{

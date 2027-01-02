@@ -123,7 +123,7 @@ const tplAdminUserCard = `{{define "admin-user-card"}}` + adminHead + `
   </div>
   <div class="form-group">
     <label for="windows_account">{{.WindowsAccountLabel}}</label>
-    <input id="windows_account" name="windows_account" type="text" placeholder="ДОМЕН\пользователь" value="{{.User.WindowsAccount}}">
+    <input id="windows_account" name="windows_account" type="text" placeholder="{{.WindowsAccountPlaceholder}}" value="{{.User.WindowsAccount}}">
   </div>
   <button class="btn btn-primary" type="submit">{{.SaveBindingLabel}}</button>
 </form>
@@ -296,6 +296,7 @@ func (s *Server) adminUserCard(w http.ResponseWriter, r *http.Request) {
 		"SaveBindingLabel":    s.tr(lang, "Сохранить привязку"),
 	}
 	s.addPasswordPolicyData(r.Context(), data)
+	data["WindowsAccountPlaceholder"] = s.tr(lang, "ДОМЕН\\пользователь")
 	data["BindTicketTTLHours"] = int(auth.BindTicketTTL / time.Hour)
 	if info, infoErr := s.authRepo.TwoFactorInfoFor(r.Context(), userID); infoErr == nil {
 		data["TwoFactor"] = info

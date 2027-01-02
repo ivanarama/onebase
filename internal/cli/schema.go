@@ -522,7 +522,7 @@ func allSchemas() map[string]map[string]any {
 		"accountreg": fieldGroupSchema("OneBase accounting register", accountRegField, []string{"resources", "subconto"}, map[string]any{
 			"accounts": stringSchema("Имя плана счетов"),
 		}),
-		"home-page": navigationContainerSchema(true),
+		"home-page": globalHomePageSchema(),
 	}
 }
 
