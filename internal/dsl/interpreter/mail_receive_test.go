@@ -519,6 +519,62 @@ func TestReceiveMail_IMAPRequiresUIDValidity(t *testing.T) {
 	}
 }
 
+func TestReceiveMail_NamedParts(t *testing.T) {
+	for _, proto := range []string{"POP3", "IMAP"} {
+		for _, subtype := range []string{"plain", "html"} {
+			part := "--OUT\r\nContent-Type: text/" + subtype
+			body := part + "\r\nContent-Disposition: inline\r\n\r\nMAIN BODY\r\n"
+			for _, tc := range []struct{ name, headers string }{
+				{"attachment", "\r\nContent-Disposition: attachment"},
+				{"inline", "\r\nContent-Disposition: inline; filename=data.txt"},
+				{"name", "; name=data.txt"},
+				{"filename", "; filename=data.txt"},
+				{"encoded", "; name*=utf-8''%D1%84.txt"},
+				{"latinName", "; name*=iso-8859-1''caf%E9.txt"},
+				{"latinFilename", "; filename*=iso-8859-1''caf%E9.txt"},
+				{"latinInlineName", "\r\nContent-Disposition: inline; name*=iso-8859-1''caf%E9.txt"},
+				{"latinInlineFilename", "\r\nContent-Disposition: inline; FILENAME*=iso-8859-1''caf%E9.txt"},
+				{"indexedName", "; name*0*=iso-8859-1''caf%E9.txt"},
+				{"indexedFilename", "; filename*0*=iso-8859-1''caf%E9.txt"},
+				{"indexedInlineName", "\r\nContent-Disposition: inline; name*0*=iso-8859-1''caf%E9.txt"},
+				{"indexedInlineFilename", "\r\nContent-Disposition: inline; FILENAME*0*=iso-8859-1''caf%E9.txt"},
+				{"inlineName", "\r\nContent-Disposition: inline; name=data.txt"},
+			} {
+				file := part + tc.headers + "\r\n\r\nFILE TEXT\r\n"
+				for _, order := range []string{"before", "after", "only"} {
+					t.Run(proto+"/"+subtype+"/"+tc.name+"/"+order, func(t *testing.T) {
+						parts := file
+						switch order {
+						case "before":
+							parts = file + body
+						case "after":
+							parts = body + file
+						}
+						raw := "From: client@example.ru\r\nContent-Type: multipart/mixed; boundary=OUT\r\n\r\n" + parts + "--OUT--\r\n"
+						srv := startFakeMail(t, strings.ToLower(proto), nil, []string{raw})
+						got, err := runReceive(t, mailVars(proto, srv.addr, "НЕТ", "секрет-1", nil, 1, false))
+						if err != nil {
+							t.Fatal(err)
+						}
+						var plain, html string
+						if order != "only" {
+							if subtype == "plain" {
+								plain = "MAIN BODY"
+							} else {
+								html = "MAIN BODY"
+							}
+						}
+						fields := strings.Split(fmt.Sprint(got), "|")
+						if len(fields) != 8 || fields[5] != plain || fields[6] != html {
+							t.Fatalf("тело письма = %v", got)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
 func TestReceiveMail_MultipartAttachmentDoesNotSupplyBody(t *testing.T) {
 	raw := "From: client@example.ru\r\nSubject: attachment\r\n" +
 		"Content-Type: multipart/mixed; boundary=OUT\r\n\r\n" +
@@ -584,5 +640,17 @@ func TestReceiveMail_IMAPContinuesAfterOversizeBatch(t *testing.T) {
 	}
 	if !strings.Contains(srv.all(), "UID SEARCH UID 101:4294967295") {
 		t.Fatal("нет продолжения SEARCH")
+	}
+}
+
+func TestMailPartNameFallback(t *testing.T) {
+	for _, header := range []string{
+		"text/plain; name*=iso-8859-1''",
+		"text/plain; name_=iso-8859-1''other",
+		"text/plain; title=\"note; filename*=iso-8859-1''other\"",
+	} {
+		if hasMailPartName(header, nil) {
+			t.Errorf("unexpected file name in %q", header)
+		}
 	}
 }

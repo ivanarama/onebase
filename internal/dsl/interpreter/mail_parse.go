@@ -119,17 +119,45 @@ func parseMailMessage(raw []byte) (receivedMail, error) {
 	return out, nil
 }
 
+// ParseMediaType теряет параметры RFC 2231 с неизвестной кодировкой.
+// Для проверки наличия имени читаем их как обычные параметры, сохраняя
+// разбор кавычек в mime. Удваиваем исходные "_" во избежание совпадений.
+var mailParamEscaper = strings.NewReplacer("_", "__", "*", "_")
+
+func hasMailPartName(header string, params map[string]string) bool {
+	if params["name"] != "" || params["filename"] != "" {
+		return true
+	}
+	if !strings.Contains(header, "*") {
+		return false
+	}
+	_, raw, _ := mime.ParseMediaType(mailParamEscaper.Replace(header))
+	for _, key := range []string{"name_", "filename_", "name_0_", "filename_0_"} {
+		_, rest, ok := strings.Cut(raw[key], "'")
+		if !ok {
+			continue
+		}
+		if _, value, ok := strings.Cut(rest, "'"); ok && value != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // walkMailPart собирает первый text/plain и первый text/html письма, проходя
-// multipart рекурсивно. Вложения (Content-Disposition: attachment) и прочие
-// типы пропускаются.
+// multipart рекурсивно. Явные вложения и именованные части пропускаются целиком.
 func walkMailPart(out *receivedMail, contentType, transfer, disposition string, body []byte, depth int) {
 	if depth > 10 {
 		return
 	}
-	if disp, _, err := mime.ParseMediaType(disposition); err == nil && strings.EqualFold(disp, "attachment") {
+	disp, dispParams, _ := mime.ParseMediaType(disposition)
+	if disp == "attachment" || hasMailPartName(disposition, dispParams) {
 		return
 	}
 	mediaType, params, err := mime.ParseMediaType(contentType)
+	if hasMailPartName(contentType, params) {
+		return
+	}
 	if err != nil || mediaType == "" {
 		mediaType, params = "text/plain", map[string]string{}
 	}
