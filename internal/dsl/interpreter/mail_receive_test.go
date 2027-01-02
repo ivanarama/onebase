@@ -534,6 +534,10 @@ func TestReceiveMail_NamedParts(t *testing.T) {
 				{"latinFilename", "; filename*=iso-8859-1''caf%E9.txt"},
 				{"latinInlineName", "\r\nContent-Disposition: inline; name*=iso-8859-1''caf%E9.txt"},
 				{"latinInlineFilename", "\r\nContent-Disposition: inline; FILENAME*=iso-8859-1''caf%E9.txt"},
+				{"indexedName", "; name*0*=iso-8859-1''caf%E9.txt"},
+				{"indexedFilename", "; filename*0*=iso-8859-1''caf%E9.txt"},
+				{"indexedInlineName", "\r\nContent-Disposition: inline; name*0*=iso-8859-1''caf%E9.txt"},
+				{"indexedInlineFilename", "\r\nContent-Disposition: inline; FILENAME*0*=iso-8859-1''caf%E9.txt"},
 				{"inlineName", "\r\nContent-Disposition: inline; name=data.txt"},
 			} {
 				file := part + tc.headers + "\r\n\r\nFILE TEXT\r\n"

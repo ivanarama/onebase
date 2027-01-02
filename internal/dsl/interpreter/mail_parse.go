@@ -132,7 +132,7 @@ func hasMailPartName(header string, params map[string]string) bool {
 		return false
 	}
 	_, raw, _ := mime.ParseMediaType(mailParamEscaper.Replace(header))
-	for _, key := range []string{"name_", "filename_"} {
+	for _, key := range []string{"name_", "filename_", "name_0_", "filename_0_"} {
 		_, rest, ok := strings.Cut(raw[key], "'")
 		if !ok {
 			continue
