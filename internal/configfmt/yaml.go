@@ -100,11 +100,17 @@ func FormatYAMLFile(path string, check bool) (alreadyFormatted bool, err error) 
 		}
 		return false, fmt.Errorf("%s: %w", path, err)
 	}
-	if bytes.Equal(data, out) {
+	// Ignore checkout line endings when comparing with the LF-only encoder.
+	lf, crlf := []byte("\n"), []byte("\r\n")
+	if bytes.Equal(data, out) || (bytes.Contains(data, crlf) && bytes.Equal(bytes.ReplaceAll(data, crlf, lf), out)) {
 		return true, nil
 	}
 	if check {
 		return false, nil
+	}
+	// For mixed endings, follow the first newline only if a rewrite is needed.
+	if i := bytes.IndexByte(data, '\n'); i > 0 && data[i-1] == '\r' {
+		out = bytes.ReplaceAll(out, lf, crlf)
 	}
 	if err := os.WriteFile(path, out, fsmode.File); err != nil { //nolint:gosec // G703: путь получен обходом каталога проекта (os.ReadDir/WalkDir), из запроса он не приходит
 		return false, err
