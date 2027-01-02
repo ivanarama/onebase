@@ -365,6 +365,22 @@ func TestCompile_SystemColsUseQualifiedSourceType(t *testing.T) {
 	}
 }
 
+func TestCompile_RecorderDependsOnRegisterKind(t *testing.T) {
+	src := `ВЫБРАТЬ Б.Период, Б.Регистратор КАК Проводка, Р.Регистратор КАК Движение
+ИЗ РегистрНакопления.Взносы КАК Р
+ЛЕВОЕ СОЕДИНЕНИЕ РегистрБухгалтерии.Бух КАК Б
+ПО Б.Регистратор = Р.Регистратор`
+	r, err := query.Compile(src, query.CompileOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"б.period", "б.регистратор AS проводка", "р.recorder AS движение", "б.регистратор = р.recorder"} {
+		if !strings.Contains(r.SQL, part) {
+			t.Errorf("ожидалось %q в SQL: %s", part, r.SQL)
+		}
+	}
+}
+
 func TestCompile_SystemColsAreScopedToNestedSelect(t *testing.T) {
 	tests := []struct {
 		name string
