@@ -58,7 +58,7 @@ func (h *handler) listInfoRegV2() http.HandlerFunc {
 			return
 		}
 
-		limit, offset, page, err := parseInfoRegPaging(r)
+		limit, offset, page, err := parseListPagingV2(r.URL.Query())
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error(), "", 0)
 			return
@@ -248,38 +248,6 @@ func parseInfoRegDate(s string) (time.Time, bool) {
 	}
 	return time.Time{}, false
 }
-
-func parseInfoRegPaging(r *http.Request) (limit, offset, page int, err error) {
-	q := r.URL.Query()
-	limit, err = parsePositiveInt(q.Get("limit"), restDefaultLimit)
-	if err != nil {
-		return 0, 0, 0, errInvalidLimit
-	}
-	if limit > restMaxLimit {
-		limit = restMaxLimit
-	}
-	page, err = parsePositiveInt(q.Get("page"), 1)
-	if err != nil {
-		return 0, 0, 0, errInvalidPage
-	}
-	offset = (page - 1) * limit
-	if q.Get("offset") != "" {
-		offset, err = parseNonNegativeInt(q.Get("offset"), 0)
-		if err != nil {
-			return 0, 0, 0, errInvalidOffset
-		}
-		page = offset/limit + 1
-	}
-	return limit, offset, page, nil
-}
-
-// Ошибки разбора запроса — значениями, а не fmt.Errorf на месте: текст уходит
-// клиенту в теле ответа и не должен зависеть от порядка ключей в map.
-var (
-	errInvalidLimit  = restBadRequest("invalid limit")
-	errInvalidPage   = restBadRequest("invalid page")
-	errInvalidOffset = restBadRequest("invalid offset")
-)
 
 func errInfoRegUnknownFilter(field string) error {
 	return restBadRequest("unknown filter: " + field)

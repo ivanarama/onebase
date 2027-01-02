@@ -3,10 +3,12 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -313,6 +315,17 @@ func TestInfoRegV2PaginatesWithoutOverlap(t *testing.T) {
 			{"Базовый", "Связь", 200.0},
 			{"Расширенный", "Аренда", 300.0},
 		})
+
+		target := "/api/v2/inforeg/ТарифыСтатей?limit=2&page=" + strconv.Itoa(math.MaxInt)
+		w, _ := getInfoReg(t, srv, target, nil)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "invalid page") {
+			t.Errorf("expected 400 invalid page, got %d: %s", w.Code, w.Body.String())
+		}
+		// Явное смещение имеет приоритет над номером страницы.
+		w, resp := getInfoReg(t, srv, target+"&offset=2", nil)
+		if w.Code != http.StatusOK || resp.Meta.Page != 2 || resp.Meta.TotalPages != 2 || resp.Meta.Total != 3 || len(resp.Data) != 1 {
+			t.Fatalf("offset=2: %d %s", w.Code, w.Body.String())
+		}
 
 		seen := map[string]bool{}
 		for page := 1; page <= 3; page++ {
