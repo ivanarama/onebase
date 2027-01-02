@@ -129,8 +129,18 @@ func BuildPackage(ctx context.Context, store *storage.DB, resolver EntityResolve
 			return err
 		}
 		pkg := Package{Format: FormatV1, Plan: plan.Name, FromNode: thisNode, ToNode: toNode, MessageNo: msgNo, AckNo: peer.RecvNo}
+		// Считаем размер пустого конверта с [] и добавляем стоимость
+		// каждого объекта в том же формате, что и у итогового MarshalIndent.
+		envelope := pkg
+		envelope.Objects = []PackageObject{}
+		header, err := json.MarshalIndent(envelope, "", "  ")
+		if err != nil {
+			return err
+		}
+		size := len(header)
 		var included []storage.ExchangeChange
 		for _, ch := range changes {
+			var obj PackageObject
 			switch ch.Kind {
 			case storage.ExchangeKindConstant:
 				constant := resolver.GetConstantMeta(ch.ObjectType)
@@ -144,14 +154,13 @@ func BuildPackage(ctx context.Context, store *storage.DB, resolver EntityResolve
 				if err != nil {
 					return fmt.Errorf("exchange: константа очереди %q недоступна: %w", ch.ObjectType, err)
 				}
-				pkg.Objects = append(pkg.Objects, PackageObject{
+				obj = PackageObject{
 					Kind:      storage.ExchangeKindConstant,
 					Type:      constant.Name,
 					Version:   ch.Version,
 					ChangedAt: ch.ChangedAt,
 					Fields:    map[string]any{"value": val},
-				})
-				included = append(included, ch)
+				}
 			case storage.ExchangeKindInfoReg:
 				ir := resolver.GetInfoRegister(ch.ObjectType)
 				if ir == nil {
@@ -164,7 +173,7 @@ func BuildPackage(ctx context.Context, store *storage.DB, resolver EntityResolve
 				if derr != nil {
 					return fmt.Errorf("exchange: неверный ключ регистра сведений %q: %w", ch.ObjectType, derr)
 				}
-				obj := PackageObject{
+				obj = PackageObject{
 					Kind:      storage.ExchangeKindInfoReg,
 					Type:      ch.ObjectType,
 					ID:        ch.ObjectID,
@@ -188,8 +197,6 @@ func BuildPackage(ctx context.Context, store *storage.DB, resolver EntityResolve
 						obj.Fields[rf.Name] = canonicalScalar(rf, rec[rf.Name])
 					}
 				}
-				pkg.Objects = append(pkg.Objects, obj)
-				included = append(included, ch)
 			default: // сущность (справочник/документ)
 				ent := resolver.GetEntity(ch.ObjectType)
 				if ent == nil {
@@ -217,7 +224,7 @@ func BuildPackage(ctx context.Context, store *storage.DB, resolver EntityResolve
 						return fmt.Errorf("exchange: объект очереди %s/%s недоступен: %w", ent.Name, id, err)
 					}
 				}
-				obj := PackageObject{
+				obj = PackageObject{
 					Type:      ch.ObjectType,
 					ID:        ch.ObjectID,
 					Version:   ch.Version,
@@ -248,9 +255,26 @@ func BuildPackage(ctx context.Context, store *storage.DB, resolver EntityResolve
 					}
 					obj.TableParts[tp.Name] = canon
 				}
-				pkg.Objects = append(pkg.Objects, obj)
-				included = append(included, ch)
 			}
+
+			encoded, err := json.MarshalIndent(obj, "    ", "  ")
+			if err != nil {
+				return err
+			}
+			// MarshalIndent не добавляет префикс перед первой строкой.
+			extra := len(encoded) + len(",\n    ")
+			if len(included) == 0 {
+				extra = len(encoded) + len("\n    ") + len("\n  ")
+			}
+			if size+extra > MaxPackageBytes {
+				if len(included) == 0 {
+					return fmt.Errorf("exchange: один объект %s не помещается в пакет с лимитом %d байт; уменьшите размер объекта", obj.Type, MaxPackageBytes)
+				}
+				break
+			}
+			size += extra
+			pkg.Objects = append(pkg.Objects, obj)
+			included = append(included, ch)
 		}
 		if err := store.MarkExchangeChangesSent(ctx, included, msgNo); err != nil {
 			return err
