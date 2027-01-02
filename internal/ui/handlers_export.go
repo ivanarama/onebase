@@ -5,26 +5,21 @@ package ui
 
 import (
 	"fmt"
-	"github.com/ivantit66/onebase/internal/metadata"
-	"github.com/shopspring/decimal"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/ivantit66/onebase/internal/excel"
+	"github.com/ivantit66/onebase/internal/metadata"
 )
 
-// excelNumberValue keeps values outside Excel's 15-digit precision as text.
+// excelNumberValue keeps values outside Excel's range or precision as text.
 func excelNumberValue(value any) any {
 	if value == nil {
 		return nil
 	}
-	text := fmt.Sprint(value)
-	if number, err := decimal.NewFromString(text); err == nil && number.Exponent() >= -308 && number.Exponent() <= 308 {
-		if f, err := strconv.ParseFloat(text, 64); err == nil &&
-			len(number.Abs().Coefficient().String()) <= 15 && decimal.NewFromFloat(f).Equal(number) {
-			return f
-		}
+	text := excel.NumberText(value)
+	if number, ok := excel.ExactNumber(text); ok {
+		return number
 	}
 	return text
 }

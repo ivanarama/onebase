@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ivantit66/onebase/internal/excel"
 	"github.com/ivantit66/onebase/internal/printform"
 	"github.com/shopspring/decimal"
 	"github.com/xuri/excelize/v2"
@@ -180,8 +181,9 @@ func renderValues(f *excelize.File, sheet string, rowNum int, values []string, c
 // текст. Строковые значения не трогаем — ИНН или артикул с ведущими нулями
 // должны остаться как есть. false означает «не число, пишите обычным путём».
 func setNumberCell(f *excelize.File, sheet, axis string, value any, format string) (bool, error) {
-	number, ok := numericValue(value)
-	if !ok {
+	switch value.(type) {
+	case decimal.Decimal, float64, float32, int, int64, int32:
+	default:
 		return false, nil
 	}
 	decimals, ok := numberFormatDecimals(format)
@@ -189,6 +191,11 @@ func setNumberCell(f *excelize.File, sheet, axis string, value any, format strin
 		return false, nil
 	}
 	if decimals < 0 {
+		text := excel.NumberText(value)
+		number, exact := excel.ExactNumber(text)
+		if !exact {
+			return true, f.SetCellStr(sheet, axis, text)
+		}
 		bitSize := 64
 		if _, ok := value.(float32); ok {
 			bitSize = 32
@@ -202,7 +209,10 @@ func setNumberCell(f *excelize.File, sheet, axis string, value any, format strin
 	}
 	// Используем то же округление, что и теги внутри текста. Иначе одна
 	// сумма может отличаться на копейку в зависимости от окружения тега.
-	rounded := printform.ApplyFormat(value, "number:"+strconv.Itoa(decimals))
+	rounded, ok := printform.FormatNumber(value, decimals)
+	if !ok {
+		return true, f.SetCellStr(sheet, axis, excel.NumberText(value))
+	}
 	// An explicit text format belongs to the template author. Keep both the
 	// requested trailing zeroes and that cell type instead of writing a number
 	// whose display mask (@) cannot express the tag's decimal places.
@@ -217,9 +227,9 @@ func setNumberCell(f *excelize.File, sheet, axis string, value any, format strin
 	if style.NumFmt == 49 || (style.CustomNumFmt != nil && *style.CustomNumFmt == "@") {
 		return true, f.SetCellStr(sheet, axis, rounded)
 	}
-	number, err = strconv.ParseFloat(rounded, 64)
-	if err != nil {
-		return true, fmt.Errorf("parse formatted number for %s: %w", axis, err)
+	number, exact := excel.ExactNumber(rounded)
+	if !exact {
+		return true, f.SetCellStr(sheet, axis, rounded)
 	}
 	if err := f.SetCellFloat(sheet, axis, number, -1, 64); err != nil {
 		return true, err
@@ -242,24 +252,6 @@ func numberFormatDecimals(format string) (int, bool) {
 		return n, true
 	case "currency":
 		return 2, true
-	}
-	return 0, false
-}
-
-func numericValue(value any) (float64, bool) {
-	switch v := value.(type) {
-	case decimal.Decimal:
-		return v.InexactFloat64(), true
-	case float64:
-		return v, true
-	case float32:
-		return float64(v), true
-	case int:
-		return float64(v), true
-	case int64:
-		return float64(v), true
-	case int32:
-		return float64(v), true
 	}
 	return 0, false
 }

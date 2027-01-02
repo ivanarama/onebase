@@ -79,13 +79,12 @@ func TestResolveExprRow(t *testing.T) {
 func TestResolveExprTotal(t *testing.T) {
 	ctx := newTestCtx()
 	got := ResolveExpr("Итог.Товары.Сумма", ctx, nil, 0)
-	f, ok := got.(float64)
-	if !ok || f != 350.5 {
+	if anyToString(got) != "350.5" {
 		t.Fatalf("Итог.Товары.Сумма = %v (want 350.5)", got)
 	}
 	// Case-insensitive table part name.
 	got2 := ResolveExpr("Итог.товары.Количество", ctx, nil, 0)
-	if f2, _ := got2.(float64); f2 != 5.0 {
+	if anyToString(got2) != "5" {
 		t.Fatalf("Итог.товары.Количество = %v (want 5)", got2)
 	}
 }
@@ -114,18 +113,18 @@ func TestInterpolateText(t *testing.T) {
 func TestSumColumnMemoized(t *testing.T) {
 	ctx := newTestCtx()
 	first := sumColumn(ctx, "Товары", "Сумма")
-	if first != 350.5 {
+	if first.String() != "350.5" {
 		t.Fatalf("first sum = %v (want 350.5)", first)
 	}
 	if ctx.sumCache == nil {
 		t.Fatal("sumCache not initialised after first call")
 	}
 	// Повторный вызов (как из repeat-строки) — тот же результат из кэша.
-	if second := sumColumn(ctx, "Товары", "Сумма"); second != first {
+	if second := sumColumn(ctx, "Товары", "Сумма"); !second.Equal(first) {
 		t.Fatalf("memoized sum = %v (want %v)", second, first)
 	}
 	// Регистронезависимое имя ТЧ попадает в тот же кэш-ключ.
-	if v := sumColumn(ctx, "товары", "Сумма"); v != first {
+	if v := sumColumn(ctx, "товары", "Сумма"); !v.Equal(first) {
 		t.Fatalf("case-insensitive sum = %v (want %v)", v, first)
 	}
 	if got := len(ctx.sumCache); got != 1 {
