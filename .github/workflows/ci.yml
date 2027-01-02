@@ -1149,26 +1149,47 @@ jobs:
         run: go install golang.org/x/perf/cmd/benchstat@v0.0.0-20260709024250-82a0b07e230d
 
       - name: Benchmark (PR)
+        id: bench_pr
         if: ${{ needs.classify.result != 'success' || needs.classify.outputs.mode != 'docs' }}
         run: |
+          pr_sha=$(git rev-parse HEAD)
+          echo "sha=$pr_sha" >> "$GITHUB_OUTPUT"
+          echo "Benchmark PR: $pr_sha"
           go test -run NONE -bench . -benchmem -count 6 \
             ./internal/dsl/interpreter/ ./internal/storage/ ./internal/entityservice/ ./internal/query/ \
             | tee bench-pr.txt
 
       - name: Benchmark (base)
         if: ${{ needs.classify.result != 'success' || needs.classify.outputs.mode != 'docs' }}
+        env:
+          PR_SHA: ${{ steps.bench_pr.outputs.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          git checkout ${{ github.event.pull_request.base.sha }}
+          parents=$(git show -s --format=%P "$PR_SHA")
+          git checkout --detach "$EVENT_BASE"
+          base_sha=$(git rev-parse HEAD)
+          {
+            echo "Benchmark PR: $PR_SHA"
+            echo "Merge parents: $parents"
+            echo "Event base: $EVENT_BASE"
+            echo "Event head: $EVENT_HEAD"
+            echo "Benchmark base: $base_sha"
+            if [[ "$parents" != "$EVENT_BASE $EVENT_HEAD" ]]; then
+              echo "::warning::Merge parents differ from event base/head. Benchmark still uses the event base."
+            fi
+            echo
+          } | tee benchstat.txt
           # На базе бенч-функций может не быть — тогда файл пустой, benchstat
           # просто покажет только числа PR. Не валим джоб из-за этого.
           go test -run NONE -bench . -benchmem -count 6 \
             ./internal/dsl/interpreter/ ./internal/storage/ ./internal/entityservice/ ./internal/query/ \
             | tee bench-base.txt || true
-          git checkout -
+          git checkout --detach "$PR_SHA"
 
       - name: Compare (benchstat)
         if: ${{ needs.classify.result != 'success' || needs.classify.outputs.mode != 'docs' }}
-        run: benchstat bench-base.txt bench-pr.txt | tee benchstat.txt
+        run: benchstat bench-base.txt bench-pr.txt | tee -a benchstat.txt
 
       - name: Upload benchstat report
         if: ${{ always() && (needs.classify.result != 'success' || needs.classify.outputs.mode != 'docs') }}
