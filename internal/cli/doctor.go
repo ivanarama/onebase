@@ -131,6 +131,11 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 					"--forget-document принимает только типы из отчёта проверки orphan-movements",
 				strings.Join(inConfig, ", "))
 		}
+		// В режиме --json stdout зарезервирован для одного отчёта.
+		notice := outln
+		if asJSON {
+			notice = errln
+		}
 		if dryRun, _ := cmd.Flags().GetBool("dry-run"); dryRun {
 			n, err := db.CountMovementsAndAccountEntriesOfRecorderType(
 				ctx, proj.Registers, proj.AccountRegisters, forget,
@@ -140,9 +145,9 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 				// его как «удалять нечего» и снял бы --dry-run (#622).
 				return fmt.Errorf("сухой прогон --forget-document: %w", err)
 			}
-			outf("Сухой прогон: к удалению движений документов %s: %d (ничего не изменено)\n",
-				strings.Join(forget, ", "), n)
-			outln("")
+			notice(fmt.Sprintf("Сухой прогон: к удалению движений документов %s: %d (ничего не изменено)",
+				strings.Join(forget, ", "), n))
+			notice("")
 		} else {
 			n, err := db.DeleteUnknownRecorderTypeMovementsAndRecalcTotals(
 				ctx, proj.Registers, proj.AccountRegisters, forget,
@@ -150,9 +155,9 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 			if err != nil {
 				return fmt.Errorf("--forget-document: %w", err)
 			}
-			outf("Удалено движений документов %s: %d\n", strings.Join(forget, ", "), n)
-			outln("Итоги регистров пересчитаны.")
-			outln("")
+			notice(fmt.Sprintf("Удалено движений документов %s: %d", strings.Join(forget, ", "), n))
+			notice("Итоги регистров пересчитаны.")
+			notice("")
 		}
 	}
 
