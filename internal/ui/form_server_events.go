@@ -247,7 +247,14 @@ func (s *Server) runFormWriteHook(ctx context.Context, entity *metadata.Entity, 
 		}
 		_, hadSelf := obj.Fields["ссылка"]
 		_, hadReference := obj.Fields["reference"]
-		setPersistedFormSelfRef(entity, obj)
+		self := setPersistedFormSelfRef(entity, obj)
+		if self != nil && entity.Kind == metadata.KindCatalog {
+			// Имя ссылки берём из сохранённой записи с учётом маски полей.
+			// В самой форме к этому моменту уже может быть новое имя.
+			if saved := s.formAttrRef(ctx, entity.Name, self.UUID); saved != nil {
+				self.Name = saved.Name
+			}
+		}
 		defer func() {
 			if !hadSelf {
 				delete(obj.Fields, "ссылка")

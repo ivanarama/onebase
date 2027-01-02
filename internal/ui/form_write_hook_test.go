@@ -297,3 +297,45 @@ func TestAfterWriteFormSelfRefThroughHTTPSave(t *testing.T) {
 		})
 	}
 }
+
+func TestBeforeWriteCatalogSelfRefThroughHTTPSave(t *testing.T) {
+	form := managedObjectForm(fieldEl("Name", "Объект.Наименование"))
+	form.Handlers = map[metadata.FormEventType]string{metadata.FormEventBeforeWrite: "ПередЗаписьюФормы"}
+	form.ProgramAST = mustParse(t, `
+Процедура ПередЗаписьюФормы()
+	Если Не Объект.ЭтоНовый() Тогда
+		Старый = Объект.Ссылка.ПолучитьОбъект();
+		Сообщить(Объект.Ссылка.Наименование + "|" + Строка(Объект.Ссылка) + "|" + Строка(Объект.Reference) + "|" + Старый.Наименование + "|" + Объект.Наименование);
+	КонецЕсли;
+КонецПроцедуры
+`)
+	entity := &metadata.Entity{Name: "Товары", Kind: metadata.KindCatalog, Fields: []metadata.Field{{Name: "Наименование", Type: metadata.FieldTypeString}}, Forms: []*metadata.FormModule{form}}
+	server, ctx := newSubmitTestServer(t, []*metadata.Entity{entity})
+	router := chi.NewRouter()
+	server.Mount(router)
+	save := func(target, name string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/ui/"+string(entity.Kind)+"/"+entity.Name+"/"+target, strings.NewReader(url.Values{"Наименование": {name}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		if res.Code != http.StatusSeeOther {
+			t.Fatalf("save status=%d, body=%.200s", res.Code, res.Body.String())
+		}
+	}
+	save("new", "Первая")
+	rows, err := server.store.List(ctx, entity.Name, entity, storage.ListParams{})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("create: %v, %v", rows, err)
+	}
+	server.messages.Clear("")
+	save(fmt.Sprint(rows[0]["id"]), "Вторая")
+	messages := server.messages.List("")
+	if len(messages) != 1 || messages[0].Text != "Первая|Первая|Первая|Первая|Вторая" {
+		t.Fatalf("BeforeWrite: %+v", messages)
+	}
+	saved, err := server.store.List(ctx, entity.Name, entity, storage.ListParams{})
+	if err != nil || len(saved) != 1 || saved[0]["Наименование"] != "Вторая" {
+		t.Fatalf("update: %v, %v", saved, err)
+	}
+}
