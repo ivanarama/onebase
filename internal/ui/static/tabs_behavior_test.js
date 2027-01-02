@@ -147,7 +147,7 @@ class FakeStorage {
 }
 
 function shell(storage, search = '', confirmClose = () => true, requestFrameClose = null, finalizeFrameClose = null,
-  actualBridge = false, runtimeSource = source) {
+  actualBridge = false, runtimeSource = source, clock = {}) {
   const elements = {};
   for (const id of ['ob-tabstrip', 'ob-tabbody', 'ob-tabempty', 'ob-tabhome']) {
     elements[id] = new Element('div', id);
@@ -189,6 +189,7 @@ function shell(storage, search = '', confirmClose = () => true, requestFrameClos
       windowListeners.get(type).push(listener);
     }
   };
+  Object.assign(context, clock);
   context.window = context;
   if (actualBridge) vm.runInNewContext(bridgeSource, context, {filename: 'form-close-bridge.js'});
   else {
@@ -1257,4 +1258,48 @@ test('a waiting close belongs to the original Document even when its replacement
   app.replaceWithoutLoad(0, 'http://127.0.0.1:8080/ui/document/call/42');
   assert.equal(app.count(), 1);
   assert.equal(app.posted(0).length, 0);
+});
+
+test('unmatched close expires without another tab event', () => {
+  const timers = new Map();
+  let now = 0;
+  const app = shell(new FakeStorage(), '', undefined, null, null, false, source, {
+    Date: class extends Date { static now() { return now; } },
+    setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
+    clearTimeout(fn) { timers.delete(fn); }
+  });
+  app.open('/ui/document/call/new', 'Call');
+  app.closeByURL('/ui/document/call/42');
+  app.closeByURL('/ui/document/call/42');
+  assert.equal(timers.size, 1);
+  const [[expire, delay]] = timers;
+  assert.equal(delay, 15000);
+  now += delay;
+  timers.delete(expire);
+  expire();
+  assert.equal(timers.size, 0);
+  app.replaceWithoutLoad(0, 'http://127.0.0.1:8080/ui/document/call/42');
+  assert.equal(app.count(), 1);
+});
+
+test('waiting close releases recipients on navigation, removal and delivery', () => {
+  const timers = new Set();
+  const app = shell(new FakeStorage(), '', undefined, null, null, false, source, {
+    setTimeout(fn) { timers.add(fn); return fn; },
+    clearTimeout(fn) { timers.delete(fn); }
+  });
+  app.open('/ui/document/call/new', 'Call');
+  app.open('/ui/document/order/new', 'Order');
+  app.closeByURL('/ui/document/call/42');
+  assert.equal(timers.size, 1);
+  app.installManagedDocument(0, 'replacement-document', null, true);
+  assert.equal(timers.size, 1);
+  app.close(1);
+  assert.equal(timers.size, 0);
+  app.closeByURL('/ui/document/call/43');
+  assert.equal(timers.size, 1);
+  app.replaceWithoutLoad(0, 'http://127.0.0.1:8080/ui/document/call/43');
+  assert.equal(timers.size, 0);
+  assert.equal(app.alerts(), 1, 'managed document without a bridge refuses the delivered command');
+  assert.equal(app.count(), 1);
 });
