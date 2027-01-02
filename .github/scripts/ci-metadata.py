@@ -16,8 +16,18 @@ import subprocess
 from urllib.parse import quote
 import zipfile
 
-REQUIRED = {'build', 'lint', 'postgres-integration', 'vuln', 'smoke', 'e2e',
-            'test-windows', 'launcher-webview-build'}
+
+def required_contexts():
+    policy = Path(__file__).resolve().parents[1] / 'branch-protection.json'
+    contexts = json.loads(policy.read_text(encoding='utf-8'))['required_status_checks']['contexts']
+    if (not isinstance(contexts, list) or not contexts
+            or any(not isinstance(name, str) or not name.strip() for name in contexts)
+            or len(set(contexts)) != len(contexts)):
+        raise ValueError(f'Invalid required status check contexts in {policy}')
+    return frozenset(contexts)
+
+
+REQUIRED = required_contexts()
 
 
 def gh(endpoint, body=None, *, raw=False):

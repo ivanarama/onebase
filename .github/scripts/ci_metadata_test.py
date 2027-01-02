@@ -20,8 +20,12 @@ spec.loader.exec_module(ci)
 NOW = datetime(2026, 11, 3, tzinfo=timezone.utc)
 
 
+JOBS = json.loads((path.parents[1] / 'branch-protection.json').read_text(
+    encoding='utf-8'))['required_status_checks']['contexts']
+
+
 class API:
-    def __init__(self):
+    def __init__(self, jobs=JOBS):
         self.writes = []
         self.pr = dict(number=42, state='open', draft=False, title='Feature', body='Fixes #1', updated_at='now',
                        merge_commit_sha='c'*40,
@@ -34,7 +38,7 @@ class API:
                           base='b'*40, checkout='c'*40, workflow_blob='workflow', mode='full',
                           environment_epoch='', event='pull_request',
                           body_sha256=hashlib.sha256(b'Fixes #1').hexdigest())
-        self.jobs = [dict(name=n, status='completed', conclusion='success') for n in ci.REQUIRED]
+        self.jobs = [dict(name=n, status='completed', conclusion='success') for n in jobs]
         self.changed_blob = False
         self.bad_archive = False
 
@@ -191,9 +195,9 @@ class PublicCLI(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):cls.temporary.cleanup()
 
-    def invoke(self, *, missing=None, late_failure=False, dispatch=False, no_artifact=False, wrong_dispatch_base=False, fork_docs=False):
+    def invoke(self, *, script=path, jobs=JOBS, missing=None, late_failure=False, dispatch=False, no_artifact=False, wrong_dispatch_base=False, fork_docs=False):
         import base64
-        a=API();a.run['updated_at']=datetime.now(timezone.utc).isoformat()
+        a=API(jobs);a.run['updated_at']=datetime.now(timezone.utc).isoformat()
         if dispatch:
             a.run.update(event='workflow_dispatch',head_branch=a.pr['head']['ref'],head_repository=dict(full_name='owner/repo'),status='in_progress',conclusion=None)
             a.proof.update(event='workflow_dispatch',checkout=a.pr['head']['sha'],body_sha256=hashlib.sha256(b'').hexdigest())
@@ -222,12 +226,50 @@ class PublicCLI(unittest.TestCase):
         add(prefix+f'/actions/runs/{a.run["id"]}/attempts/1/jobs?per_page=100',dict(total_count=len(a.jobs),jobs=a.jobs))
         add(prefix+'/git/ref/heads/feature%2Fexample',dict(object=dict(sha='a'*40)))
         fixture=self.root/'responses.json';fixture.write_text(json.dumps(responses),encoding='utf-8')
-        calls=self.root/'calls.jsonl';calls.unlink(missing_ok=True)
+        calls=self.root/'calls.jsonl';calls.write_text('', encoding='utf-8')
         event=self.root/'event.json';event.write_text(json.dumps(dict(number=42)),encoding='utf-8')
         env=dict(os.environ,PATH=str(self.root)+os.pathsep+os.environ['PATH'],GITHUB_REPOSITORY='owner/repo',CI_ENVIRONMENT_EPOCH='',METADATA_CLI_FIXTURE=str(fixture),METADATA_CLI_CALLS=str(calls))
-        result=subprocess.run([sys.executable,str(path.resolve()),'--event',str(event)],cwd=self.root,env=env,capture_output=True,text=True,encoding='utf-8',timeout=30)
+        result=subprocess.run([sys.executable,str(script.resolve()),'--event',str(event)],cwd=self.root,env=env,capture_output=True,text=True,encoding='utf-8',timeout=30)
         requests=[json.loads(line) for line in calls.read_text(encoding='utf-8').splitlines()]
         return result,[r for r in requests if r['method']=='POST']
+
+    def isolated_script(self):
+        directory = tempfile.TemporaryDirectory(dir=self.root)
+        self.addCleanup(directory.cleanup)
+        script = Path(directory.name) / '.github' / 'scripts' / path.name
+        script.parent.mkdir(parents=True)
+        script.write_bytes(path.read_bytes())
+        return script, script.parents[1] / 'branch-protection.json'
+
+    def test_required_contexts_follow_trusted_base(self):
+        script, policy = self.isolated_script()
+        for contexts, jobs, action in [
+            (JOBS + ['extra-check'], JOBS, 'full-ci-dispatched'),
+            (JOBS[:-1], JOBS[:-1], 'reuse'),
+        ]:
+            with self.subTest(contexts=contexts):
+                policy.write_text(json.dumps({'required_status_checks': {'contexts': contexts}}),
+                                  encoding='utf-8')
+                result, writes = self.invoke(script=script, jobs=jobs)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)['action'], action)
+                self.assertEqual(len(writes), int(action == 'full-ci-dispatched'))
+
+    def test_invalid_policy_stops_before_gh(self):
+        script, policy = self.isolated_script()
+        invalid = [None, '{', '{}'] + [
+            json.dumps({'required_status_checks': {'contexts': value}})
+            for value in ([], 'build', [42], [' '], ['build', 'build'])
+        ]
+        for content in invalid:
+            with self.subTest(content=content):
+                if content is not None:
+                    policy.write_text(content, encoding='utf-8')
+                result, writes = self.invoke(script=script)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, '')
+                self.assertEqual(writes, [])
+                self.assertEqual((self.root / 'calls.jsonl').read_bytes(), b'')
 
     def test_exact_positive_control_through_public_cli(self):
         result,writes=self.invoke();self.assertEqual(result.returncode,0,result.stderr)
