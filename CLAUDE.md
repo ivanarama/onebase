@@ -234,7 +234,8 @@ onebase describe --project <dir>                # вся структура ко
   доказательством `reviewed` по [правилам MERGE](.claude/skills/merge-shepherd/SKILL.md).
   Создавать legacy-пару для него нельзя. Проверки `ship`, CI, HEAD,
   идентичности репозитория, `main` и CAS остаются обязательными.
-  На legacy-пути автоматический merge с `main` переносит разрешение через неизменяемую пару
+  Следующее правило переноса `ship` действует только на legacy-пути.
+  Автоматический merge с `main` переносит разрешение через неизменяемую пару
   `pp:base-sync-intent`/`pp:base-sync-done`: новый commit обязан иметь parents
   `[старый HEAD, base]`, REVIEW проверяет его приоритетно, а после зелёного
   completion MERGE продолжает без второго человеческого `ship`. Intent
