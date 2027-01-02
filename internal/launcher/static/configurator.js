@@ -912,12 +912,81 @@ function toggleSidebar() {
   btn.classList.toggle('collapsed');
   btn.textContent = sb.classList.contains('collapsed') ? '▶' : '◀';
 }
+var cfgPendingPanels = new Map();
+var cfgSelection = 0;
+
+function cfgHydratePanel(root) {
+  if (root.dataset.hydrated) return;
+  root.querySelectorAll('pre.os-code').forEach(function(pre) {
+    window.cfgHighlight(pre);
+    if (window._monacoReady) startEdit(pre.id.replace('pre-', ''));
+  });
+  root.dataset.hydrated = '1';
+}
+
+function cfgLoadPanel(id) {
+  if (cfgPendingPanels.has(id)) return cfgPendingPanels.get(id);
+  var base = '/bases/' + encodeURIComponent(window.__cfg.baseId) + '/configurator';
+  var url = new URL(base + '/panel', window.location.href);
+  url.searchParams.set('node', id);
+  var request = fetch(url.href).then(async function(response) {
+    if (response.redirected || response.status === 401 || response.status === 403 ||
+        response.url === url.origin + base + '/login') {
+      window.location.assign(base + '/login');
+      throw new Error('auth');
+    }
+    if (response.url !== url.href || response.status !== 200 ||
+        (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase() !== 'text/html') {
+      throw new Error('response');
+    }
+    var template = document.createElement('template');
+    template.innerHTML = (await response.text()).trim();
+    var fragment = template.content;
+    var panel = fragment.firstElementChild;
+    if (fragment.querySelector('input[autocomplete="current-password"]')) {
+      window.location.assign(base + '/login');
+      throw new Error('login');
+    }
+    if (fragment.childNodes.length !== 1 || !panel || panel.id !== id ||
+        !panel.classList.contains('cfg-panel') || panel.querySelector('.cfg-panel')) {
+      throw new Error('panel');
+    }
+    panel.classList.remove('active');
+    document.querySelector('.cfg-right').appendChild(panel);
+    try { cfgHydratePanel(panel); }
+    catch (err) { panel.remove(); throw err; }
+    return panel;
+  }).finally(function() { cfgPendingPanels.delete(id); });
+  cfgPendingPanels.set(id, request);
+  return request;
+}
+
 function selItem(el) {
+  var selection = ++cfgSelection;
   document.querySelectorAll('.cfg-item').forEach(function(e){e.classList.remove('sel')});
   document.querySelectorAll('.cfg-panel').forEach(function(e){e.classList.remove('active')});
   el.classList.add('sel');
-  var panel = document.getElementById(el.dataset.id);
-  if (panel) panel.classList.add('active');
+  var status = document.getElementById('cfg-panel-status');
+  if (status) status.hidden = true;
+  var id = el.dataset.id;
+  var panel = document.getElementById(id);
+  if (panel) { panel.classList.add('active'); return; }
+  if (!id || !id.startsWith('e-')) return;
+  var retry = status.querySelector('button');
+  var loading = status.querySelector('span');
+  status.hidden = false;
+  loading.textContent = loading.dataset.loading;
+  retry.hidden = true;
+  retry.onclick = function() { selItem(el); };
+  return cfgLoadPanel(id).then(function(root) {
+    if (selection !== cfgSelection) return;
+    status.hidden = true;
+    root.classList.add('active');
+  }, function() {
+    if (selection !== cfgSelection) return;
+    loading.textContent = loading.dataset.error;
+    retry.hidden = false;
+  });
 }
 // Context menu for tree items
 document.addEventListener('contextmenu', function(ev) {
@@ -2513,9 +2582,8 @@ function hl(code){
   }
   return r;
 }
-document.querySelectorAll('pre.os-code').forEach(function(el){
-  el.innerHTML=hl(el.textContent);
-});
+window.cfgHighlight = function(el){ el.innerHTML=hl(el.textContent); };
+document.querySelectorAll('pre.os-code').forEach(window.cfgHighlight);
 })();
 
 // ── Monaco Editor initialization ────────────────────────────────
@@ -2790,17 +2858,16 @@ require(['vs/editor/editor.main'], function() {
 })();
 
 // ── Form submit: sync Monaco -> textarea ─────────────────────────
-document.querySelectorAll('form').forEach(function(form) {
-  form.addEventListener('submit', function() {
-    form.querySelectorAll('.code-wrap').forEach(function(wrap) {
-      var editorDiv = wrap.querySelector('.monaco-target');
-      if (editorDiv && editorDiv._editorId && monacoEditors[editorDiv._editorId]) {
-        var ta = wrap.querySelector('textarea.os-edit');
-        if (ta) ta.value = monacoEditors[editorDiv._editorId].getValue();
-      }
-    });
+document.addEventListener('submit', function(event) {
+  var form = event.target;
+  form.querySelectorAll('.code-wrap').forEach(function(wrap) {
+    var editorDiv = wrap.querySelector('.monaco-target');
+    if (editorDiv && editorDiv._editorId && monacoEditors[editorDiv._editorId]) {
+      var ta = wrap.querySelector('textarea.os-edit');
+      if (ta) ta.value = monacoEditors[editorDiv._editorId].getValue();
+    }
   });
-});
+}, true);
 
 // ── Report params ──────────────────────────────────────────────
 // repParamNameInput — строка параметра узнаётся по полю param.<n>.name.

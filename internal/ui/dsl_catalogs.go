@@ -421,6 +421,14 @@ func (w *catWriter) read() error {
 	return nil
 }
 
+// Для Заполнить нужны только тип и ID. Данные основания перечитывает Fill.
+func (w *catWriter) runtimeObject() *runtime.Object {
+	if w == nil {
+		return nil
+	}
+	return w.obj
+}
+
 // TypeName — «Справочник.X» для ТипЗнч(): симметрично docWriter (issue #1137).
 func (w *catWriter) TypeName() string {
 	if w == nil || w.entity == nil {

@@ -129,8 +129,8 @@ func TestMain_PrintsCoverageReport(t *testing.T) {
 
 func TestMain_DuplicateLocaleKeys(t *testing.T) {
 	root := t.TempDir()
-	for _, dir := range []string{"ui", "launcher", "storage", "dsl", "query", "entityservice", "project", "i18n/locales/machine"} {
-		if err := os.MkdirAll(filepath.Join(root, "internal", dir), 0700); err != nil {
+	for _, dir := range append([]string{"internal/i18n/locales/machine"}, scannedDirs...) {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -165,5 +165,63 @@ func TestMain_DuplicateLocaleKeys(t *testing.T) {
 				t.Fatalf("ожидалась ошибка с файлом и ключом: %v\n%s", err, out)
 			}
 		})
+	}
+}
+
+// Ошибки привязки учётной записи Windows (пакет auth) показываются в
+// Конфигураторе и карточке пользователя, поэтому гейт обязан их видеть. Ключ
+// сверяется в том виде, в каком его ищет Bundle.T: Go-литерал
+// "ДОМЕН\\пользователь" — это ключ с одной обратной косой чертой.
+//
+// Гейт гоняется настоящим main() по временному дереву с go.mod — как в CI.
+func TestMain_GatesErrorKeysOfAuthPackageAsDictionaryLooksThemUp(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, data string) {
+		t.Helper()
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module sample\n")
+	for _, dir := range scannedDirs {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("internal/auth/binding.go", "package auth\n\n"+
+		"import \"sample/internal/i18n/i18nerr\"\n\n"+
+		"var errFormat = i18nerr.New(\"укажите учётную запись в формате ДОМЕН\\\\пользователь\")\n")
+	write("internal/i18n/locales/ru.json", `{"__native__": "Русский"}`)
+	if err := os.MkdirAll(filepath.Join(root, "internal", "i18n", "locales", "machine"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gate := func(en string) (int, string) {
+		t.Helper()
+		write("internal/i18n/locales/en.json", en)
+		cmd := exec.Command(os.Args[0]) //nolint:gosec // G204: тот же самозапуск тестового бинаря, что в TestMain_PrintsCoverageReport
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), runMainEnv+"=1")
+		out, err := cmd.CombinedOutput()
+		var exitErr *exec.ExitError
+		switch {
+		case err == nil:
+			return 0, string(out)
+		case errors.As(err, &exitErr):
+			return exitErr.ExitCode(), string(out)
+		}
+		t.Fatalf("запуск main(): %v\n%s", err, out)
+		return 0, ""
+	}
+
+	if code, out := gate(`{"__native__": "English"}`); code != 1 || !strings.Contains(out, "пользователь") {
+		t.Errorf("гейт пропустил непереведённую ошибку пакета auth: код %d\n%s", code, out)
+	}
+	translated := `{"__native__": "English", "укажите учётную запись в формате ДОМЕН\\пользователь": "Enter the account as DOMAIN\\user"}`
+	if code, out := gate(translated); code != 0 {
+		t.Errorf("гейт не нашёл перевод ключа с обратной косой чертой: код %d\n%s", code, out)
 	}
 }
