@@ -21,9 +21,11 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -104,7 +106,7 @@ func main() {
 		fmt.Println("\nничего не изменено; чтобы применить: go run ./tools/featureage -apply")
 		return
 	}
-	if err := os.WriteFile(*path, []byte(updated), 0o644); err != nil { //nolint:gosec // G306: документ репозитория, не секрет
+	if err := writeCatalog(*path, updated); err != nil {
 		fmt.Fprintf(os.Stderr, "featureage: запись %s: %v\n", *path, err)
 		os.Exit(2)
 	}
@@ -199,4 +201,24 @@ func splitSections(text string) []section {
 // bodyIsEmpty — у раздела нет ничего, кроме служебных комментариев.
 func bodyIsEmpty(body string) bool {
 	return strings.TrimSpace(commentRe.ReplaceAllString(body, "")) == ""
+}
+
+// writeCatalog updates only an existing file. Preserve its permissions and
+// never recreate a catalog deleted while issue lookups were in progress.
+func writeCatalog(path, updated string) error {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	dir, err := os.OpenRoot(filepath.Dir(resolved))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	f, err := dir.OpenFile(filepath.Base(resolved), os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return err
+	}
+	_, writeErr := f.WriteString(updated)
+	return errors.Join(writeErr, f.Close())
 }

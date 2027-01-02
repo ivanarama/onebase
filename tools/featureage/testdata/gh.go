@@ -13,6 +13,10 @@ func main() {
 	state := "closed"
 	switch n {
 	case "1", "2":
+	case "6":
+		if os.Getenv("FEATUREAGE_TEST_MOVE_CATALOG") != "1" || os.Rename("remove-during-lookup.md", "moved.md") != nil {
+			os.Exit(2)
+		}
 	case "3":
 		state = "open"
 	case "4":

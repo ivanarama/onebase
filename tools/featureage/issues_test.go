@@ -1,28 +1,16 @@
 package main
 
 import (
+	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestCLILinkedIssues(t *testing.T) {
 	dir := t.TempDir()
-	suffix := ""
-	if runtime.GOOS == "windows" {
-		suffix = ".exe"
-	}
-	bin := filepath.Join(dir, "featureage"+suffix)
-	for target, src := range map[string]string{bin: ".", filepath.Join(dir, "gh"+suffix): "./testdata/gh.go"} {
-		//nolint:gosec // G204: fixed sources and private output directory.
-		if out, err := exec.Command("go", "build", "-o", target, src).CombinedOutput(); err != nil {
-			t.Fatalf("%v: %s", err, out)
-		}
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	run := buildTestCLI(t, dir, true)
 	for _, tc := range []struct{ name, links, body, status, report string }{
 		{"closed", "<!-- issue: 1 --><!-- issue: 2 -->", "Текст", "stable", "#2 closed"},
 		{"empty", "<!-- issue: 1 -->", "", "needs-description", "#1 closed"},
@@ -43,8 +31,7 @@ func TestCLILinkedIssues(t *testing.T) {
 					args = append(args, "-apply")
 					want = strings.Replace(doc, "status: testing", "status: "+tc.status, 1)
 				}
-				//nolint:gosec // G204: local binary built above.
-				out, err := exec.Command(bin, args...).CombinedOutput()
+				out, err := run(args...)
 				if err != nil || !strings.Contains(string(out), tc.report) || !strings.Contains(string(out), "Раздел") {
 					t.Fatalf("%v: %s", err, out)
 				}
@@ -55,4 +42,25 @@ func TestCLILinkedIssues(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("removed-during-lookup", func(t *testing.T) {
+		t.Chdir(dir)
+		t.Setenv("FEATUREAGE_TEST_MOVE_CATALOG", "1")
+		const name = "remove-during-lookup.md"
+		const doc = "## Раздел\n<!-- status: testing -->\n<!-- date: 2026-01-01 -->\n<!-- issue: 6 -->\nТекст\n"
+		if err := os.WriteFile(name, []byte(doc), 0600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := run("-file", name, "-now", "2026-11-04", "-apply")
+		if err == nil || !strings.Contains(string(out), "featureage: запись "+name) {
+			t.Fatalf("expected write failure, got %v: %s", err, out)
+		}
+		if _, err := os.Stat(name); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("catalog recreated: %v", err)
+		}
+		got, err := os.ReadFile("moved.md")
+		if err != nil || string(got) != doc {
+			t.Fatalf("original changed: %v, %s", err, got)
+		}
+	})
 }

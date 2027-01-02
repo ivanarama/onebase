@@ -597,7 +597,7 @@
 "tools/backlogsweep/main.go" "out, err := exec.Command(\"gh\", args...).Output() //nolint:gosec"
 "tools/backlogsweep/plan_replacement_cli_test.go" "//nolint:gosec // actual public CLI with test-owned input paths"
 "tools/backlogsweep/plan_replacement_cli_test.go" "//nolint:gosec // fixed build command and test-owned executable path"
-"tools/featureage/main.go" "if err := os.WriteFile(*path, []byte(updated), 0o644); err != nil { //nolint:gosec // G306: документ репозитория, не секрет"
+"tools/featureage/issues.go" "//nolint:gosec // G204: fixed gh command and host, API path suffix is a canonical uint64."
 "tools/featureage/origin.go" "//nolint:gosec // G204: fixed git subcommands; the catalog path is a literal pathspec after --."
 "tools/featureage/origin_test.go" "//nolint:gosec // G204: executable built from this package by the test."
 "tools/featureage/origin_test.go" "//nolint:gosec // G204: the output executable is inside the private test directory."
