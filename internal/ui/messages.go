@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/auth"
@@ -44,7 +45,11 @@ func (s *MessageStore) push(userKey, text, kind string) Message {
 		userKey = "_anonymous"
 	}
 	if len(text) > messageMaxLen {
-		text = text[:messageMaxLen] + "…"
+		end := messageMaxLen
+		for end > 0 && !utf8.RuneStart(text[end]) {
+			end--
+		}
+		text = text[:end] + "…"
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -114,10 +119,14 @@ func withMessageReceipts(r *http.Request) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), messageReceiptsKey{}, &receipts))
 }
 
-func recordMessageReceipt(ctx context.Context, text, id string) {
+// Only event responses carrying store IDs need the bounded store text.
+// Other DSL consumers (including offline processors) retain the full string.
+func recordMessageReceipt(ctx context.Context, original string, msg Message) string {
 	if receipts, ok := ctx.Value(messageReceiptsKey{}).(*[]messageReceipt); ok {
-		*receipts = append(*receipts, messageReceipt{text: text, id: id})
+		*receipts = append(*receipts, messageReceipt{text: msg.Text, id: msg.ID})
+		return msg.Text
 	}
+	return original
 }
 
 // Unstored UI warnings keep an empty ID and are still shown normally. Copies

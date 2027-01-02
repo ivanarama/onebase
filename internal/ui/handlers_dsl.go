@@ -402,11 +402,11 @@ func (s *Server) buildDSLVarsWithMessagesTx(ctx context.Context, mc *runtime.Mov
 	msgFunc := interpreter.BuiltinFunc(func(args []any, file string, line int) (any, error) {
 		if len(args) > 0 {
 			text := fmt.Sprintf("%v", args[0])
+			msg := s.messages.push(userKey, text, "info")
+			text = recordMessageReceipt(ctx, text, msg)
 			if msgs != nil {
 				*msgs = append(*msgs, text)
 			}
-			msg := s.messages.push(userKey, text, "info")
-			recordMessageReceipt(ctx, text, msg.ID)
 		}
 		return nil, nil
 	})
