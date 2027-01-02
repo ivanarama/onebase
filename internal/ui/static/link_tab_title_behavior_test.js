@@ -35,3 +35,36 @@ test('без title и текста — «Форма»', () => {
   assert.equal(context.obLinkTabTitle(link({}, '  ')), 'Форма');
   assert.equal(context.obLinkTabTitle(link({ title: 'Insert', 'aria-keyshortcuts': 'Insert' }, '')), 'Форма');
 });
+
+test('Мои выгрузки из отчёта открываются рядом, сохраняя вкладку отчёта', () => {
+  const start = uiSource.indexOf('var obOpenableForm =');
+  const stop = uiSource.indexOf('// Фаза 3:', start);
+  assert.ok(start >= 0 && stop > start);
+  const sent = [];
+  let click;
+  const window = {
+    location: { pathname: '/ui/report/sales' },
+    parent: { obOpenTab() {}, postMessage(data) { sent.push(data); } },
+  };
+  const document = { addEventListener(type, fn) { if (type === 'click') click = fn; } };
+  vm.runInNewContext(uiSource.slice(start, stop), {window, document});
+  function follow(href) {
+    const a = link({ href }, 'Мои выгрузки');
+    a.hasAttribute = () => false;
+    let prevented = false;
+    click({button: 0, target: {closest: () => a}, preventDefault() { prevented = true; }});
+    return prevented;
+  }
+  assert.equal(follow('/ui/export-jobs'), true);
+  assert.equal(sent[0].source, 'obOpenTab');
+  assert.equal(sent[0].url, '/ui/export-jobs');
+  assert.equal(sent[0].title, 'Мои выгрузки');
+  assert.equal(follow('/ui/export-jobs/123'), false);
+  assert.equal(follow('/ui/export-jobs?_popup=1'), false);
+  window.location.pathname = '/ui/export-jobs/123';
+  assert.equal(follow('/ui/export-jobs'), false);
+  window.location.pathname = '/ui/report/sales';
+  window.parent = null;
+  assert.equal(follow('/ui/export-jobs'), false);
+  assert.equal(sent.length, 1);
+});
