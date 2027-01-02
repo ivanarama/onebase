@@ -12,8 +12,8 @@ import (
 func TestExportList(t *testing.T) {
 	cols := []string{"Наименование", "Цена", "Дата"}
 	rows := [][]any{
-		{"Яблоко", 15.5, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)},
-		{"Банан", 20.0, time.Date(2026, 5, 2, 0, 0, 0, 0, time.UTC)},
+		{"Яблоко", 15.5, time.Date(2026, 5, 1, 0, 0, 0, 0, time.Local)},
+		{"Банан", 20.0, time.Date(2026, 5, 2, 0, 0, 0, 0, time.Local)},
 	}
 
 	data, err := ExportList(cols, rows)
@@ -49,8 +49,8 @@ func TestExportListEmpty(t *testing.T) {
 func TestWriteList(t *testing.T) {
 	cols := []string{"Наименование", "Цена", "Дата"}
 	rows := [][]any{
-		{"Яблоко", 15.5, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)},
-		{"Банан", 20.0, time.Date(2026, 5, 2, 0, 0, 0, 0, time.UTC)},
+		{"Яблоко", 15.5, time.Date(2026, 5, 1, 0, 0, 0, 0, time.Local)},
+		{"Банан", 20.0, time.Date(2026, 5, 2, 0, 0, 0, 0, time.Local)},
 		{"Груша", nil, nil},
 	}
 

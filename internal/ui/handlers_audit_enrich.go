@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/displaydate"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/storage"
 )
@@ -207,7 +208,7 @@ func formatAuditDate(v any) any {
 	}
 	s := fmt.Sprintf("%v", v)
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t.Format("02.01.2006")
+		return displaydate.Local(t).Format("02.01.2006")
 	}
 	if t, err := time.Parse("2006-01-02", s); err == nil {
 		return t.Format("02.01.2006")

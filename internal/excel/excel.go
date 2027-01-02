@@ -7,6 +7,7 @@ import (
 
 	"github.com/xuri/excelize/v2"
 
+	"github.com/ivantit66/onebase/internal/displaydate"
 	oblog "github.com/ivantit66/onebase/internal/logging"
 )
 
@@ -107,7 +108,7 @@ func ExportList(cols []string, rows [][]any) ([]byte, error) {
 			cell, _ := excelize.CoordinatesToCellName(ci+1, rowIdx)
 			switch v := val.(type) {
 			case time.Time:
-				sh.setCell(cell, v.Format("02.01.2006"))
+				sh.setCell(cell, displaydate.Local(v).Format("02.01.2006"))
 				sh.setStyle(cell, cellStyle)
 			case float64, float32, int, int32, int64, uint, uint32, uint64:
 				sh.setCell(cell, v)
@@ -271,7 +272,7 @@ func WriteList(w io.Writer, cols []string, rows [][]any) error {
 		for ci, val := range row {
 			switch v := val.(type) {
 			case time.Time:
-				cells[ci] = excelize.Cell{StyleID: cellStyle, Value: v.Format("02.01.2006")}
+				cells[ci] = excelize.Cell{StyleID: cellStyle, Value: displaydate.Local(v).Format("02.01.2006")}
 			case float64, float32, int, int32, int64, uint, uint32, uint64:
 				cells[ci] = excelize.Cell{StyleID: numStyle, Value: v}
 			case nil:

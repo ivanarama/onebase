@@ -10,6 +10,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
+	"github.com/ivantit66/onebase/internal/displaydate"
 	"github.com/ivantit66/onebase/internal/storage"
 )
 
@@ -316,7 +317,7 @@ func strArg(args []any, i int) string {
 	if i < len(args) && args[i] != nil {
 		v := args[i]
 		if t, ok := v.(time.Time); ok {
-			return t.Format("02.01.2006")
+			return displaydate.Local(t).Format("02.01.2006")
 		}
 		// Resolved reference (MapThis) — return display name
 		if m, ok := v.(*MapThis); ok {

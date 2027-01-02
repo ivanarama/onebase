@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
+	"github.com/ivantit66/onebase/internal/displaydate"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/query"
 	"github.com/ivantit66/onebase/internal/runtime"
@@ -380,7 +381,7 @@ func (r *Runner) runChart(ctx context.Context, w *metadata.Widget, params map[st
 		v := row[x]
 		label := fmt.Sprintf("%v", v)
 		if t, ok := v.(time.Time); ok {
-			label = t.Format("02.01")
+			label = displaydate.Local(t).Format("02.01")
 		} else if v == nil {
 			label = ""
 		}
@@ -907,7 +908,7 @@ func recordPresentation(ctx context.Context, r *Runner, entityName, idStr string
 		dateRaw := firstNonEmpty(row, "Дата", "Date")
 		if dateRaw != nil {
 			if t, ok := dateRaw.(time.Time); ok {
-				return strings.TrimSpace(num) + " от " + t.Format("02.01.2006")
+				return strings.TrimSpace(num) + " от " + displaydate.Local(t).Format("02.01.2006")
 			}
 		}
 		if num != "<nil>" && num != "" {

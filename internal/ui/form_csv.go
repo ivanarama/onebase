@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/ivantit66/onebase/internal/displaydate"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/shopspring/decimal"
@@ -116,7 +117,7 @@ func formCSVCell(value any) string {
 	case nil:
 		return ""
 	case time.Time:
-		return v.Format("02.01.2006 15:04:05")
+		return displaydate.Local(v).Format("02.01.2006 15:04:05")
 	case bool:
 		if v {
 			return "Да"
