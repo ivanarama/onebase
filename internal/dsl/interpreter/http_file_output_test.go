@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
+	"github.com/ivantit66/onebase/internal/fsmode"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -136,6 +138,40 @@ func TestHTTPConnection_SendForMethodWritesBodyToFile(t *testing.T) {
 	assert.True(t, bytes.Equal(audioBody, got))
 }
 
+func TestHTTPConnection_FileOutputPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("проверяем биты доступа POSIX")
+	}
+	var hits int32
+	host, port := hostPort(t, audioServer(t, &hits, nil))
+	for _, method := range []string{"Получить(Запрос, Путь)", `ОтправитьДля(Запрос, "GET", Путь)`} {
+		src := strings.Replace(getToFileSrc, "Получить(Запрос, Путь)", method, 1)
+		for _, tc := range []struct {
+			name string
+			mode os.FileMode
+		}{{"новый", 0}, {"общий", fsmode.File}, {"приватный", fsmode.SecretFile}, {"группа", 0o640}} {
+			t.Run(method+"/"+tc.name, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "rec.ogg")
+				want := fsmode.File
+				if tc.mode != 0 {
+					require.NoError(t, os.WriteFile(path, []byte("старый"), fsmode.SecretFile))
+					require.NoError(t, os.Chmod(path, tc.mode))
+					want = tc.mode
+				}
+				vars := interpreter.NewHTTPFunctions(nil)
+				vars["Хост"], vars["Порт"], vars["Ресурс"], vars["Путь"] = host, port, "/rec.ogg", path
+				runHTTPSrc(t, src, vars)
+				info, err := os.Stat(path)
+				require.NoError(t, err)
+				assert.Equal(t, want, info.Mode().Perm())
+				got, err := os.ReadFile(path)
+				require.NoError(t, err)
+				assert.Equal(t, audioBody, got)
+			})
+		}
+	}
+}
+
 func TestHTTPConnection_FileOutputFailureLeavesNoPartialFile(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -156,9 +192,14 @@ func TestHTTPConnection_FileOutputFailureLeavesNoPartialFile(t *testing.T) {
 			// Прежнее содержимое по пути не должно смениться обрезком.
 			require.NoError(t, os.WriteFile(path, []byte("прежний файл"), 0o600))
 
+			before, err := os.Stat(path)
+			require.NoError(t, err)
 			vars := interpreter.NewHTTPFunctionsWith(nil, interpreter.HTTPOptions{MaxFileBytes: tc.maxBytes})
 			vars["Хост"], vars["Порт"], vars["Ресурс"], vars["Путь"] = host, port, tc.resource, path
-			err := runHTTPSrcError(t, getToFileSrc, vars)
+			err = runHTTPSrcError(t, getToFileSrc, vars)
+			after, statErr := os.Stat(path)
+			require.NoError(t, statErr)
+			assert.Equal(t, before.Mode().Perm(), after.Mode().Perm())
 
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.wantErr)

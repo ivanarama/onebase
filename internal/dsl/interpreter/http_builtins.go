@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/ivantit66/onebase/internal/fsmode"
 )
 
 const maxDSLHTTPResponseBytes int64 = 16 << 20
@@ -145,6 +147,21 @@ func writeDSLHTTPResponseFile(ctx context.Context, body io.Reader, path string, 
 	checkExecutionContext(ctx)
 	if n > limit {
 		panic(userError{Msg: fmt.Sprintf("%s: ответ превышает лимит %d байт", caller, limit)})
+	}
+	// До полного чтения .part остаётся приватным. Rename заменяет саму
+	// ссылку, поэтому права её цели не переносим.
+	mode := fsmode.SecretFile
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		mode = fsmode.File
+	case err != nil:
+		panic(userError{Msg: caller + ": " + err.Error()})
+	case info.Mode().IsRegular():
+		mode = info.Mode().Perm()
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		panic(userError{Msg: caller + ": " + err.Error()})
 	}
 	// Close пишущей стороны проверяем: он сбрасывает буфер, и без проверки
 	// файл мог бы остаться усечённым при сообщении об успехе.
