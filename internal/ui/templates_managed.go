@@ -596,6 +596,12 @@ input.ob-deadline-over,.form-group input.ob-deadline-over[readonly]{background:#
 /* ValueTable с заданной высотой прокручивается внутри своего блока, шапка
    колонок остаётся на месте. overflow:hidden таблицы (скругление углов)
    сделал бы её саму контейнером прокрутки, и sticky шапка не держалась бы. */
+/* Недоступное для фокуса поле показывает пояснение сразу. Скрытые зеркала
+   disabled не влияют на видимость подсказки доступного редактора. */
+.ob-field-hint{display:none;flex-basis:100%;font-size:12px;color:#475569;overflow-wrap:anywhere}
+.form-group:focus-within>.ob-field-hint:not(.dismissed),
+.form-group:not(:has(input:not([type=hidden]):enabled,select:enabled,textarea:enabled,button:enabled,[contenteditable=true]))>.ob-field-hint{display:block}
+.managed-checkbox:has(>.ob-field-hint){flex-wrap:wrap}
 .ob-hint{display:inline-block;margin-left:4px;color:#94a3b8;font-size:12px;font-weight:400;cursor:help}
 .managed-tp[data-ob-row-lock="1"] [data-ob-row-action]{display:none!important}
 .managed-vt-scroll{overflow-y:auto}

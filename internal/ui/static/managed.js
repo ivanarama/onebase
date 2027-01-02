@@ -2624,6 +2624,12 @@ window.obManagedApplyColumnTitles = obManagedApplyColumnTitles;
       if (lock && lock.isActive()) { lock.cancelCurrentEdit(); consumeManagedEscape(e); return; }
     }
     var ae = document.activeElement;
+    var group = ae && ae.closest && ae.closest('.form-group[data-ob-el]');
+    var hint = group && group.querySelector(':scope > .ob-field-hint:not(.dismissed)');
+    if (hint) {
+      hint.classList.add('dismissed');
+      consumeManagedEscape(e); return;
+    }
     if (ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) && !ae.readOnly && ae.type !== 'submit' && ae.type !== 'button') {
       ae.blur(); consumeManagedEscape(e); return;
     }
@@ -3057,6 +3063,40 @@ function obManagedInitDelegates() {
 }
 
 obManagedReady(obManagedInitDelegates);
+
+// У одного реквизита бывает несколько редакторов. Связываем описание
+// с конкретной группой в DOM, а не с именем реквизита или формы.
+obManagedReady(function () {
+  if (!document.querySelectorAll) return;
+  var nextID = 0;
+  var controls = 'input:not([type="hidden"]),select,textarea,button,[contenteditable="true"],[role="textbox"]';
+  document.querySelectorAll('.form-group[data-ob-el] > label > .ob-hint').forEach(function (icon) {
+    var group = icon.closest('.form-group');
+    var description = document.createElement('span');
+    do {
+      description.id = 'ob-field-hint-' + (++nextID);
+    } while (document.getElementById(description.id));
+    description.className = 'ob-field-hint';
+    description.textContent = icon.title;
+    group.appendChild(description);
+    // В частности, текст подсказки не должен стать частью имени флажка.
+    icon.setAttribute('aria-hidden', 'true');
+
+    function describe(control) {
+      var ids = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+      if (ids.indexOf(description.id) === -1) {
+        ids.push(description.id);
+        control.setAttribute('aria-describedby', ids.join(' '));
+      }
+    }
+    group.querySelectorAll(controls).forEach(describe);
+    group.addEventListener('focusin', function (event) {
+      // Редакторы кода и форматированного текста монтируются асинхронно.
+      if (event.target.matches(controls)) describe(event.target);
+      description.classList.remove('dismissed');
+    });
+  });
+});
 
 // SlickGrid initializer for managed-form table parts (plan 48).
 // Порядок колонок таблицы формы за пользователем (как в 1С): сервер отдаёт
