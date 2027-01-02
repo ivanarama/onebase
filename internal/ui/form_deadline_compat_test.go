@@ -68,6 +68,38 @@ func TestManagedDeadlineCompatibilityHTTPMatrix(t *testing.T) {
 						router.ServeHTTP(w, r)
 						return w
 					}
+					if warn > 0 && policy == "full" {
+						for _, instant := range []time.Time{{}, time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 25, 0, 30, 0, 0, time.UTC), time.Date(2026, 10, 25, 1, 30, 0, 0, time.UTC)} {
+							other := uuid.New()
+							if err := db.Upsert(ctx, cat.Name, other, map[string]any{"Наименование": "Срок", "Срок": instant}, cat); err != nil {
+								t.Fatal(err)
+							}
+							w := request("GET", base+"/"+other.String(), nil)
+							attrs := concealMaskInput(t, w.Body.String(), "Срок")
+							want := instant.Format(time.RFC3339)
+							if instant.IsZero() {
+								want = ""
+							}
+							if got, ok := attrs["data-ob-instant"]; !ok || got != want {
+								t.Fatalf("deadline %v: %v", instant, attrs)
+							}
+						}
+						for _, value := range []string{"2026-01-21T17:20", "2026-07-21T17:20", ""} {
+							w := request("POST", "/ui/_deadline-instant", url.Values{"value": {value}})
+							var got string
+							want := ""
+							if value != "" {
+								d, err := time.ParseInLocation("2006-01-02T15:04", value, time.Local)
+								if err != nil {
+									t.Fatal(err)
+								}
+								want = d.UTC().Format(time.RFC3339)
+							}
+							if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got != want {
+								t.Fatalf("edit %q: %d %s, want %q", value, w.Code, w.Body.String(), want)
+							}
+						}
+					}
 					page := request("GET", base+"/"+id.String(), nil)
 					if page.Code != http.StatusOK {
 						t.Fatalf("GET: %d %s", page.Code, page.Body.String())
