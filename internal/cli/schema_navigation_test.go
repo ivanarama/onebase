@@ -3,9 +3,14 @@ package cli
 import (
 	"encoding/json"
 	"regexp"
+
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSchemaSemanticNavigation(t *testing.T) {
@@ -43,5 +48,35 @@ func TestSchemaSemanticNavigation(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSchemaHomePageMessages(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "home_page.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("messages: popup\nmessage_seconds: 10\n"), 0600))
+	hp, err := metadata.LoadHomePage(path)
+	require.NoError(t, err)
+	out, err := captureStdout(t, func() error {
+		_, err := executeRootArgs(t, "schema", "home-page")
+		return err
+	})
+	require.NoError(t, err)
+	var home map[string]any
+	require.NoError(t, json.Unmarshal([]byte(out), &home))
+	require.Equal(t, false, home["additionalProperties"])
+	modes := schemaAt(t, home, "properties", "messages")
+	require.Equal(t, "string", modes["type"])
+	require.ElementsMatch(t, []any{"", "panel", hp.Messages}, modes["enum"])
+	seconds := schemaAt(t, home, "properties", "message_seconds")
+	require.Equal(t, "integer", seconds["type"])
+	require.Equal(t, float64(0), seconds["minimum"])
+	require.Equal(t, float64(300), seconds["maximum"])
+	require.Equal(t, float64(metadata.DefaultMessageSeconds), seconds["default"])
+	doc := publishedSchema(t)
+	require.Equal(t, home, schemaAt(t, doc, "$defs", "home-page"))
+	nested := schemaAt(t, doc, "$defs", "subsystem", "properties", "home_page")
+	require.Equal(t, false, nested["additionalProperties"])
+	for _, key := range []string{"messages", "message_seconds"} {
+		require.NotContains(t, nested["properties"], key)
 	}
 }
