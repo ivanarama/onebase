@@ -116,6 +116,22 @@ func exchangeThisNodeKey(plan string) string {
 	return "exchange.this_node." + strings.ToLower(plan)
 }
 
+// GetExchangeThisNodeForWrite начинает чтение для сборки или загрузки пакета.
+// В SQLite резервируем запись до первого SELECT, пока нет снимка WAL.
+// Иначе переход от чтения к записи может сразу вернуть SQLITE_BUSY,
+// даже при настроенном busy_timeout. Сам UPDATE не меняет ни одной строки.
+func (db *DB) GetExchangeThisNodeForWrite(ctx context.Context, plan string) (string, error) {
+	if db.IsSQLite() {
+		if !HasTx(ctx) {
+			return "", fmt.Errorf("exchange: write reservation requires a transaction")
+		}
+		if _, err := db.Exec(ctx, "UPDATE _exchange_peers SET sent_no=sent_no WHERE 0"); err != nil {
+			return "", fmt.Errorf("exchange: reserve writer: %w", err)
+		}
+	}
+	return db.GetExchangeThisNode(ctx, plan)
+}
+
 // GetExchangeThisNode возвращает код текущего узла базы для плана ("" если не
 // задан). Отсутствие ключа/таблицы — не ошибка.
 func (db *DB) GetExchangeThisNode(ctx context.Context, plan string) (string, error) {

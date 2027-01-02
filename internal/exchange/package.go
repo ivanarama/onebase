@@ -99,7 +99,7 @@ func BuildPackage(ctx context.Context, store *storage.DB, resolver EntityResolve
 	toNode = toNodeDef.Code
 	var out []byte
 	err := store.WithTx(ctx, func(ctx context.Context) error {
-		thisNode, err := store.GetExchangeThisNode(ctx, plan.Name)
+		thisNode, err := store.GetExchangeThisNodeForWrite(ctx, plan.Name)
 		if err != nil {
 			return err
 		}
@@ -514,7 +514,7 @@ func ApplyPackage(ctx context.Context, store *storage.DB, resolver EntityResolve
 	var res LoadResult
 	var toRepost []PackageObject // проведённые документы к перепроведению (после коммита)
 	err = store.WithTx(ctx, func(ctx context.Context) error {
-		thisNode, err := store.GetExchangeThisNode(ctx, plan.Name)
+		thisNode, err := store.GetExchangeThisNodeForWrite(ctx, plan.Name)
 		if err != nil {
 			return err
 		}
