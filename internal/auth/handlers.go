@@ -77,7 +77,7 @@ input:focus,select:focus{border-color:#1a5fa8;box-shadow:0 0 0 2px rgba(26,95,16
     <div class="ob-login-field">
     <input name="login" id="ob-login" autofocus autocomplete="off"{{if .Users}} role="combobox" aria-expanded="false" aria-controls="ob-users" aria-autocomplete="list"{{end}}>
     {{if .Users}}<button type="button" class="ob-users-toggle" id="ob-users-toggle" tabindex="-1" aria-label="Список пользователей">▼</button>
-    <ul class="ob-users" id="ob-users" role="listbox" hidden>{{range .Users}}<li role="option" data-login="{{.Login}}" data-name="{{.FullName}}">{{if .FullName}}{{.FullName}}{{if ne .FullName .Login}}<span class="ob-user-login">{{.Login}}</span>{{end}}{{else}}{{.Login}}{{end}}</li>{{end}}</ul>{{end}}
+    <ul class="ob-users" id="ob-users" role="listbox" hidden>{{range $i, $user := .Users}}<li id="ob-user-{{$i}}" role="option" data-login="{{.Login}}" data-name="{{.FullName}}">{{if .FullName}}{{.FullName}}{{if ne .FullName .Login}}<span class="ob-user-login">{{.Login}}</span>{{end}}{{else}}{{.Login}}{{end}}</li>{{end}}</ul>{{end}}
     </div>
     <label>Пароль</label>
     <input name="password" id="ob-password" type="password" autocomplete="current-password">
