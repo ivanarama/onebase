@@ -343,6 +343,15 @@ func (s *Server) adminNavigationValidationBase(base navigation.Tree) navigation.
 	return validationBase
 }
 
+func (s *Server) composeAdminNavigation(base navigation.Tree, setting storage.NavigationSettings) (navigation.Tree, []navigation.Diagnostic) {
+	// Without a common layer there is no hash to validate. A stored empty
+	// value is different: it must still be diagnosed as an invalid layer.
+	if !setting.Exists {
+		return base, nil
+	}
+	return navigation.ComposeWithAdminBase(base, s.adminNavigationValidationBase(base), []byte(setting.Raw), nil)
+}
+
 // The configurator preview has no store; it remains a configuration-only view.
 // Database failures and corrupt stored layers retain the safe previous layout.
 func (s *Server) adminNavigationLayer(r *http.Request, base navigation.Tree) (navigation.Tree, []navigation.Diagnostic) {
@@ -354,11 +363,7 @@ func (s *Server) adminNavigationLayer(r *http.Request, base navigation.Tree) (na
 		slog.Warn("navigation settings unavailable", "context", base.Context)
 		return base, []navigation.Diagnostic{{Code: "unavailable-layer", Node: "admin", Warning: true}}
 	}
-	var raw []byte
-	if setting.Exists {
-		raw = []byte(setting.Raw)
-	}
-	tree, diagnostics := navigation.ComposeWithAdminBase(base, s.adminNavigationValidationBase(base), raw, nil)
+	tree, diagnostics := s.composeAdminNavigation(base, setting)
 	for _, diagnostic := range diagnostics {
 		if diagnostic.Code == "invalid-layer" {
 			slog.Warn("invalid navigation settings skipped", "context", base.Context, "layer", "admin")

@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,42 @@ import (
 	"github.com/ivantit66/onebase/internal/storage"
 	"golang.org/x/net/html"
 )
+
+func TestPersonalNavigation_CommonLayerPresenceHTTP(t *testing.T) {
+	for _, layer := range []string{"absent", "empty"} {
+		t.Run(layer, func(t *testing.T) {
+			dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+				// Classes is supplied only by nav_by_role. Both fallbacks must
+				// preserve it, but only a stored empty value warrants a warning.
+				f, _ := roleIntentFixture(t, db, true)
+				if layer == "empty" {
+					if err := db.SaveSetting(t.Context(), storage.NavigationAdminPrefix+"6:global", ""); err != nil {
+						t.Fatal(err)
+					}
+				}
+				t.Run("home", func(t *testing.T) {
+					links := semanticLinks(roleIntentNav(t, f, "alice", ""))
+					for _, want := range []string{"/ui/catalog/Years", "/ui/catalog/Classes"} {
+						if !slices.Contains(links, want) {
+							t.Fatalf("missing %s in %v", want, links)
+						}
+					}
+				})
+				t.Run("editor", func(t *testing.T) {
+					page := f.request(t, "GET", "/ui/settings/navigation", "alice", nil)
+					if page.Code != http.StatusOK {
+						t.Fatalf("personal editor: HTTP %d", page.Code)
+					}
+					if warned := strings.Contains(page.Body.String(), "Повреждённая общая настройка"); warned != (layer == "empty") {
+						t.Fatalf("unexpected common layer warning: %v", warned)
+					}
+					state := decodeNavigationBootstrap(t, page)
+					roleIntentItem(t, &state.Desired, "catalog:Classes")
+				})
+			})
+		})
+	}
+}
 
 func TestPersonalNavigation_CommonBaseHashHTTP(t *testing.T) {
 	for _, roleOnly := range []bool{false, true} {
