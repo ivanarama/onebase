@@ -325,7 +325,15 @@ func TestStandardAliasesRoundTrip(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if strings.Count(xml, "<"+tc.english+">") != 1 || strings.Count(xml, "<"+tc.russian+">") != 1 {
+				// Стандартный элемент несёт русский реквизит — так его читает
+				// получатель-1С, — а прикладной английский едет своим элементом.
+				russianText := fmt.Sprint(a)
+				if at, ok := a.(time.Time); ok {
+					russianText = at.Format("2006-01-02T15:04:05")
+				}
+				if strings.Count(xml, "<"+tc.english+">"+russianText+"</"+tc.english+">") != 1 ||
+					strings.Count(xml, "<Attribute."+tc.english+">") != 1 ||
+					strings.Contains(xml, "<"+tc.russian+">") {
 					t.Fatalf("реквизиты XML: %s", xml)
 				}
 				decoded, _, err := xdto.Read(xml, func(_ string) *metadata.Entity { return ent })

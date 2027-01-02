@@ -121,10 +121,16 @@ func Write(ent *metadata.Entity, obj *runtime.Object, opts Options) (string, err
 
 	for i := range ent.Fields {
 		f := &ent.Fields[i]
-		if name := standardName(ent.Kind, f.Name); name != "" && fieldForXMLName(ent, name) == f {
+		if name := standardName(ent.Kind, f.Name); name != "" && standardField(ent, name) == f {
 			continue // уже выведен выше под своим английским именем
 		}
-		if err := writeElem(&b, 1, f.Name, fieldText(f, opts.value(f.Name, obj.Get(f.Name))), ""); err != nil {
+		elem := f.Name
+		if isStandardElement(ent.Kind, f.Name) {
+			// Стандартный элемент с этим именем уже выведен выше и несёт своё
+			// значение; прикладной реквизит едет отдельным элементом.
+			elem = attributeElementPrefix + f.Name
+		}
+		if err := writeElem(&b, 1, elem, fieldText(f, opts.value(f.Name, obj.Get(f.Name))), ""); err != nil {
 			return "", fmt.Errorf("xdto: %s: %w", f.Name, err)
 		}
 	}
@@ -375,22 +381,42 @@ func standardName(kind metadata.Kind, field string) string {
 }
 
 // Для записи и чтения стандартного элемента выбираем одно и то же поле.
-// Если оба синонима объявлены явно, второй пишется под собственным именем.
 func objValue(obj *runtime.Object, ent *metadata.Entity, xmlName string, opts Options) any {
-	if f := fieldForXMLName(ent, xmlName); f != nil {
+	if f := standardField(ent, xmlName); f != nil {
 		return opts.value(f.Name, obj.Get(f.Name))
 	}
 	return nil
 }
 
-// fieldForXMLName ищет поле по имени из XML: сперва как есть, затем — если это
-// английское имя стандартного реквизита — по его русскому синониму.
-func fieldForXMLName(ent *metadata.Entity, xmlName string) *metadata.Field {
-	for i := range ent.Fields {
-		if strings.EqualFold(ent.Fields[i].Name, xmlName) {
-			return &ent.Fields[i]
-		}
+// attributeElementPrefix — элемент прикладного реквизита, чьё имя совпало с
+// английским именем стандартного элемента объекта: «Attribute.Description».
+// Так 1С различает их в полном имени метаданных (Attribute и
+// StandardAttribute), а точки в имени реквизита платформы быть не может, и
+// с другим реквизитом такой элемент не совпадёт.
+const attributeElementPrefix = "Attribute."
+
+// isStandardElement сообщает, что объект этого вида пишет элемент с таким
+// именем сам: Ref и DeletionMark — любой объект, Description и Code —
+// справочник, Date, Number и Posted — документ.
+func isStandardElement(kind metadata.Kind, name string) bool {
+	switch strings.ToLower(name) {
+	case "ref", "deletionmark":
+		return true
+	case "description", "code":
+		return kind != metadata.KindDocument
+	case "date", "number", "posted":
+		return kind == metadata.KindDocument
 	}
+	return false
+}
+
+// standardField — реквизит, который несёт стандартный элемент Description,
+// Code, Date или Number: русский стандартный реквизит, а без него —
+// английский. Для 1С этот элемент — наименование, код, номер и дата объекта,
+// и представлением объекта платформа тоже считает русское имя
+// (metadata.labelNames). Прикладной английский при русском едет элементом
+// attributeElementPrefix+имя.
+func standardField(ent *metadata.Entity, xmlName string) *metadata.Field {
 	var k stdKind
 	switch strings.ToLower(xmlName) {
 	case "description":
@@ -404,12 +430,46 @@ func fieldForXMLName(ent *metadata.Entity, xmlName string) *metadata.Field {
 	default:
 		return nil
 	}
-	for i := range ent.Fields {
-		low := strings.ToLower(ent.Fields[i].Name)
-		for _, a := range stdAliases[k] {
-			if low == a {
+	for _, alias := range stdAliases[k] { // русское имя первым
+		for i := range ent.Fields {
+			if strings.ToLower(ent.Fields[i].Name) == alias {
 				return &ent.Fields[i]
 			}
+		}
+	}
+	return nil
+}
+
+// fieldForXMLName ищет поле по имени элемента XML. Стандартный элемент вида
+// объекта — его стандартный реквизит (standardField), Attribute.<Имя> —
+// прикладной реквизит, вытесненный стандартным элементом. Остальные имена
+// ищутся как есть, а английское имя стандартного реквизита, которое этот вид
+// объекта стандартным не пишет (Date у справочника), без одноимённого поля —
+// по русскому синониму.
+func fieldForXMLName(ent *metadata.Entity, xmlName string) *metadata.Field {
+	if len(xmlName) > len(attributeElementPrefix) &&
+		strings.EqualFold(xmlName[:len(attributeElementPrefix)], attributeElementPrefix) {
+		name := xmlName[len(attributeElementPrefix):]
+		f := fieldByName(ent, name)
+		if f != nil && isStandardElement(ent.Kind, f.Name) && standardField(ent, f.Name) != f {
+			return f
+		}
+		return nil
+	}
+	if isStandardElement(ent.Kind, xmlName) {
+		// Ref, DeletionMark и Posted — состояние объекта: их разбирает Read.
+		return standardField(ent, xmlName)
+	}
+	if f := fieldByName(ent, xmlName); f != nil {
+		return f
+	}
+	return standardField(ent, xmlName)
+}
+
+func fieldByName(ent *metadata.Entity, name string) *metadata.Field {
+	for i := range ent.Fields {
+		if strings.EqualFold(ent.Fields[i].Name, name) {
+			return &ent.Fields[i]
 		}
 	}
 	return nil
