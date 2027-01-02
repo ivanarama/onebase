@@ -12,7 +12,7 @@ function slice(src, from, to) {
   return src.slice(start, end);
 }
 
-// Реальные делегаты document из ui.js: делегат списка и делегат формы. Оба
+// Реальные делегаты списка, обычной и управляемой формы на document. Все
 // ловят щелчок по 🔍; до правки один щелчок открывал окно выбора дважды, и
 // второе открытие отменяло запрос первого.
 function runtime() {
@@ -27,7 +27,7 @@ function runtime() {
   const sandbox = {
     window: {}, document, console,
     openRefPicker(target) { opened.push(target); },
-    obClosestSelect(btn) { return btn.select; },
+    open(url, target) { opened.push([url, target]); },
     obReady() {},
   };
   sandbox.window = sandbox;
@@ -35,38 +35,47 @@ function runtime() {
   vm.runInContext(slice(ui, '// BEGIN onebase-ref-picker-claim', '// END onebase-ref-picker-claim'), sandbox);
   vm.runInContext(slice(ui, 'function obInitListDelegates() {', '\nfunction ') + '\nobInitListDelegates();', sandbox);
   vm.runInContext(slice(ui, 'function obInitFormDelegates() {', '\nfunction ') + '\nobInitFormDelegates();', sandbox);
+  vm.runInContext(slice(ui, 'function obClosestSelect(', '\nfunction '), sandbox);
+  vm.runInContext(slice(ui, 'function openRefCurrent(', '\nfunction '), sandbox);
+  vm.runInContext(slice(managed, 'function obManagedClosestSelect(', '\nfunction '), sandbox);
+  vm.runInContext(slice(managed, 'function obManagedInitDelegates()', 'obManagedReady(obManagedInitDelegates)') + '\nobManagedInitDelegates();', sandbox);
   return { handlers, opened };
 }
 
-function click(button) {
+
+function click(attr, value) {
+  const select = {
+    value: '42',
+    getAttribute(key) { return key === 'data-ref-entity' ? 'Items' : null; },
+  };
+  const button = {
+    getAttribute(key) { return key === attr ? value : null; },
+    hasAttribute(key) { return key === attr; },
+    parentElement: { querySelector(selector) { return selector === 'select' ? select : null; } },
+  };
   const target = {
-    closest(selector) {
-      if (selector === '[data-ob-ref-picker]' && button.attr) return button;
-      if (selector === '[data-ob-ref-picker-self]' && button.self) return button;
-      return null;
-    },
+    closest(selector) { return selector.split(',').includes('[' + attr + ']') ? button : null; },
   };
   return { target, preventDefault() {}, stopPropagation() {} };
 }
 
-for (const [name, button] of [
-  ['автоформа: id поля', { attr: 'ref-Дом', getAttribute(k) { return k === 'data-ob-ref-picker' ? 'ref-Дом' : null; } }],
-  ['управляемая форма: closest', { attr: 'closest', select: { id: 'sel' }, getAttribute(k) { return k === 'data-ob-ref-picker' ? 'closest' : null; } }],
+for (const [name, attr, value] of [
+  ['подбор по id', 'data-ob-ref-picker', 'ref-Дом'],
+  ['подбор по ближайшему полю', 'data-ob-ref-picker', 'closest'],
+  ['открытие карточки', 'data-ob-ref-current', 'closest'],
 ]) {
-  test(`один щелчок по 🔍 открывает окно выбора один раз (${name})`, () => {
-    const env = runtime();
-    assert.ok(env.handlers.length >= 2, 'оба делегата повешены на document');
-    const ev = click(button);
-    for (const h of env.handlers) h(ev);
-    assert.equal(env.opened.length, 1);
-    assert.ok(env.opened[0] && typeof env.opened[0] === 'object', 'открыто окно для найденного поля, а не для строки адреса');
-    const again = click(button);
-    for (const h of env.handlers) h(again);
-    assert.equal(env.opened.length, 2, 'следующий щелчок открывает окно снова');
+  test(name + ': одно открытие на щелчок при загруженных ui.js и managed.js', () => {
+    const { handlers, opened } = runtime();
+    assert.ok(handlers.length >= 3);
+    for (let i = 1; i <= 2; i++) {
+      const ev = click(attr, value);
+      for (const handler of handlers) handler(ev);
+      assert.equal(opened.length, i);
+      if (attr === 'data-ob-ref-current') {
+        assert.deepEqual(opened[i - 1], ['/ui/_ref-open/Items/42', '_blank']);
+      } else {
+        assert.equal(typeof opened[i - 1], 'object');
+      }
+    }
   });
 }
-
-test('делегат управляемой формы тоже берёт отметку щелчка', () => {
-  const branch = slice(managed, "if (btn.hasAttribute('data-ob-ref-picker')) {", "if (btn.hasAttribute('data-ob-ref-current')) {");
-  assert.match(branch, /obOpenRefPickerOnce\(e, pickSel\)/);
-});

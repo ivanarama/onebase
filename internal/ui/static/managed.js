@@ -2883,7 +2883,8 @@ function obManagedInitDelegates() {
     if (btn.hasAttribute('data-ob-ref-current')) {
       e.preventDefault();
       var curSel = obManagedClosestSelect(btn);
-      if (curSel && typeof openRefCurrent === 'function') openRefCurrent(curSel);
+      if (curSel && typeof window.obOpenRefCurrentOnce === 'function') window.obOpenRefCurrentOnce(e, curSel);
+      else if (curSel && typeof openRefCurrent === 'function') openRefCurrent(curSel);
       return;
     }
     if (btn.hasAttribute('data-ob-file-trigger')) {
