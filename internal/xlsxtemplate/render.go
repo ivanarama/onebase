@@ -209,7 +209,10 @@ func setNumberCell(f *excelize.File, sheet, axis string, value any, format strin
 	}
 	// Используем то же округление, что и теги внутри текста. Иначе одна
 	// сумма может отличаться на копейку в зависимости от окружения тега.
-	rounded := printform.ApplyFormat(value, "number:"+strconv.Itoa(decimals))
+	rounded, ok := printform.FormatNumber(value, decimals)
+	if !ok {
+		return true, f.SetCellStr(sheet, axis, excel.NumberText(value))
+	}
 	// An explicit text format belongs to the template author. Keep both the
 	// requested trailing zeroes and that cell type instead of writing a number
 	// whose display mask (@) cannot express the tag's decimal places.
@@ -224,11 +227,7 @@ func setNumberCell(f *excelize.File, sheet, axis string, value any, format strin
 	if style.NumFmt == 49 || (style.CustomNumFmt != nil && *style.CustomNumFmt == "@") {
 		return true, f.SetCellStr(sheet, axis, rounded)
 	}
-	literal := rounded
-	if decimals > 0 {
-		literal = strings.TrimSuffix(strings.TrimRight(literal, "0"), ".")
-	}
-	number, exact := excel.ExactNumber(literal)
+	number, exact := excel.ExactNumber(rounded)
 	if !exact {
 		return true, f.SetCellStr(sheet, axis, rounded)
 	}

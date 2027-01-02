@@ -1,11 +1,12 @@
 package printform
 
 import (
-	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ivantit66/onebase/internal/excel"
 	"github.com/ivantit66/onebase/internal/report/compose"
 	"github.com/shopspring/decimal"
 )
@@ -64,14 +65,22 @@ func formatDateTime(v any) string {
 }
 
 func formatNumber(v any, decimals int) string {
+	if text, ok := FormatNumber(v, decimals); ok {
+		return text
+	}
+	return anyToString(v)
+}
+
+// FormatNumber distinguishes a rounded number from an unformatted fallback.
+func FormatNumber(v any, decimals int) (string, bool) {
 	d, ok := printDecimal(v)
 	if !ok || decimals < 0 || decimals > 1_000_000 {
-		return anyToString(v)
+		return "", false
 	}
 	if decimals == 0 {
-		return d.StringFixed(0)
+		return d.StringFixed(0), true
 	}
-	return d.StringFixedBank(int32(decimals)) //nolint:gosec // precision is bounded above as in fmt
+	return d.StringFixedBank(int32(decimals)), true //nolint:gosec // precision is bounded above as in fmt
 }
 
 func toTime(v any) (time.Time, bool) {
@@ -92,12 +101,32 @@ func printDecimal(v any) (decimal.Decimal, bool) {
 	if s, ok := v.(string); ok {
 		v = strings.ReplaceAll(s, ",", ".")
 	}
-	return compose.ExportToDecimal(v)
+	d, ok := compose.ExportToDecimal(v)
+	raw, isDecimal := v.(decimal.Decimal)
+	if ok || !isDecimal {
+		return d, ok
+	}
+	if raw.IsZero() {
+		return decimal.Zero, true
+	}
+	// Retry equivalent representations within the same report limits.
+	// Strip coefficient zeros, without expanding a power of ten.
+	digits := raw.Coefficient().String()
+	trimmed := strings.TrimRight(digits, "0")
+	exp := int64(raw.Exponent()) + int64(len(digits)-len(trimmed))
+	if trimmed == digits || exp > math.MaxInt32 {
+		return decimal.Zero, false
+	}
+	compact, err := decimal.NewFromString(trimmed + "e" + strconv.FormatInt(exp, 10))
+	if err != nil {
+		return decimal.Zero, false
+	}
+	return compose.ExportToDecimal(compact)
 }
 
 func anyToString(v any) string {
 	if v == nil {
 		return ""
 	}
-	return fmt.Sprintf("%v", v)
+	return excel.NumberText(v)
 }

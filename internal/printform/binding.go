@@ -165,6 +165,15 @@ func sumColumn(ctx *RenderContext, tpName, field string) decimal.Decimal {
 		if v, ok := r[field]; ok {
 			if d, numeric := printDecimal(v); numeric {
 				total = total.Add(d)
+			} else if raw, ok := v.(decimal.Decimal); ok {
+				if len(rows) == 1 {
+					// A single term needs no rescaling, even outside arithmetic limits.
+					total = raw
+				} else if expanded, safe := printDecimal(anyToString(raw)); safe {
+					// A positive exponent can fit as a plain integer. Recheck both
+					// coefficient and exponent before allowing Add to rescale it.
+					total = total.Add(expanded)
+				}
 			}
 		}
 	}

@@ -97,3 +97,83 @@ func TestRenderBytesExplicitTextNumericTags(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderBytesDecimalExponent(t *testing.T) {
+	f := excelize.NewFile()
+	tags := map[string]string{"A1": "Amount", "B1": "Amount | currency", "C1": "Amount | number:2", "D1": "Итог.Товары.Сумма | currency"}
+	for axis, tag := range tags {
+		if err := f.SetCellStr("Sheet1", axis, "{{"+tag+"}}"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	input, err := f.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	scaled := decimal.RequireFromString("120" + strings.Repeat("0", 4097) + "e-4097")
+	for _, tc := range []struct {
+		name  string
+		value decimal.Decimal
+		want  string
+		text  bool
+	}{
+		{"plain", decimal.NewFromInt(120), "120", false},
+		{"scaled", scaled, "120", false},
+		{"minExponent", decimal.New(1, -2147483648), "1e-2147483648", true},
+		{"maxExponent", decimal.New(-1, 2147483647), "-1e2147483647", true},
+		{"large", decimal.New(1, 4097), "1" + strings.Repeat("0", 4097), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := RenderBytes(input.Bytes(), &printform.RenderContext{
+				Document:   map[string]any{"Amount": tc.value},
+				TableParts: map[string][]map[string]any{"Товары": {{"Сумма": tc.value}}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := excelize.OpenReader(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = out.Close() }()
+			for axis := range tags {
+				if tc.text {
+					assertTextCell(t, out, "Sheet1", axis, tc.want)
+				} else {
+					assertNumberCell(t, out, "Sheet1", axis, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestRenderBytesDecimalSumWithMixedScales(t *testing.T) {
+	f := excelize.NewFile()
+	defer func() { _ = f.Close() }()
+	if err := f.SetCellStr("Sheet1", "A1", "{{Итог.Товары.Сумма | currency}}"); err != nil {
+		t.Fatal(err)
+	}
+	input, err := f.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	large := decimal.New(1, 4097)
+	scaled := decimal.RequireFromString("120" + strings.Repeat("0", 4097) + "e-4097")
+	data, err := RenderBytes(input.Bytes(), &printform.RenderContext{
+		TableParts: map[string][]map[string]any{"Товары": {
+			{"Сумма": large}, {"Сумма": scaled}, {"Сумма": large.Neg().String()}, {"Сумма": 5},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := excelize.OpenReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = out.Close() }()
+	assertNumberCell(t, out, "Sheet1", "A1", "125")
+}
