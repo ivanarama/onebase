@@ -20,6 +20,7 @@ import (
 	oblog "github.com/ivantit66/onebase/internal/logging"
 	"github.com/ivantit66/onebase/internal/mailer"
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/ivantit66/onebase/internal/processor"
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
 )
@@ -1060,9 +1061,13 @@ func (s *Scheduler) runProcessor(ctx context.Context, job *metadata.ScheduledJob
 		return nil, nil
 	})
 
+	resolvedParams, err := processor.FoldInputKeys(resolvedParams)
+	if err != nil {
+		return "", err
+	}
 	paramValues := make(map[string]any)
 	for _, p := range proc.Params {
-		if v, ok := resolvedParams[p.Name]; ok {
+		if v, ok := resolvedParams[strings.ToLower(p.Name)]; ok {
 			// УникальныйИдентификатор из параметров задачи очереди хранилище
 			// возвращает uuid.UUID — в модуль он приходит тем же типом DSL.
 			if id, isUUID := v.(uuid.UUID); isUUID {
@@ -1072,6 +1077,10 @@ func (s *Scheduler) runProcessor(ctx context.Context, job *metadata.ScheduledJob
 		}
 	}
 
+	processor.ApplyDefaults(proc.Params, paramValues)
+	if missing := processor.MissingRequired(proc.Params, paramValues); missing != "" {
+		return "", fmt.Errorf("заполните обязательные поля: %s", missing)
+	}
 	paramsThis := &interpreter.MapThis{M: paramValues}
 	mc := runtime.NewMovementsCollector("scheduler", uuid.Nil)
 	// Полное DSL-окружение (Справочники/Документы/вложения/транзакции) строит
@@ -1098,7 +1107,7 @@ func (s *Scheduler) runProcessor(ctx context.Context, job *metadata.ScheduledJob
 	// Параметры задания связываем и с одноимёнными аргументами Выполнить:
 	// объявленный параметр процедуры иначе затеняет инжектированный и приходит
 	// пустым — молча (#706). Тот же вызов, что в UI и procrun.
-	_, err := s.interp.Call(procDecl, paramsThis, interpreter.BindNamedArgs(procDecl, paramValues), dslVars)
+	_, err = s.interp.Call(procDecl, paramsThis, interpreter.BindNamedArgs(procDecl, paramValues), dslVars)
 	err = interpreter.FinishTxExecution(txState, err)
 	output = strings.Join(messages, "\n")
 	return output, err

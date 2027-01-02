@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -44,7 +43,7 @@ func (s *Server) processorForm(w http.ResponseWriter, r *http.Request) {
 		tablePartRows := map[string][]map[string]any{}
 		for _, p := range proc.Params {
 			if p.Default != nil {
-				paramValues[p.Name] = fmt.Sprintf("%v", paramDefaultValue(p.Default, p.Type))
+				paramValues[p.Name] = fmt.Sprintf("%v", processorpkg.DefaultValue(p.Default, p.Type))
 			}
 		}
 		refOpts, _ := s.loadInitialRefOptions(r.Context(), virtEntity, paramValues)
@@ -82,7 +81,7 @@ func (s *Server) processorForm(w http.ResponseWriter, r *http.Request) {
 	paramValues := map[string]any{}
 	for _, p := range proc.Params {
 		if p.Default != nil {
-			paramValues[p.Name] = paramDefaultValue(p.Default, p.Type)
+			paramValues[p.Name] = processorpkg.DefaultValue(p.Default, p.Type)
 		}
 	}
 	refOpts := s.loadProcessorRefOpts(r.Context(), proc.Params, paramValues)
@@ -115,43 +114,6 @@ func (s *Server) loadProcessorRefOpts(ctx context.Context, params []processorpkg
 	return opts
 }
 
-// missingRequiredParams возвращает подписи незаполненных обязательных
-// параметров через запятую (пусто — все на месте). Пустая строка и отсутствие
-// ключа равнозначны: файловый параметр после перезагрузки формы приходит именно
-// пустым.
-func missingRequiredParams(params []processorpkg.Param, values map[string]any) string {
-	var missing []string
-	for _, p := range params {
-		if !p.Required {
-			continue
-		}
-		v, ok := values[p.Name]
-		if !ok || paramValueBlank(v) {
-			label := p.Label
-			if label == "" {
-				label = p.Name
-			}
-			missing = append(missing, "«"+label+"»")
-		}
-	}
-	return strings.Join(missing, ", ")
-}
-
-// paramValueBlank — «значение не заполнено». Строка разбирается БЕЗ Sprintf:
-// у параметра типа file здесь лежит всё содержимое загруженного файла (до
-// предела вложений, полсотни мегабайт), и «%v» копировал бы его целиком ради
-// проверки на пустоту.
-func paramValueBlank(v any) bool {
-	switch t := v.(type) {
-	case nil:
-		return true
-	case string:
-		return strings.TrimSpace(t) == ""
-	default:
-		return strings.TrimSpace(fmt.Sprintf("%v", t)) == ""
-	}
-}
-
 func processorRefEntities(params []processorpkg.Param) map[string]string {
 	out := make(map[string]string)
 	for _, p := range params {
@@ -160,29 +122,6 @@ func processorRefEntities(params []processorpkg.Param) map[string]string {
 		}
 	}
 	return out
-}
-
-// paramDefaultValue приводит значение default из YAML обработки к виду,
-// пригодному для подстановки в форму параметров.
-func paramDefaultValue(def any, typ string) any {
-	switch typ {
-	case "bool":
-		switch d := def.(type) {
-		case bool:
-			return d
-		case string:
-			return d == "true" || d == "1" || strings.EqualFold(d, "да")
-		default:
-			return false
-		}
-	case "date":
-		if t, ok := def.(time.Time); ok {
-			return t.Format("2006-01-02")
-		}
-		return fmt.Sprint(def)
-	default:
-		return def
-	}
 }
 
 func (s *Server) processorRun(w http.ResponseWriter, r *http.Request) {
@@ -248,7 +187,8 @@ func (s *Server) processorRun(w http.ResponseWriter, r *http.Request) {
 	// запрос приходит и мимо браузера. Отказ здесь заодно даёт человеческий
 	// текст: прикладной модуль сообщал бы про ключ командной строки тому, кто
 	// стоит перед формой.
-	if missing := missingRequiredParams(proc.Params, paramValues); missing != "" {
+	processorpkg.ApplyDefaults(proc.Params, paramValues)
+	if missing := processorpkg.MissingRequired(proc.Params, paramValues); missing != "" {
 		opStatus = "error"
 		runErr := s.tr(s.resolveLang(r), "Заполните обязательные поля:") + " " + missing +
 			". " + s.tr(s.resolveLang(r), "Файл после запуска приходится прикладывать заново — вернуть его в поле браузер не позволяет.")
@@ -1021,47 +961,6 @@ func processorEnumOptions(proc *processorpkg.Processor) map[string][]EnumOption 
 	return opts
 }
 
-// boolParamTrue — значения параметра `bool`, читаемые как истина.
-//
-// Регистр не важен и русские литералы обязательны: параметр приходит не только
-// из чекбокса формы, но и из `procrun --set Флаг=Истина`, а «Истина» — самое
-// естественное значение для русскоязычного DSL. Раньше набор был `true`, `on`,
-// `1` и `да`, поэтому `--set Флаг=Истина` молча давал Ложь, и обработка
-// пропускала ветку, которую человек включал (#1437).
-//
-// Всё остальное, включая произвольный текст, по-прежнему ложь: строгий отказ на
-// нераспознанное значение меняет поведение существующих конфигураций и вынесен
-// в отдельное продуктовое решение.
-var boolParamTrue = map[string]bool{
-	"true":   true,
-	"on":     true,
-	"1":      true,
-	"да":     true,
-	"истина": true,
-}
-
 func parseParamValue(s, typ string) any {
-	if typ == "bool" {
-		// Чекбокс: значение приходит в форме только когда флажок установлен.
-		return boolParamTrue[strings.ToLower(s)]
-	}
-	if s == "" {
-		return nil
-	}
-	switch typ {
-	case "date":
-		for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"} {
-			if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
-				return t
-			}
-		}
-		return s
-	case "number":
-		if f, err := strconv.ParseFloat(strings.ReplaceAll(s, ",", "."), 64); err == nil {
-			return f
-		}
-		return s
-	default:
-		return s
-	}
+	return processorpkg.ParseText(s, typ)
 }

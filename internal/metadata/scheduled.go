@@ -11,15 +11,16 @@ import (
 )
 
 type ScheduledJob struct {
-	Name      string            `yaml:"name"`
-	Title     string            `yaml:"title"`
-	Titles    map[string]string `yaml:"titles"`
-	Schedule  string            `yaml:"schedule"`
-	Processor string            `yaml:"processor"`
-	Params    map[string]any    `yaml:"params"`
-	Enabled   bool              `yaml:"enabled"`
-	OnError   string            `yaml:"on_error"`
-	Timeout   int               `yaml:"timeout"` // seconds
+	SourceFile string            `yaml:"-" json:"-"`
+	Name       string            `yaml:"name"`
+	Title      string            `yaml:"title"`
+	Titles     map[string]string `yaml:"titles"`
+	Schedule   string            `yaml:"schedule"`
+	Processor  string            `yaml:"processor"`
+	Params     map[string]any    `yaml:"params"`
+	Enabled    bool              `yaml:"enabled"`
+	OnError    string            `yaml:"on_error"`
+	Timeout    int               `yaml:"timeout"` // seconds
 }
 
 // DisplayName возвращает заголовок регламентного задания с учётом языка.
@@ -55,6 +56,7 @@ func LoadScheduledFile(path string) (*ScheduledJob, error) {
 		// префикс с путём и строкой, и полный путь дублировался бы в выводе.
 		return nil, fmt.Errorf("задание %s: %w", filepath.Base(path), err)
 	}
+	job.SourceFile = filepath.Base(path)
 	return &job, nil
 }
 

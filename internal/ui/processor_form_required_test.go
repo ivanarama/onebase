@@ -87,7 +87,7 @@ func TestProcessorRun_MissingRequiredParams(t *testing.T) {
 		{"необязательное пустое не мешает", map[string]any{"Сайт": "uuid", "Файл": "catalog.yml", "Комментарий": ""}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := missingRequiredParams(params, c.values); got != c.want {
+			if got := processorpkg.MissingRequired(params, c.values); got != c.want {
 				t.Errorf("получено %q, ждали %q", got, c.want)
 			}
 		})
