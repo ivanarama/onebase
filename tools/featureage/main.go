@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -35,7 +36,7 @@ var (
 	sectionRe = regexp.MustCompile(`(?m)^## .+$`)
 	statusRe  = regexp.MustCompile(`<!--\s*status:\s*([A-Za-z-]+)\s*-->`)
 	dateRe    = regexp.MustCompile(`<!--\s*date:\s*(\d{4}-\d{2}-\d{2})\s*-->`)
-	issueRe   = regexp.MustCompile(`<!--\s*issue:\s*\d+\s*-->`)
+	issueRe   = regexp.MustCompile(`<!--\s*issue:\s*(\d+)\s*-->`)
 	commentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
 )
 
@@ -50,6 +51,7 @@ type verdict struct {
 	title  string
 	date   time.Time
 	status string // новый статус
+	links  string
 	reason string
 }
 
@@ -78,7 +80,13 @@ func main() {
 		os.Exit(2)
 	}
 
-	updated, ripe, skipped := process(string(raw), now, *weeks)
+	updated, ripe, skipped := process(string(raw), now, *weeks, issueState)
+	if len(skipped) > 0 {
+		fmt.Printf("пропущено разделов со ссылками: %d\n", len(skipped))
+	}
+	for _, line := range skipped {
+		fmt.Println("пропущено:", line)
+	}
 	if len(ripe) == 0 {
 		fmt.Printf("featureage: созревших разделов нет (выдержка %d недель)\n", *weeks)
 		return
@@ -88,12 +96,9 @@ func main() {
 	origins, unavailable := catalogOrigins(*path)
 	cutoff := now.AddDate(0, 0, -7**weeks)
 	for _, v := range ripe {
-		fmt.Printf("  %s  %-16s %s\n", v.date.Format("2006-01-02"), "→ "+v.status, v.title)
+		fmt.Printf("  %s  %-16s %s\n", v.date.Format("2006-01-02"), "→ "+v.status, v.title+v.links)
 		detail := originReport(v, origins, unavailable, cutoff)
 		fmt.Printf("    %s\n", detail)
-	}
-	if skipped > 0 {
-		fmt.Printf("пропущено из-за ссылки на заявку: %d (обсуждение открыто — статус меняет человек)\n", skipped)
 	}
 	if !*apply {
 		fmt.Println("\nничего не изменено; чтобы применить: go run ./tools/featureage -apply")
@@ -106,14 +111,14 @@ func main() {
 	fmt.Printf("\n%s обновлён: %d раздел(ов)\n", *path, len(ripe))
 }
 
-// process возвращает новый текст файла, список созревших разделов и число
-// пропущенных из-за открытого обсуждения.
-func process(text string, now time.Time, weeks int) (string, []verdict, int) {
+// process возвращает новый текст файла, список созревших разделов и причины пропуска.
+func process(text string, now time.Time, weeks int, lookup func(string) string) (string, []verdict, []string) {
 	cutoff := now.AddDate(0, 0, -7*weeks)
 	sections := splitSections(text)
 
 	var ripe []verdict
-	skipped := 0
+	var skipped []string
+	states := make(map[string]string)
 	out := text
 	// Правки идут с конца, чтобы смещения предыдущих разделов не сдвигались.
 	for i := len(sections) - 1; i >= 0; i-- {
@@ -132,12 +137,26 @@ func process(text string, now time.Time, weeks int) (string, []verdict, int) {
 		if err != nil || d.After(cutoff) {
 			continue
 		}
-		if issueRe.MatchString(s.body) {
-			// Раздел с ссылкой на заявку означает открытое обсуждение — такие
-			// оставляем человеку. Точная проверка «нет открытых заявок»
-			// потребовала бы обращения к GitHub из репозиторного инструмента:
-			// токен и сеть в CI ради подсказки — плохой размен.
-			skipped++
+		var links []string
+		blocked := false
+		for _, m := range issueRe.FindAllStringSubmatch(s.body, -1) {
+			number := m[1]
+			state, ok := states[number]
+			if !ok {
+				state = lookup(number)
+				states[number] = state
+			}
+			links = append(links, "#"+number+" "+state)
+			if state != "closed" {
+				blocked = true
+			}
+		}
+		detail := ""
+		if len(links) > 0 {
+			detail = " (" + strings.Join(links, ", ") + ")"
+		}
+		if blocked {
+			skipped = append(skipped, s.title+detail)
 			continue
 		}
 
@@ -147,7 +166,7 @@ func process(text string, now time.Time, weeks int) (string, []verdict, int) {
 			next = "needs-description"
 			reason = "тела у раздела нет"
 		}
-		ripe = append(ripe, verdict{title: s.title, date: d, status: next, reason: reason})
+		ripe = append(ripe, verdict{title: s.title, links: detail, date: d, status: next, reason: reason})
 
 		loc := statusRe.FindStringIndex(s.body)
 		abs := s.start + loc[0]
@@ -155,9 +174,8 @@ func process(text string, now time.Time, weeks int) (string, []verdict, int) {
 	}
 
 	// Разделы просматривались с конца — вернём хронологический порядок вывода.
-	for i, j := 0, len(ripe)-1; i < j; i, j = i+1, j-1 {
-		ripe[i], ripe[j] = ripe[j], ripe[i]
-	}
+	slices.Reverse(ripe)
+	slices.Reverse(skipped)
 	return out, ripe, skipped
 }
 
