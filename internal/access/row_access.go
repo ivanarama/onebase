@@ -150,6 +150,9 @@ func lintUser() *auth.User {
 }
 
 func compilePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup) (storage.Predicate, error) {
+	if p.SameReference != "" {
+		return compileReferenceEquality(p, meta, lookup)
+	}
 	if len(p.All) > 0 {
 		out := storage.Predicate{All: make([]storage.Predicate, 0, len(p.All))}
 		for _, item := range p.All {

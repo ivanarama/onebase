@@ -59,5 +59,24 @@ func AccountRegisterPredicateEntity(ar *metadata.AccountRegister) *metadata.Enti
 		f.Name = metadata.SubcontoColumn(i + 1)
 		fields = append(fields, f)
 	}
-	return &metadata.Entity{Name: ar.Name, Kind: metadata.Kind("register"), Fields: fields}
+	return &metadata.Entity{Name: ar.Name, Kind: metadata.Kind("accountreg"), Fields: fields}
+}
+
+// predicateSourceTable resolves the physical name for predicates in an unaliased source.
+func predicateSourceTable(entity *metadata.Entity) string {
+	if entity == nil || entity.Name == "" {
+		return ""
+	}
+	switch entity.Kind {
+	case metadata.KindCatalog, metadata.KindDocument:
+		return metadata.TableName(entity.Name)
+	case "inforeg":
+		return metadata.InfoRegTableName(entity.Name)
+	case "register":
+		return metadata.RegisterTableName(entity.Name)
+	case "accountreg":
+		return metadata.AccountRegTableName(entity.Name)
+	default:
+		return ""
+	}
 }

@@ -15,17 +15,18 @@ import (
 // It is intentionally not SQL text: callers provide field/op/value and storage
 // renders placeholders for the active dialect.
 type Predicate struct {
-	Deny         bool
-	Any          []Predicate
-	All          []Predicate
-	Not          *Predicate
-	Field        string
-	Op           string
-	Value        any
-	Values       []any
-	NumberField  *metadata.Field `json:"-" yaml:"-"`
-	RefEntity    *metadata.Entity
-	RefPredicate *Predicate
+	Deny              bool
+	Any               []Predicate
+	All               []Predicate
+	Not               *Predicate
+	Field             string
+	Op                string
+	Value             any
+	Values            []any
+	NumberField       *metadata.Field `json:"-" yaml:"-"`
+	RefEntity         *metadata.Entity
+	RefPredicate      *Predicate
+	ReferenceEquality *ReferenceEquality `json:"-" yaml:"-"`
 }
 
 // PredicateSQL compiles p to a SQL WHERE fragment and arguments. nextArg is
@@ -62,6 +63,15 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 			return inner, args, next, err
 		}
 		return "NOT (" + inner + ")", args, next, nil
+	}
+	if p.ReferenceEquality != nil {
+		if qualifier == "" {
+			qualifier = predicateSourceTable(entity)
+			if qualifier == "" {
+				return "", nil, nextArg, fmt.Errorf("same_reference requires a source table or alias")
+			}
+		}
+		return p.ReferenceEquality.sql(qualifier), nil, nextArg, nil
 	}
 	if p.RefPredicate != nil {
 		return referencePredicateSQL(d, entity, p, nextArg, qualifier)
@@ -365,7 +375,7 @@ func predicateEntityUsesBoundTime(entity *metadata.Entity) bool {
 		return false
 	}
 	switch strings.ToLower(string(entity.Kind)) {
-	case "register", "inforeg":
+	case "register", "inforeg", "accountreg":
 		return true
 	default:
 		return false
@@ -555,6 +565,9 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 	}
 	if p.Not != nil {
 		return negatePredicateTruth(matchPredicateTruth(row, *p.Not, resolver))
+	}
+	if p.ReferenceEquality != nil {
+		return predicateTruthFromBool(p.ReferenceEquality.match(row, resolver))
 	}
 	if p.RefPredicate != nil {
 		if resolver == nil || p.RefEntity == nil {
