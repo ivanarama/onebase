@@ -183,18 +183,21 @@ func excludeIssueCode(in []Issue, code string) []Issue {
 // project metadata so executable query validation can PREPARE generated SQL.
 func BuildSchemaDB(proj *project.Project) (*storage.DB, func(), error) {
 	ctx := context.Background()
-	f, err := os.CreateTemp("", "onebase_check_*.db")
+	// Keep the database and its migration lock in a directory owned only
+	// by this check. Shared database locks must outlive individual connections.
+	dir, err := os.MkdirTemp("", "onebase_check_*")
 	if err != nil {
 		return nil, nil, err
 	}
-	path := f.Name()
-	oblog.CloseQuiet("configcheck", "заготовку временной БД", f)
-	db, err := storage.ConnectSQLite(ctx, path)
+	db, err := storage.ConnectSQLite(ctx, filepath.Join(dir, "schema.db"))
 	if err != nil {
-		oblog.RemoveQuiet("configcheck", path)
+		oblog.RemoveQuiet("configcheck", dir)
 		return nil, nil, err
 	}
-	closer := func() { db.Close(); oblog.RemoveQuiet("configcheck", path) }
+	closer := func() {
+		db.Close()
+		oblog.RemoveQuiet("configcheck", dir)
+	}
 	steps := []func() error{
 		func() error {
 			return db.CheckLongIdents(ctx, proj.Entities, proj.Registers, proj.InfoRegisters, proj.AccountRegisters)
