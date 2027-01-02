@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/ast"
+	oblog "github.com/ivantit66/onebase/internal/logging"
 	"github.com/ivantit66/onebase/internal/metadata"
 	processorpkg "github.com/ivantit66/onebase/internal/processor"
 	"github.com/shopspring/decimal"
@@ -919,6 +920,7 @@ func (s *Server) captureFormCloseResponse(w http.ResponseWriter, r *http.Request
 	// correlated response that is stored for an exact replay.
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			oblog.SetFormRequestOutcome(r.Context(), "error")
 			recheckFormCloseAccess(inv)
 			body := marshalFormCloseFailure(inv, inv.version, "внутренняя ошибка проверки закрытия формы")
 			status := http.StatusInternalServerError
@@ -943,6 +945,7 @@ func (s *Server) captureFormCloseResponse(w http.ResponseWriter, r *http.Request
 	run(captured)
 	recheckFormCloseAccess(inv)
 	if inv.replay != nil {
+		oblog.SetFormRequestOutcome(r.Context(), "replayed")
 		writeFormCloseReplay(w, sanitizeFormCloseReplay(inv, *inv.replay))
 		return
 	}
@@ -1068,6 +1071,7 @@ func (s *Server) captureFormCloseResponse(w http.ResponseWriter, r *http.Request
 		// provenance-free recovery tombstone, never cached handler-derived state.
 		inv.reservation.complete(compactStoredFormCloseReplay(replayResult))
 	}
+	recordFormResponseOutcome(r.Context(), response)
 	writeFormCloseReplay(w, result)
 }
 
