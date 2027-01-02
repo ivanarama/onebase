@@ -19,11 +19,14 @@ const autolinkFixture = `
 <http://example.org/plain> <https://example.org/ok?q=1&x=2>
 <HTTPS://example.org/case> <mailto:reader@example.org> <reader@example.org>
 
-[ordinary blocked](ms-settings:privacy) [ordinary allowed](https://example.org/ordinary)
+[**ordinary** & blocked](ms-settings:privacy)[next](tel:+456) [ordinary allowed](https://example.org/ordinary)
 `
 
 func assertAutolinkPolicy(t *testing.T, body string) {
 	t.Helper()
+	if strings.Contains(body, `href=""`) || !strings.Contains(body, "<strong>ordinary</strong> &amp; blockednext") {
+		t.Fatalf("blocked links must retain only their formatted labels: %s", body)
+	}
 	if regexp.MustCompile(`(?i)href=["'](?:ms-settings|search-ms|custom\+app|tel|ftp|file|data):`).MatchString(body) {
 		t.Fatalf("non-allowlisted scheme remains clickable: %s", body)
 	}
@@ -44,7 +47,7 @@ func TestHelpExportAndBundleUseAutolinkAllowlist(t *testing.T) {
 	dir := fixture(t)
 	write(t, dir, "docs/help/operator.md", autolinkFixture)
 	b := userhelp.Load(dir)
-	if len(b.Warnings) != 0 {
+	if len(b.Warnings) != 9 {
 		t.Fatal(b.Warnings)
 	}
 	out := t.TempDir()
@@ -56,6 +59,9 @@ func TestHelpExportAndBundleUseAutolinkAllowlist(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertAutolinkPolicy(t, string(body))
+	if len(b.Warnings) != 9 {
+		t.Fatalf("export changed warnings: %v", b.Warnings)
+	}
 	raw, err := os.ReadFile(filepath.Join(out, "bundle.json"))
 	if err != nil {
 		t.Fatal(err)

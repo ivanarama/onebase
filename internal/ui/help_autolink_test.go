@@ -39,7 +39,7 @@ func TestHelpAutolinkAllowlistPublicRoute(t *testing.T) {
 		}
 	}
 	book := userhelp.Load(dir)
-	if len(book.Warnings) != 0 {
+	if len(book.Warnings) != 3 {
 		t.Fatal(book.Warnings)
 	}
 	s.reg.LoadHelp(book)
@@ -51,10 +51,10 @@ func TestHelpAutolinkAllowlistPublicRoute(t *testing.T) {
 		t.Fatalf("chapter: %d %s", response.Code, response.Body.String())
 	}
 	body := response.Body.String()
-	if regexp.MustCompile(`(?i)href=["'](?:ms-settings|search-ms):`).MatchString(body) {
+	if strings.Contains(body, `href=""`) || regexp.MustCompile(`(?i)href=["'](?:ms-settings|search-ms):`).MatchString(body) {
 		t.Fatalf("help rendered a non-allowlisted autolink: %s", body)
 	}
-	for _, want := range []string{"ms-settings:privacy", "search-ms:query=x",
+	for _, want := range []string{"ordinary blocked", "ms-settings:privacy", "search-ms:query=x",
 		`href="https://example.org/after"`, `href="mailto:reader@example.org"`, `href="http://example.org/plain"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing text/link %q: %s", want, body)

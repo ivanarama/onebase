@@ -178,8 +178,15 @@ func Load(projectDir string) *Book {
 				b.Assets[asset] = Asset{Data: data, MIME: mime}
 			case *ast.Link:
 				p, _, ok := localPath(c.File, string(n.Destination))
+				if !ok && blockedHelpLink(string(n.Destination)) {
+					b.warn("%s: blocked link %q (allowed schemes: http, https, mailto)", c.File, n.Destination)
+				}
 				if ok && path.Ext(p) == ".md" && b.byFile(p) == nil {
 					b.warn("%s: missing chapter link: %s", c.File, n.Destination)
+				}
+			case *ast.AutoLink:
+				if blockedAutoLink(n, src) {
+					b.warn("%s: blocked link %q (allowed schemes: http, https, mailto)", c.File, n.URL(src))
 				}
 			}
 			return ast.WalkContinue, nil
@@ -309,12 +316,22 @@ func allowedHelpLink(destination string) bool {
 	return err == nil && (u.Scheme == "https" || u.Scheme == "http" || u.Scheme == "mailto")
 }
 
+// Local chapter paths have already been handled by the caller.
+func blockedHelpLink(dest string) bool {
+	return !strings.HasPrefix(dest, "#") && !allowedHelpLink(dest)
+}
+
+func blockedAutoLink(n *ast.AutoLink, src []byte) bool {
+	return n.AutoLinkType != ast.AutoLinkEmail && !allowedHelpLink(string(n.URL(src)))
+}
+
 // Render rewrites relative links for the selected delivery channel. Raw HTML
 // and dangerous URL schemes remain disabled by the Markdown renderer.
 func (b *Book) Render(c *Chapter, chapterURL, assetURL func(string) string) (string, error) {
 	md := markdown()
 	src := []byte(c.Markdown)
 	doc := md.Parser().Parse(text.NewReader(src))
+	var blockedLinks []*ast.Link
 	var blockedAutolinks []*ast.AutoLink
 	if err := ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if entering {
@@ -333,13 +350,11 @@ func (b *Book) Render(c *Chapter, chapterURL, assetURL func(string) string) (str
 					} else {
 						n.Destination = nil
 					}
-				} else if dest := string(n.Destination); !strings.HasPrefix(dest, "#") {
-					if !allowedHelpLink(dest) {
-						n.Destination = nil
-					}
+				} else if blockedHelpLink(string(n.Destination)) {
+					blockedLinks = append(blockedLinks, n)
 				}
 			case *ast.AutoLink:
-				if n.AutoLinkType != ast.AutoLinkEmail && !allowedHelpLink(string(n.URL(src))) {
+				if blockedAutoLink(n, src) {
 					blockedAutolinks = append(blockedAutolinks, n)
 				}
 			}
@@ -354,6 +369,16 @@ func (b *Book) Render(c *Chapter, chapterURL, assetURL func(string) string) (str
 		if parent := link.Parent(); parent != nil {
 			parent.ReplaceChild(parent, link, ast.NewString(link.Label(src)))
 		}
+	}
+	// Unwrap after traversal, keeping inline formatting and normal escaping.
+	for _, link := range blockedLinks {
+		parent := link.Parent()
+		for link.FirstChild() != nil {
+			child := link.FirstChild()
+			link.RemoveChild(link, child)
+			parent.InsertBefore(parent, link, child)
+		}
+		parent.RemoveChild(parent, link)
 	}
 	var out bytes.Buffer
 	err := md.Renderer().Render(&out, src, doc)
