@@ -90,8 +90,14 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 		db  *storage.DB
 		err error
 	)
+	forget, _ := cmd.Flags().GetStringSlice("forget-document")
+	dryRun, _ := cmd.Flags().GetBool("dry-run")
+	readOnlySQLite := sqlitePath != "" && len(fix) == 0 && (len(forget) == 0 || dryRun)
 	if sqlitePath != "" {
-		db, err = openCLIStorage(ctx, "sqlite", sqlitePath, "")
+		if _, err := os.Stat(sqlitePath); err != nil {
+			return fmt.Errorf("не удалось открыть базу SQLite для диагностики: %w", err)
+		}
+		db, err = openCLIStorageWithMode(ctx, "sqlite", sqlitePath, "", !readOnlySQLite, readOnlySQLite)
 	} else {
 		db, err = openCLIStorage(ctx, "postgres", "", dsnFromFlags(cmd))
 	}
@@ -103,8 +109,10 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 	var proj *project.Project
 	if configSource == "database" {
 		cfgRepo := configdb.New(db)
-		if err := cfgRepo.EnsureSchema(ctx); err != nil {
-			return fmt.Errorf("configdb schema: %w", err)
+		if !readOnlySQLite {
+			if err := cfgRepo.EnsureSchema(ctx); err != nil {
+				return fmt.Errorf("configdb schema: %w", err)
+			}
 		}
 		proj, err = project.LoadFromDB(ctx, cfgRepo)
 	} else {
@@ -119,7 +127,7 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 	// удаляет: то же расхождение даёт обычное переименование. Удалить их можно
 	// только назвав документ поимённо — это и есть «я знаю, что он убран
 	// навсегда».
-	if forget, _ := cmd.Flags().GetStringSlice("forget-document"); len(forget) > 0 {
+	if len(forget) > 0 {
 		// Проверка «неизвестности» типа: удаление необратимо, а сразу за ним идёт
 		// пересчёт итогов — потеря не оставляет следа ни в отчёте, ни в проверках.
 		// Опечатка в имени живого документа стёрла бы его историю по всем
@@ -131,7 +139,7 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 					"--forget-document принимает только типы из отчёта проверки orphan-movements",
 				strings.Join(inConfig, ", "))
 		}
-		if dryRun, _ := cmd.Flags().GetBool("dry-run"); dryRun {
+		if dryRun {
 			n, err := db.CountMovementsAndAccountEntriesOfRecorderType(
 				ctx, proj.Registers, proj.AccountRegisters, forget,
 			)
