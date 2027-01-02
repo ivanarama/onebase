@@ -37,7 +37,7 @@ func (h *handler) configuratorSaveEnum(w http.ResponseWriter, r *http.Request) {
 		Titles map[string]string `yaml:"titles,omitempty"`
 	}
 	var values []any
-	for i := 0; i < 500; i++ {
+	for _, i := range formRowIndices(r, "value") {
 		name := strings.TrimSpace(r.FormValue(fmt.Sprintf("value.%d.name", i)))
 		if name == "" {
 			continue
