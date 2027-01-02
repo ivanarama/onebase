@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,5 +64,21 @@ func TestRunBackupSQLite(t *testing.T) {
 	}
 	if found == "" {
 		t.Fatalf("бэкап .db не создан в %s (файлы: %v)", outDir, entries)
+	}
+}
+
+func TestRunBackupSQLiteMissingSource(t *testing.T) {
+	dir := t.TempDir()
+	backupSQLite, backupDB, backupOut = filepath.Join(dir, "missing.db"), "", filepath.Join(dir, "copies")
+	t.Cleanup(func() { backupSQLite, backupDB, backupOut = "", "", "." })
+	cmd := &cobra.Command{}
+	cmd.SetContext(t.Context())
+	if err := runBackup(cmd, nil); !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "missing.db") {
+		t.Errorf("missing source error: %v", err)
+	}
+	for _, path := range []string{backupSQLite, backupOut} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("unexpected path %s: %v", path, err)
+		}
 	}
 }
