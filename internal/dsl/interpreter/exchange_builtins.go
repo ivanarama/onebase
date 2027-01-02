@@ -33,7 +33,7 @@ type ExchangeRegistry interface {
 // ExchangePlansRoot — корневой DSL-объект ПланыОбмена. Член по имени плана
 // возвращает менеджер конкретного плана.
 type ExchangePlansRoot struct {
-	ctx   context.Context
+	ctx   CtxSource
 	store *storage.DB
 	reg   ExchangeRegistry
 	// hook — необязательный обработчик правила конфликта hook. nil → загрузка из
@@ -44,6 +44,12 @@ type ExchangePlansRoot struct {
 
 // NewExchangePlansRoot создаёт объект для инъекции в extraVars как «ПланыОбмена».
 func NewExchangePlansRoot(ctx context.Context, store *storage.DB, reg ExchangeRegistry) *ExchangePlansRoot {
+	return NewExchangePlansRootWithSource(NewStaticCtx(ctx), store, reg)
+}
+
+// NewExchangePlansRootWithSource учитывает и транзакцию вызывающего кода,
+// и транзакцию, открытую в DSL после создания менеджера.
+func NewExchangePlansRootWithSource(ctx CtxSource, store *storage.DB, reg ExchangeRegistry) *ExchangePlansRoot {
 	return &ExchangePlansRoot{ctx: ctx, store: store, reg: reg}
 }
 
@@ -66,7 +72,7 @@ func (r *ExchangePlansRoot) Set(_ string, _ any) {}
 
 // exchangePlanProxy — менеджер одного плана обмена.
 type exchangePlanProxy struct {
-	ctx   context.Context
+	ctx   CtxSource
 	store *storage.DB
 	reg   ExchangeRegistry
 	plan  *metadata.ExchangePlan
@@ -75,6 +81,14 @@ type exchangePlanProxy struct {
 
 func (p *exchangePlanProxy) Get(_ string) any    { return nil }
 func (p *exchangePlanProxy) Set(_ string, _ any) {}
+
+func (p *exchangePlanProxy) operationContext(method string) context.Context {
+	ctx := contextFromSource(p.ctx)
+	if storage.HasTx(ctx) {
+		panic(userError{Msg: method + ": операция плана обмена внутри транзакции недоступна"})
+	}
+	return ctx
+}
 
 func (p *exchangePlanProxy) CallMethod(method string, args []any) any {
 	switch strings.ToLower(method) {
@@ -86,7 +100,7 @@ func (p *exchangePlanProxy) CallMethod(method string, args []any) any {
 		if p.plan.Node(node) == nil {
 			panic(userError{Msg: fmt.Sprintf("ВыгрузитьИзменения: узел %q не описан в плане %q", node, p.plan.Name)})
 		}
-		data, err := exchange.BuildPackage(p.ctx, p.store, p.reg, p.plan, node)
+		data, err := exchange.BuildPackage(p.operationContext(method), p.store, p.reg, p.plan, node)
 		if err != nil {
 			panic(userError{Msg: "ВыгрузитьИзменения: " + err.Error()})
 		}
@@ -95,7 +109,7 @@ func (p *exchangePlanProxy) CallMethod(method string, args []any) any {
 		if len(args) < 1 {
 			panic(userError{Msg: "ЗагрузитьПакет: передайте строку пакета"})
 		}
-		res, err := exchange.ApplyPackage(p.ctx, p.store, p.reg, p.plan, []byte(exchangeArgString(args[0])), exchange.ApplyOptions{Hook: p.hook})
+		res, err := exchange.ApplyPackage(p.operationContext(method), p.store, p.reg, p.plan, []byte(exchangeArgString(args[0])), exchange.ApplyOptions{Hook: p.hook})
 		if err != nil {
 			panic(userError{Msg: "ЗагрузитьПакет: " + err.Error()})
 		}
