@@ -170,6 +170,43 @@ func TestReferenceGraphAllSourcesMatrix(t *testing.T) {
 				}
 			}
 		}
+		t.Run("merge_preview", func(t *testing.T) {
+			other := graphID(110)
+			graphMust(t, db.Upsert(ctx, target.Name, other, map[string]any{"Название": "Другой"}, target))
+			tables := []string{"_audit", "_exchange_changes", metadata.TableName(target.Name), metadata.TableName(doc.Name), metadata.TableName(cat.Name), metadata.TableName(peer.Name), metadata.TablePartTableName(doc.Name, "Строки"), metadata.InfoRegTableName(info.Name), metadata.InfoRegTableName(independent.Name), metadata.RegisterTableName(reg.Name), metadata.AccountRegTableName(account.Name)}
+			before := mergeSnapshot(t, db, tables)
+			req := storage.CatalogMergeRequest{Target: other, Duplicate: root, TargetVersion: 1, DuplicateVersion: 1}
+			preview, err := db.PreviewCatalogMerge(ctx, src, target.Name, req, nil)
+			graphMust(t, err)
+			again, err := db.PreviewCatalogMerge(ctx, reversed, target.Name, req, nil)
+			graphMust(t, err)
+			if !reflect.DeepEqual(preview, again) || len(preview.Sites) != 14 {
+				t.Fatalf("unstable inventory %+v", preview)
+			}
+			last := ""
+			for _, site := range preview.Sites {
+				key := site.Table + "." + site.Column
+				want := 1
+				switch site.Owner {
+				case doc.Name:
+					want = 5
+					if site.Part != "" {
+						want = 10
+					}
+				case info.Name, account.Name:
+					want = 9
+				case reg.Name:
+					want = 14
+				}
+				if key <= last || site.Count != want || len(site.Rows) != want {
+					t.Fatalf("unexpected site %s count=%d after %s", key, site.Count, last)
+				}
+				last = key
+			}
+			if !reflect.DeepEqual(before, mergeSnapshot(t, db, tables)) {
+				t.Fatal("preview modified data")
+			}
+		})
 		// Each family filters before DISTINCT/paging/projection. For the table
 		// part, the field Доступ exists on both tables; only owner Доступ is valid.
 		for _, family := range []string{"header", "tablepart", "register", "inforeg", "accountreg"} {

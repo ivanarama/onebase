@@ -53,6 +53,7 @@ func (h *handler) mountV2(r chi.Router) {
 		r.Get("/openapi.json", h.openapiV2())
 
 		r.Get("/catalog/{name}", h.listObjectsV2(metadata.KindCatalog))
+		r.Post("/catalog/{name}/merge/preview", h.previewCatalogMerge)
 		r.Post("/catalog/{name}", h.createObjectV2(metadata.KindCatalog))
 		r.Get("/catalog/{name}/{id}", h.getObjectV2(metadata.KindCatalog))
 		r.Get("/catalog/{name}/{id}/field/{field}", h.discloseField(metadata.KindCatalog))
@@ -783,6 +784,22 @@ func buildOpenAPIV2(entities []*metadata.Entity, reports []*reportpkg.Report) ma
 					"messages": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 				},
 			},
+			"CatalogMergeRequest": map[string]any{
+				"type": "object", "additionalProperties": false,
+				"required": []string{"target_id", "duplicate_id", "expected_target_version", "expected_duplicate_version"},
+				"properties": map[string]any{
+					"target_id":                  map[string]any{"type": "string", "format": "uuid"},
+					"duplicate_id":               map[string]any{"type": "string", "format": "uuid"},
+					"expected_target_version":    map[string]any{"type": "integer", "minimum": 1},
+					"expected_duplicate_version": map[string]any{"type": "integer", "minimum": 1},
+					"field_resolution": map[string]any{"type": "object", "additionalProperties": map[string]any{
+						"type": "object", "required": []string{"use"}, "properties": map[string]any{
+							"use":   map[string]any{"type": "string", "enum": []string{"keep_target", "take_duplicate", "value"}},
+							"value": map[string]any{},
+						},
+					}},
+				},
+			},
 			"MutationEnvelope": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1055,6 +1072,14 @@ func openAPIV2Paths() map[string]any {
 		},
 	}
 	return map[string]any{
+		"/api/v2/catalog/{name}/merge/preview": map[string]any{
+			"post": map[string]any{
+				"operationId": "previewCatalogMerge", "summary": "Preview a catalog merge without reserving rows (requires read and merge)",
+				"tags": []string{"catalog"}, "parameters": []any{nameParam},
+				"requestBody": jsonBody("#/components/schemas/CatalogMergeRequest"),
+				"responses":   mergeResponses(map[string]any{"200": openAPIResponse}, errorResponses),
+			},
+		},
 		"/api/v2/catalog/{name}":                        crud("catalog"),
 		"/api/v2/catalog/{name}/{id}":                   item("catalog"),
 		"/api/v2/catalog/{name}/{id}/attachments":       attachmentsCollection("catalog"),
