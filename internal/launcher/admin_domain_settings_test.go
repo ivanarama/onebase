@@ -22,6 +22,8 @@ type domainConfigurator struct {
 	client        *http.Client
 	origin        string
 	adminPath     string
+	// acceptLanguage — заголовок Accept-Language запросов (пусто — не слать).
+	acceptLanguage string
 }
 
 func newDomainConfigurator(t *testing.T, baseID string) *domainConfigurator {
@@ -77,6 +79,9 @@ func (f *domainConfigurator) request(t *testing.T, path, token string, payload m
 	}
 	req.Header.Set("Origin", f.origin)
 	req.Header.Set("Content-Type", "application/json")
+	if f.acceptLanguage != "" {
+		req.Header.Set("Accept-Language", f.acceptLanguage)
+	}
 	req.AddCookie(&http.Cookie{Name: configuratorSessionCookieName, Value: token})
 	resp, err := f.client.Do(req)
 	if err != nil {

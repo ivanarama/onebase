@@ -20,6 +20,10 @@ import (
 )
 
 func TestNoGridRefCardPolicyThroughHTTPAndJS(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
 	operator := &auth.User{Login: "operator", Roles: []*auth.Role{{Permissions: auth.Permission{Catalogs: map[string][]string{"Клиент": {"read"}, "Заказ": {"read", "write"}}}}}}
 	admin := &auth.User{Login: "admin", IsAdmin: true}
 	for _, tc := range []struct {
@@ -133,10 +137,6 @@ func TestNoGridRefCardPolicyThroughHTTPAndJS(t *testing.T) {
 				payload, err := json.Marshal(map[string]any{"attrs": attrs, "client": client.String(), "readonly": readonly, "want": tc.want})
 				if err != nil {
 					t.Fatal(err)
-				}
-				node, err := exec.LookPath("node")
-				if err != nil {
-					t.Fatal("node required for no_grid public HTML round-trip")
 				}
 				cmd := exec.Command(node, "static/no_grid_ref_card_probe.js") //nolint:gosec // fixed test fixture and executable resolved from PATH
 				cmd.Stdin = bytes.NewReader(payload)
