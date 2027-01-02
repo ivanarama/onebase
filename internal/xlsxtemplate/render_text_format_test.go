@@ -49,6 +49,9 @@ func TestRenderBytesExplicitTextNumericTags(t *testing.T) {
 				must(f.SetCellStr("Sheet1", tc.axis, "{{"+tc.tag+"}}"))
 				must(f.SetCellStyle("Sheet1", tc.axis, tc.axis, textID))
 			}
+			// Без форматирования в теге та же сумма остаётся числом даже при @.
+			must(f.SetCellStr("Sheet1", "A8", "{{Amount}}"))
+			must(f.SetCellStyle("Sheet1", "A8", "A8", textID))
 			must(f.SetCellStr("Sheet1", "B1", "{{Amount | number:2}}"))
 			must(f.SetCellStr("Sheet1", "B2", "{{Amount | number:2}}"))
 			mask := `0.000" unit"`
@@ -79,7 +82,7 @@ func TestRenderBytesExplicitTextNumericTags(t *testing.T) {
 					t.Errorf("%s: text format/style changed: before=%+v after=%+v", tc.axis, before, after)
 				}
 			}
-			for _, axis := range []string{"B1", "B2"} {
+			for _, axis := range []string{"A8", "B1", "B2"} {
 				assertNumberCell(t, out, "Sheet1", axis, "1234.5")
 			}
 			assertNumFmt(t, out, "Sheet1", "B1", "0.00")
