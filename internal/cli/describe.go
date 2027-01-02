@@ -254,13 +254,14 @@ type descHTTPService struct {
 }
 
 type descPermission struct {
-	RowAccess  auth.RowAccess      `json:"row_access,omitempty"`
-	Catalogs   map[string][]string `json:"catalogs,omitempty"`
-	Documents  map[string][]string `json:"documents,omitempty"`
-	Registers  map[string][]string `json:"registers,omitempty"`
-	InfoRegs   map[string][]string `json:"inforegs,omitempty"`
-	Reports    map[string][]string `json:"reports,omitempty"`
-	Processors map[string][]string `json:"processors,omitempty"`
+	RowAccess         auth.RowAccess      `json:"row_access,omitempty"`
+	Catalogs          map[string][]string `json:"catalogs,omitempty"`
+	Documents         map[string][]string `json:"documents,omitempty"`
+	Registers         map[string][]string `json:"registers,omitempty"`
+	InfoRegs          map[string][]string `json:"inforegs,omitempty"`
+	Reports           map[string][]string `json:"reports,omitempty"`
+	Processors        map[string][]string `json:"processors,omitempty"`
+	ProcessorsDefault string              `json:"processors_default,omitempty"`
 }
 
 type descRole struct {
@@ -612,13 +613,14 @@ func toDescForms(forms []*metadata.FormModule) []descForm {
 
 func toDescPermission(p auth.Permission) descPermission {
 	return descPermission{
-		RowAccess:  p.RowAccess,
-		Catalogs:   p.Catalogs,
-		Documents:  p.Documents,
-		Registers:  p.Registers,
-		InfoRegs:   p.InfoRegs,
-		Reports:    p.Reports,
-		Processors: p.Processors,
+		RowAccess:         p.RowAccess,
+		Catalogs:          p.Catalogs,
+		Documents:         p.Documents,
+		Registers:         p.Registers,
+		InfoRegs:          p.InfoRegs,
+		Reports:           p.Reports,
+		Processors:        p.Processors,
+		ProcessorsDefault: p.ProcessorsDefault,
 	}
 }
 
