@@ -6229,7 +6229,7 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 		opts.Params = map[string]any{}
 	}
 	projectionFields := projectionFieldNames(tokens)
-	projectionPlan := analyzeProjection(tokens)
+	projectionPlan, projectionItems := analyzeProjection(tokens)
 	// Типы нужно снять до раскрытия функций: после Год(Момент) → EXTRACT/strftime
 	// исходная граница аргумента теряется, а локализовать можно только date-момент,
 	// не произвольную строку и не будущий localdate (#1243).
@@ -6237,7 +6237,7 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 	scalarSourceCtx := preScanSourceContextWithOpts(tokens, opts)
 	projectionKeys := newProjectionKeyResolver(tokens, opts, scalarSourceCtx)
 	scopedColTypes, qualifiedColTypes := buildScalarColumnTypes(tokens, opts, scalarSourceCtx, projectionKeys)
-	boolColumns := scopedBoolOutputColumns(tokens, opts, scalarSourceCtx, scopedColTypes, qualifiedColTypes, projectionKeys)
+	boolColumns := scopedBoolOutputColumns(tokens, opts, scalarSourceCtx, projectionPlan.Columns, projectionItems, scopedColTypes, qualifiedColTypes, projectionKeys)
 	dateOutputs := simpleProjectionDateOutputs(tokens, projectionPlan, scalarSourceCtx, scopedColTypes, qualifiedColTypes, projectionKeys)
 	dateColumns := mergeDateOutputColumns(tokens, projectionPlan, projectionKeys, dateOutputs)
 	tokens = rewriteGroupingReferenceAliases(tokens)

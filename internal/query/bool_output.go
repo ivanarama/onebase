@@ -7,6 +7,7 @@ import "github.com/ivantit66/onebase/internal/metadata"
 // derived tables export only proven types, while UNION and expressions remain
 // untyped. Normalization uses the actual SQL key, preserving explicit aliases.
 func scopedBoolOutputColumns(tokens []tok, opts CompileOpts, ctx sourceContext,
+	columns []ProjectionColumn, items [][]tok,
 	scoped map[int]map[string]metadata.FieldType,
 	qualified map[int]map[string]map[string]metadata.FieldType,
 	keys *projectionKeyResolver,
@@ -43,9 +44,18 @@ func scopedBoolOutputColumns(tokens []tok, opts CompileOpts, ctx sourceContext,
 	var candidates []string
 	counts := map[string]int{}
 	unknownOutput := false
+	next := 0
 	add := func(from, to int) {
 		item := tokens[from:to]
-		col, _ := parseProjectionItem(item)
+		// Только простой SELECT даёт готовые колонки. Сверяем начало и длину
+		// в исходном потоке: splitProjectionItems пропускает пустые элементы.
+		var col ProjectionColumn
+		if next < len(items) && len(item) > 0 && len(items[next]) == len(item) && &items[next][0] == &item[0] {
+			col = columns[next]
+			next++
+		} else {
+			col, _ = parseProjectionItem(item)
+		}
 		if col.Star {
 			star := keys.starKeys(scopeID, item)
 			unknownOutput = unknownOutput || !star.complete
