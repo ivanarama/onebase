@@ -530,6 +530,10 @@ func TestReceiveMail_NamedParts(t *testing.T) {
 				{"name", "; name=data.txt"},
 				{"filename", "; filename=data.txt"},
 				{"encoded", "; name*=utf-8''%D1%84.txt"},
+				{"latinName", "; name*=iso-8859-1''caf%E9.txt"},
+				{"latinFilename", "; filename*=iso-8859-1''caf%E9.txt"},
+				{"latinInlineName", "\r\nContent-Disposition: inline; name*=iso-8859-1''caf%E9.txt"},
+				{"latinInlineFilename", "\r\nContent-Disposition: inline; FILENAME*=iso-8859-1''caf%E9.txt"},
 				{"inlineName", "\r\nContent-Disposition: inline; name=data.txt"},
 			} {
 				file := part + tc.headers + "\r\n\r\nFILE TEXT\r\n"
@@ -632,5 +636,17 @@ func TestReceiveMail_IMAPContinuesAfterOversizeBatch(t *testing.T) {
 	}
 	if !strings.Contains(srv.all(), "UID SEARCH UID 101:4294967295") {
 		t.Fatal("нет продолжения SEARCH")
+	}
+}
+
+func TestMailPartNameFallback(t *testing.T) {
+	for _, header := range []string{
+		"text/plain; name*=iso-8859-1''",
+		"text/plain; name_=iso-8859-1''other",
+		"text/plain; title=\"note; filename*=iso-8859-1''other\"",
+	} {
+		if hasMailPartName(header, nil) {
+			t.Errorf("unexpected file name in %q", header)
+		}
 	}
 }
