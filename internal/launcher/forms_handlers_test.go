@@ -278,6 +278,45 @@ func TestExtractFormKindFromYAML(t *testing.T) {
 	}
 }
 
+func TestRenderManagedFormPreview_FieldHints(t *testing.T) {
+	const source = `schema: onebase.form/v1
+form:
+  name: ФормаОбъекта
+  kind: object
+  entity: Товар
+elements:
+  - kind: ПолеВвода
+    name: Название
+    data_path: Объект.Название
+    required: true
+    hint: 'Текст "А" & <Б>'
+  - kind: ПолеВвода
+    name: Код
+    data_path: Объект.Код
+    hint: 'Под полем & рядом'
+    hint_inline: true
+  - kind: ПолеВвода
+    name: Цена
+    data_path: Объект.Цена
+`
+	path := filepath.Join(t.TempDir(), "object.form.yaml")
+	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fm, err := loader.NewManagedFormLoader().LoadFormFile(path, "Товар")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := renderManagedFormPreview(fm, nil)
+	const tooltip = `<span class="ob-hint" title="Текст &#34;А&#34; &amp; &lt;Б&gt;" aria-label="Текст &#34;А&#34; &amp; &lt;Б&gt;">ⓘ</span></label>`
+	if strings.Count(body, `class="ob-hint"`) != 1 || !strings.Contains(body, tooltip) {
+		t.Error("ожидалась одна экранированная подсказка в подписи")
+	}
+	if strings.Count(body, `class="hint"`) != 1 || !strings.Contains(body, `<div class="hint">Под полем &amp; рядом</div>`) {
+		t.Error("только hint_inline должен выводить текст под полем")
+	}
+}
+
 // renderManagedFormPreview должен вернуть HTML с заголовком managed-маркером
 // и отрисовать переданные элементы.
 func TestRenderManagedFormPreview(t *testing.T) {
