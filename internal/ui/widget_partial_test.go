@@ -258,3 +258,36 @@ func TestDashboardRefreshOnSubscription(t *testing.T) {
 		t.Fatalf("plain card unexpectedly subscribed: %s", plainBuf.String())
 	}
 }
+
+func TestWidgetPartial_KPIRounding(t *testing.T) {
+	s, router, _, _ := newWidgetPartialFixture(t)
+	for _, tc := range []struct{ name, format, expr, want string }{
+		{"Копейки", "money", "1234.56", "1 234,56 ₽"},
+		{"Перенос", "money", "0.999", "1,00 ₽"},
+		{"Сумма", "money", "-0.004", "0,00 ₽"},
+		{"Количество", "number", "-0.4", "0"},
+		{"Процент", "percent", "-0.04", "0.0%"},
+		{"Дробь", "", "-0.001", "0.00"},
+		{"Большое", "number", "10000000000000000000", "10 000 000 000 000 000 000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s.reg.LoadWidgets([]*metadata.Widget{{
+				Name: tc.name, Type: metadata.WidgetTypeKPI, Title: tc.name,
+				Format: tc.format, Query: "ВЫБРАТЬ " + tc.expr + " КАК Значение",
+			}})
+			s.reg.LoadHomePage(&metadata.HomePage{Layout: "rows", Rows: []metadata.HomePageRow{{Widgets: []string{tc.name}}}})
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ui/_widget/"+url.PathEscape(tc.name), nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status=%d body=%q", rec.Code, rec.Body.String())
+			}
+			var response widgetPartialResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(response.HTML, `<div class="w-kpi-value">`+tc.want+"</div>") {
+				t.Errorf("want %q, got %q", tc.want, response.HTML)
+			}
+		})
+	}
+}

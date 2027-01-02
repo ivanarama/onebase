@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -805,55 +806,93 @@ func safeWidgetLink(link string) string {
 }
 
 func formatKPI(v any, format string) string {
-	f := toFloat(v)
 	switch strings.ToLower(format) {
 	case "money":
-		return formatMoney(f)
-	case "percent":
-		return fmt.Sprintf("%.1f%%", f)
+		return formatMoney(v)
 	case "number":
-		return formatInt(f)
+		return groupedKPI(kpiDecimal(v), 0)
+	case "percent":
+		return fixedKPI(toFloat(v), 1) + "%"
 	}
+	f := toFloat(v)
 	if isInteger(f) {
-		return formatInt(f)
+		return groupedKPI(kpiDecimal(v), 0)
 	}
-	return fmt.Sprintf("%.2f", f)
+	return fixedKPI(f, 2)
 }
 
-func formatMoney(f float64) string {
-	// Russian convention: thousands separator U+00A0, comma decimal.
-	neg := f < 0
-	if neg {
-		f = -f
-	}
-	whole := int64(f)
-	frac := int64((f - float64(whole)) * 100)
-	if frac < 0 {
-		frac = -frac
-	}
-	s := groupDigits(whole)
-	out := fmt.Sprintf("%s,%02d ₽", s, frac)
-	if neg {
-		out = "-" + out
-	}
-	return out
-}
-
-func formatInt(f float64) string {
-	neg := f < 0
-	if neg {
-		f = -f
-	}
-	whole := int64(f + 0.5)
-	s := groupDigits(whole)
-	if neg {
-		return "-" + s
+// Сохраняем округление fmt для процентов и дробей без формата.
+func fixedKPI(f float64, places int) string {
+	s := strconv.FormatFloat(f, 'f', places, 64)
+	if strings.HasPrefix(s, "-") && strings.Trim(s[1:], "0.") == "" {
+		return s[1:]
 	}
 	return s
 }
 
-func groupDigits(n int64) string {
-	s := fmt.Sprintf("%d", n)
+// Не пропускаем точные суммы и целые через float64 до округления.
+func kpiDecimal(v any) decimal.Decimal {
+	switch x := v.(type) {
+	case decimal.Decimal:
+		return x
+	case int64:
+		return decimal.NewFromInt(x)
+	case int:
+		return decimal.NewFromInt(int64(x))
+	case float32:
+		if !math.IsNaN(float64(x)) && !math.IsInf(float64(x), 0) {
+			return decimal.NewFromFloat32(x)
+		}
+	case string:
+		if d, err := decimal.NewFromString(strings.TrimSpace(x)); err == nil {
+			return d
+		}
+	}
+	f := toFloat(v)
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return decimal.Zero
+	}
+	return decimal.NewFromFloat(f)
+}
+
+func formatMoney(v any) string {
+	s := groupedKPI(kpiDecimal(v), 2)
+	if s == "—" {
+		return s
+	}
+	return s + " ₽"
+}
+
+func groupedKPI(d decimal.Decimal, places int32) string {
+	// Предел целой части совпадает с NUMERIC в internal/storage/number.go.
+	const maxIntegerDigits = 131072
+	digits := int64(d.Exponent()) + int64(d.NumDigits())
+	if d.IsZero() || digits < -int64(places) {
+		d = decimal.NewFromInt(0)
+	} else if digits > maxIntegerDigits {
+		return "—"
+	}
+	var whole, frac string
+	if d.Exponent() > 0 {
+		// Дописываем нули без вычисления больших степеней десяти.
+		whole = d.Coefficient().String() + strings.Repeat("0", int(d.Exponent()))
+		frac = strings.Repeat("0", int(places))
+	} else {
+		whole, frac, _ = strings.Cut(d.StringFixed(places), ".")
+	}
+	sign := ""
+	if strings.HasPrefix(whole, "-") {
+		sign = "-"
+		whole = whole[1:]
+	}
+	out := sign + groupDigits(whole)
+	if frac != "" {
+		out += "," + frac
+	}
+	return out
+}
+
+func groupDigits(s string) string {
 	if len(s) <= 3 {
 		return s
 	}
