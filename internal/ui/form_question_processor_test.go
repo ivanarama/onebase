@@ -110,6 +110,7 @@ func TestShowQuestion_ProcessorDialogFieldsNameCollision(t *testing.T) {
 		name   string
 		params []string
 	}{
+		{name: "answer and fallback", params: []string{"_question_answer", "_ob_service_question_answer"}},
 		{name: "no collision"},
 		{name: "dialog field parameter", params: []string{"_question_fields"}},
 		{name: "auxiliary name also declared", params: []string{"_question_fields", "_ob_service_question_fields"}},
@@ -180,7 +181,11 @@ func TestShowQuestion_ProcessorDialogFieldsNameCollision(t *testing.T) {
 			}
 
 			body.Set("_event", string(metadata.FormEventOnAnswer))
-			body.Set("_question_answer", "Да")
+			answerName := cfg.ServiceFields["_question_answer"]
+			if answerName == "" {
+				answerName = "_question_answer"
+			}
+			body.Add(answerName, "Да")
 			body.Add(fieldName, `{"Примечание":"строка 1\nстрока 2"}`)
 			resp = decodeFormEventResponse(t, postProcessorFormEventExecution(t, srv, proc.Name,
 				"application/x-www-form-urlencoded; charset=utf-8", strings.NewReader(body.Encode())).Body.Bytes())

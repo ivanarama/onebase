@@ -55,7 +55,7 @@ type idleCommand struct {
 
 var errFormIdleToken = errors.New("обработчик ожидания устарел — форма подключит его заново при открытии")
 
-// Entity fields and scalar form attributes share FormData with the tick.
+// Entity fields and scalar form attributes share FormData with idle ticks and dialog responses.
 // Allocate transport names against both sets, including fallback
 // names declared by the application. Rendering and POST use the same map.
 func entityFormServiceFieldNames(entity *metadata.Entity, form *metadata.FormModule) map[string]string {
@@ -72,8 +72,8 @@ func entityFormServiceFieldNames(entity *metadata.Entity, form *metadata.FormMod
 			}
 		}
 	}
-	names := map[string]string{"_question_fields": entityQuestionFieldsName(entity, form)}
-	for _, name := range []string{"_idle_proc", "_idle_token"} {
+	names := make(map[string]string, 4)
+	for _, name := range []string{"_idle_proc", "_idle_token", "_question_fields", "_question_answer"} {
 		transport := name
 		if declared[strings.ToLower(transport)] {
 			transport = "_ob_service" + name
