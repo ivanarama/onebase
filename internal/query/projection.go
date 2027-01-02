@@ -62,7 +62,7 @@ type ProjectionPlan struct {
 
 // analyzeProjection разбирает список выборки запроса. Работает по исходному
 // потоку токенов — до перезаписи скалярных функций, как и projectionFieldNames.
-func analyzeProjection(tokens []tok) ProjectionPlan {
+func analyzeProjection(tokens []tok) (ProjectionPlan, [][]tok) {
 	start, ok := singleSelectStart(tokens)
 	if !ok {
 		// Подзапрос или ОБЪЕДИНИТЬ: соответствие «элемент выборки → колонка
@@ -72,12 +72,13 @@ func analyzeProjection(tokens []tok) ProjectionPlan {
 		// потому что запасной путь смотрит только список выборки.
 		// Собираем все идентификаторы: перебор намеренно избыточен — лишнее имя
 		// лишь ужесточает проверку, пропущенное открывает утечку.
-		return ProjectionPlan{UnmaskableFields: allIdentifiers(tokens)}
+		return ProjectionPlan{UnmaskableFields: allIdentifiers(tokens)}, nil
 	}
 	end := topLevelFrom(tokens, start)
 	plan := ProjectionPlan{Simple: true}
 	unmask := newFieldSet()
-	for _, item := range splitProjectionItems(tokens[selectProjectionStart(tokens, start):end]) {
+	items := splitProjectionItems(tokens[selectProjectionStart(tokens, start):end])
+	for _, item := range items {
 		col, used := parseProjectionItem(item)
 		plan.Columns = append(plan.Columns, col)
 		unmask.addAll(used)
@@ -86,7 +87,7 @@ func analyzeProjection(tokens []tok) ProjectionPlan {
 	unmask.addAll(tail)
 	plan.UnmaskableFields = unmask.list()
 	plan.UnmaskableOrdinals = ordinals
-	return plan
+	return plan, items
 }
 
 // allIdentifiers — все идентификаторы потока, кроме ключевых слов и имён
