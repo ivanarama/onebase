@@ -120,16 +120,19 @@ func parseMailMessage(raw []byte) (receivedMail, error) {
 }
 
 // walkMailPart собирает первый text/plain и первый text/html письма, проходя
-// multipart рекурсивно. Вложения (Content-Disposition: attachment) и прочие
-// типы пропускаются.
+// multipart рекурсивно. Явные вложения и именованные части пропускаются целиком.
 func walkMailPart(out *receivedMail, contentType, transfer, disposition string, body []byte, depth int) {
 	if depth > 10 {
 		return
 	}
-	if disp, _, err := mime.ParseMediaType(disposition); err == nil && strings.EqualFold(disp, "attachment") {
+	disp, dispParams, _ := mime.ParseMediaType(disposition)
+	if disp == "attachment" || dispParams["filename"] != "" || dispParams["name"] != "" {
 		return
 	}
 	mediaType, params, err := mime.ParseMediaType(contentType)
+	if params["name"] != "" || params["filename"] != "" {
+		return
+	}
 	if err != nil || mediaType == "" {
 		mediaType, params = "text/plain", map[string]string{}
 	}
