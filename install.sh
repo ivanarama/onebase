@@ -36,8 +36,10 @@ if [ -n "$agents" ]; then
         case "$remaining" in *,*) remaining=${remaining#*,} ;; *) break ;; esac
     done
 fi
-case "$install_dir" in /*) ;; *) install_dir=$PWD/$install_dir ;; esac
-case "$project" in ''|/*) ;; *) project=$PWD/$project ;; esac
+# Resolve once, before staging, for both dry-run and the actual argv.
+caller_dir=$PWD
+case "$install_dir" in '') fail 'Empty install directory' ;; /*) ;; *) install_dir=$caller_dir/$install_dir ;; esac
+case "$project" in ''|/*) ;; *) project=$caller_dir/$project ;; esac
 if "$dry_run"; then
     printf 'Dry-run: keep existing onebase, otherwise install CLI at %s/onebase\n' "$install_dir"
     [ -z "$project" ] || printf 'Dry-run: vibe-init project=%s agents=%s (auto if empty)\n' "$project" "$agents"

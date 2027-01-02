@@ -17,8 +17,23 @@ if ($Agents) {
         if ($agent -cnotin @('claude', 'cursor', 'opencode', 'zcode')) { throw "Unknown agent: $agent" }
     }
 }
-$InstallDir = [IO.Path]::GetFullPath($InstallDir)
-if ($Project) { $Project = [IO.Path]::GetFullPath($Project) }
+function Resolve-InstallerPath([string]$Value) {
+    if ((Get-Location).Provider.Name -ne 'FileSystem') {
+        throw 'Run the installer from a FileSystem location.'
+    }
+    if ([string]::IsNullOrWhiteSpace($Value) -or $Value -match '^[^\\/:]+:(?![\\/])' -or
+        $Value -match '^[\\/](?![\\/])') {
+        throw "Ambiguous path: $Value. Use a relative path or a fully qualified drive or UNC path."
+    }
+    $provider = $null
+    $drive = $null
+    $resolved = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+        $Value, [ref]$provider, [ref]$drive)
+    if ($provider.Name -ne 'FileSystem') { throw "Expected a FileSystem path: $Value" }
+    return $resolved
+}
+$InstallDir = Resolve-InstallerPath $InstallDir
+if ($Project) { $Project = Resolve-InstallerPath $Project }
 if ($DryRun) {
     Write-Output "Dry-run: keep existing onebase, otherwise install CLI at $InstallDir"
     if ($Project) { Write-Output "Dry-run: vibe-init project=$Project agents=$Agents (auto if empty)" }
@@ -119,7 +134,8 @@ try {
         & $exe @initArgs
         if ($LASTEXITCODE -ne 0) { throw "vibe-init failed (exit $LASTEXITCODE); inspect its report before retrying" }
     } else {
-        Write-Output "Run: & '$exe' start"
+        $literalExe = $exe.Replace("'", "''")
+        Write-Output "Run: & '$literalExe' start"
     }
 } finally {
     if ($publish -and (Test-Path -LiteralPath $publish)) { Remove-Item -LiteralPath $publish -Force }
