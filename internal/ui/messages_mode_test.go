@@ -69,8 +69,8 @@ func TestMessagesPopupBehaviorInNode(t *testing.T) {
 	if err != nil {
 		t.Skip("node is required")
 	}
-	out, err := exec.Command(node, "--test", "static/messages_popup_behavior_test.js").CombinedOutput() //nolint:gosec // test-only executable resolved by exec.LookPath
+	out, err := exec.Command(node, "--test", "static/messages_popup_behavior_test.js", "static/session_recovery_behavior_test.js").CombinedOutput() //nolint:gosec // test-only executable resolved by exec.LookPath
 	if err != nil {
-		t.Fatalf("node messages popup test: %v\n%s", err, out)
+		t.Fatalf("node notification and session tests: %v\n%s", err, out)
 	}
 }

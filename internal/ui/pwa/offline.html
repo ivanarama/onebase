@@ -19,5 +19,48 @@ button:hover{background:#2563eb}
   <div class="logo">⚡</div>
   <h1>Нет подключения к серверу</h1>
   <p>onebase работает с данными на сервере и требует сети. Проверьте подключение и попробуйте снова.</p>
-  <button type="button" onclick="location.reload()">Повторить</button>
+  <button type="button" id="retry">Повторить</button>
+  <script>
+    (function () {
+      var button = document.getElementById('retry');
+      var timer = null;
+      var checking = false;
+
+      function schedule(delay) {
+        clearTimeout(timer);
+        if (!document.hidden) timer = setTimeout(retry, delay);
+      }
+
+      function retry() {
+        if (checking) return;
+        clearTimeout(timer);
+        checking = true;
+        button.disabled = true;
+        var controller = new AbortController();
+        var timeout = setTimeout(function () { controller.abort(); }, 8000);
+        var destination = null;
+
+        // A non-navigation fetch goes directly to the network. The worker's
+        // cached offline HTML cannot be mistaken for a healthy server.
+        return fetch('/ui/messages', {
+          cache: 'no-store', headers: { Accept: 'application/json' }, signal: controller.signal
+        }).then(function (response) {
+          if (response.status === 401) destination = '/login';
+          else if (response.ok) destination = location.pathname === '/offline.html' ? '/ui' : location.href;
+          if (destination) location.replace(destination);
+        }).catch(function () {}).finally(function () {
+          clearTimeout(timeout);
+          if (destination) return;
+          checking = false;
+          button.disabled = false;
+          schedule(10000);
+        });
+      }
+
+      button.addEventListener('click', retry);
+      window.addEventListener('online', retry);
+      document.addEventListener('visibilitychange', function () { schedule(0); });
+      schedule(3000);
+    })();
+  </script>
 </body></html>
