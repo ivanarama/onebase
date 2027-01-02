@@ -4,6 +4,7 @@ package launcher
 
 import (
 	"fmt"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -52,6 +53,8 @@ const (
 	// Private messages are sent only to the subclassed top-level launcher HWND.
 	wmCloseStopTimeout  = wmApp + 0x151
 	wmCloseStopFinished = wmApp + 0x152
+	wmActivateLauncher  = wmApp + 0x153
+	wmLastNativeWindow  = wmApp + 0x154
 
 	mbYesNoCancel   = 0x00000003
 	mbIconError     = 0x00000010
@@ -61,7 +64,9 @@ const (
 	idYes           = 6
 	idNo            = 7
 
-	closeStopTimeout = 60 * time.Second
+	closeStopTimeout   = 60 * time.Second
+	closeStateTimeout  = 5 * time.Second
+	closeFailureNotice = 5 * time.Second
 )
 
 type windowPhase uint8
@@ -87,6 +92,8 @@ type windowSession struct {
 	hwnd       uintptr
 	uiThreadID uint32
 	cc         CloseCoordinator
+	lifetime   *nativeWindowLifetime
+	property   *uint16 // UI-thread only
 
 	phase    windowPhase
 	runEnded bool
@@ -138,9 +145,22 @@ func OpenWindow(url, title string, done <-chan struct{}, cc CloseCoordinator) er
 	hwnd := uintptr(w.Window())
 	threadID, _, _ := procCurrentThreadID.Call()
 	session := newWindowSession(hwnd, uint32(threadID), cc)
+	if server, ok := cc.(*Server); ok {
+		session.lifetime = server.nativeWindow
+	}
 	if hwnd != 0 {
 		if err := session.installCloseHook(); err != nil {
 			respondLog().Warn("не удалось перехватить закрытие окна лаунчера", "err", err)
+		}
+		kind := mainLauncherWindow
+		if cc == nil {
+			kind = enterpriseLauncherWindow
+		}
+		if session.hookInstalled && (cc != nil || os.Getenv(launcherOwnedWindowEnv) == "1") {
+			session.property = launcherWindowProperty()
+			if session.property != nil {
+				procSetWindowProp.Call(hwnd, uintptr(unsafe.Pointer(session.property)), kind)
+			}
 		}
 		bringWindowToFront(hwnd)
 	}
@@ -148,10 +168,9 @@ func OpenWindow(url, title string, done <-chan struct{}, cc CloseCoordinator) er
 	session.startDoneWatcher(done)
 	w.Run()
 
-	// No goroutine may outlive the native object. In the normal stop path Run
-	// can return only after StopAll completed successfully. If the loop ended by
-	// an external native event, waiting here deliberately keeps Destroy away
-	// from an uncancellable StopAll call.
+	// The UI cleanup waits only for workers that can post to this window. In the opt-in
+	// close mode the database stop worker owns only the server and can continue
+	// while the window and launcher exit.
 	session.markRunEnded()
 	session.stopDoneWatcher()
 	session.workers.Wait()
@@ -199,6 +218,10 @@ func (s *windowSession) installCloseHook() error {
 // uninstallCloseHook runs only on the owning UI thread. It is safe both from
 // WM_NCDESTROY and from the orderly WM_QUIT -> Run return path.
 func (s *windowSession) uninstallCloseHook() {
+	if s.property != nil {
+		procRemoveWindowProp.Call(s.hwnd, uintptr(unsafe.Pointer(s.property)))
+		s.property = nil
+	}
 	if !s.hookInstalled {
 		activeWindowSession.CompareAndSwap(s, nil)
 		return
@@ -243,6 +266,24 @@ func launcherWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		if s.handleWindowClose() {
 			return 0
 		}
+	case wmActivateLauncher:
+		if !s.canActivate() {
+			return windowActivationClosing
+		}
+		procShowWindow.Call(hwnd, swRestore)
+		if focused, _, _ := procSetFgWnd.Call(hwnd); focused == 0 {
+			procFlashWindow.Call(hwnd, 1)
+		}
+		if !s.canActivate() {
+			return windowActivationClosing
+		}
+		return windowActivationAccepted
+	case wmLastNativeWindow:
+		if s.lifetime != nil && s.lifetime.closePending() && !s.handleWindowClose() {
+			ret, _, _ := procCallWndProc.Call(orig, hwnd, wmClose, 0, 0)
+			return ret
+		}
+		return 0
 	case wmCloseStopTimeout:
 		s.handleStopTimeout()
 		return 0
@@ -272,9 +313,19 @@ func (s *windowSession) handleWindowClose() bool {
 		return false
 	}
 
-	running, policy, err := s.cc.CloseState()
+	if s.lifetime != nil && !s.lifetime.beginLauncherClose() {
+		procShowWindow.Call(s.hwnd, swHide)
+		s.cancelCloseCheck()
+		return true
+	}
+
+	running, policy, err := s.closeState()
 	if err != nil {
 		lang := currentLang()
+		if s.lifetime != nil {
+			s.finishFailedClose(closeStateErrorReason(lang, err))
+			return true
+		}
 		showNativeError(s.hwnd, closeStateErrorText(lang, err), tr(lang, "Ошибка"))
 		s.cancelCloseCheck()
 		return true
@@ -300,6 +351,10 @@ func (s *windowSession) handleWindowClose() bool {
 		mbYesNoCancel|mbIconQuestion|mbSetForeground)
 	if err != nil {
 		respondLog().Warn("не удалось показать вопрос при закрытии лаунчера", "err", err)
+		if s.lifetime != nil {
+			s.finishFailedClose(closeStateErrorReason(lang, err))
+			return true
+		}
 		s.cancelCloseCheck()
 		return true
 	}
@@ -311,9 +366,80 @@ func (s *windowSession) handleWindowClose() bool {
 		s.startStop()
 		return true
 	default: // Cancel, Esc, the dialog's X, or an unknown result.
+		if s.lifetime != nil {
+			s.lifetime.cancelLauncherClose()
+		}
 		s.cancelCloseCheck()
 		return true
 	}
+}
+
+func (s *windowSession) closeState() ([]RunningBase, string, error) {
+	if s.lifetime == nil {
+		return s.cc.CloseState()
+	}
+	type outcome struct {
+		bases  []RunningBase
+		policy string
+		err    error
+	}
+	cc := s.cc
+	results := make(chan outcome, 1)
+	go func() {
+		bases, policy, err := cc.CloseState()
+		results <- outcome{bases, policy, err}
+	}()
+	timer := time.NewTimer(closeStateTimeout)
+	defer timer.Stop()
+	select {
+	case out := <-results:
+		return out.bases, out.policy, out.err
+	case <-timer.C:
+		seconds := int(closeStateTimeout / time.Second)
+		if isEnglishLang(currentLang()) {
+			return nil, "", fmt.Errorf("no response within %d seconds", seconds)
+		}
+		return nil, "", fmt.Errorf("ответ не получен за %d с", seconds)
+	}
+}
+
+func (s *windowSession) finishFailedClose(message string) {
+	s.mu.Lock()
+	s.phase = windowTerminating
+	s.mu.Unlock()
+	bringWindowToFront(s.hwnd)
+	deadline := time.AfterFunc(closeFailureNotice, func() { os.Exit(1) })
+	showNativeError(s.hwnd, message+closeFailureExitText(currentLang()), tr(currentLang(), "Ошибка"))
+	deadline.Stop()
+	procPostQuitMessage.Call(0)
+}
+
+func (s *windowSession) canActivate() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.phase == windowIdle && (s.lifetime == nil || s.lifetime.canActivateLauncher())
+}
+
+func (l *nativeWindowLifetime) canActivateLauncher() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.open == 0 && !l.closing
+}
+
+// setActivationClosing is called by the owning UI thread. A signaling process
+// can see shutdown even while that thread is waiting on a close-state check.
+func (s *windowSession) setActivationClosing(closing bool) {
+	if s.property == nil {
+		return
+	}
+	kind := mainLauncherWindow
+	if s.cc == nil {
+		kind = enterpriseLauncherWindow
+	}
+	if closing {
+		kind += closingLauncherWindow - mainLauncherWindow
+	}
+	procSetWindowProp.Call(s.hwnd, uintptr(unsafe.Pointer(s.property)), kind)
 }
 
 func (s *windowSession) beginCloseCheck() bool {
@@ -323,6 +449,7 @@ func (s *windowSession) beginCloseCheck() bool {
 		return false
 	}
 	s.phase = windowCheckingClose
+	s.setActivationClosing(true)
 	return true
 }
 
@@ -338,13 +465,14 @@ func (s *windowSession) cancelCloseCheck() {
 	s.mu.Lock()
 	if s.phase == windowCheckingClose {
 		s.phase = windowIdle
+		s.setActivationClosing(false)
 	}
 	s.mu.Unlock()
 }
 
-// startStop hides the window and starts an uncancellable coordinator call.
-// The monitor remains alive after a timeout until StopAllBases actually
-// returns; OpenWindow joins both goroutines before destroying the webview.
+// startStop hides the window and starts the database shutdown. The default
+// policy joins the stop worker. The opt-in close mode can exit after displaying
+// a timeout because the stop worker does not reference the native window.
 func (s *windowSession) startStop() {
 	s.mu.Lock()
 	if s.runEnded || s.phase != windowCheckingClose {
@@ -357,16 +485,29 @@ func (s *windowSession) startStop() {
 	s.stopTimedOut = false
 	s.timeoutAck = make(chan struct{}, 1)
 	cc := s.cc
-	s.workers.Add(2)
+	joinedStop := s.lifetime == nil
+	s.workers.Add(1)
+	if joinedStop {
+		s.workers.Add(1)
+	}
 	s.mu.Unlock()
 
 	procShowWindow.Call(s.hwnd, swHide)
 	result := make(chan stopOutcome, 1)
-	go func() {
-		defer s.workers.Done()
+	stop := func() {
 		skipped, err := cc.StopAllBases()
 		result <- stopOutcome{skipped: skipped, err: err}
-	}()
+	}
+	if joinedStop {
+		go func() {
+			defer s.workers.Done()
+			stop()
+		}()
+	} else {
+		// The coordinator owns only the server. It can finish after the UI
+		// loop returns without using a window handle or blocking shutdown.
+		go stop()
+	}
 	go func() {
 		defer s.workers.Done()
 		s.monitorStop(result)
@@ -395,7 +536,9 @@ func (s *windowSession) monitorStop(result <-chan stopOutcome) {
 		s.mu.Lock()
 		if s.runEnded || s.phase != windowStopping {
 			s.mu.Unlock()
-			<-result
+			if s.lifetime == nil {
+				<-result
+			}
 			return
 		}
 		s.stopTimedOut = true
@@ -403,10 +546,16 @@ func (s *windowSession) monitorStop(result <-chan stopOutcome) {
 		s.mu.Unlock()
 		if err := s.postWindowMessage(wmCloseStopTimeout); err != nil {
 			respondLog().Warn("не удалось показать таймаут остановки баз", "err", err)
+			if s.lifetime != nil {
+				os.Exit(1)
+			}
 			select {
 			case ack <- struct{}{}:
 			default:
 			}
+		}
+		if s.lifetime != nil {
+			return
 		}
 
 		// Do not allow a completion event to re-enter the timeout MessageBox.
@@ -452,8 +601,12 @@ func (s *windowSession) handleStopTimeout() {
 	ack := s.timeoutAck
 	s.mu.Unlock()
 
-	bringWindowToFront(s.hwnd)
 	lang := currentLang()
+	if s.lifetime != nil {
+		s.finishFailedClose(stopTimeoutReason(lang))
+		return
+	}
+	bringWindowToFront(s.hwnd)
 	showNativeError(s.hwnd, stopTimeoutErrorText(lang), tr(lang, "Ошибка"))
 	select {
 	case ack <- struct{}{}:
@@ -485,6 +638,10 @@ func (s *windowSession) handleStopFinished() {
 	}
 	s.mu.Unlock()
 
+	if s.lifetime != nil {
+		s.finishFailedClose(stopBasesErrorReason(currentLang(), err))
+		return
+	}
 	bringWindowToFront(s.hwnd)
 	if !timedOut {
 		lang := currentLang()
@@ -500,6 +657,7 @@ func (s *windowSession) handleStopFinished() {
 	s.mu.Lock()
 	if !s.runEnded && s.phase == windowStopping {
 		s.phase = windowIdle
+		s.setActivationClosing(false)
 		s.stopErr = nil
 		s.stopSkipped = nil
 		s.stopTimedOut = false
@@ -514,12 +672,24 @@ func (s *windowSession) startDoneWatcher(done <-chan struct{}) {
 	}
 	s.doneCancel = make(chan struct{})
 	s.doneExited = make(chan struct{})
+	var lastWindow <-chan struct{}
+	if s.lifetime != nil {
+		lastWindow = s.lifetime.requests
+	}
 	go func() {
 		defer close(s.doneExited)
-		select {
-		case <-done:
-			s.requestDoneTermination()
-		case <-s.doneCancel:
+		for {
+			select {
+			case <-done:
+				s.requestDoneTermination()
+				return
+			case <-lastWindow:
+				if err := s.postWindowMessage(wmLastNativeWindow); err != nil {
+					respondLog().Warn("не удалось закрыть лаунчер после последнего окна", "err", err)
+				}
+			case <-s.doneCancel:
+				return
+			}
 		}
 	}()
 }
@@ -586,30 +756,56 @@ func (s *windowSession) reset() {
 	s.mu.Unlock()
 }
 
-func closeStateErrorText(lang string, err error) string {
+func closeStateErrorReason(lang string, err error) string {
 	if isEnglishLang(lang) {
-		return "Could not check running bases:\n\n" + err.Error() +
-			"\n\nThe launcher window will remain open."
+		return "Could not check running bases:\n\n" + err.Error()
 	}
-	return "Не удалось проверить работающие базы:\n\n" + err.Error() +
-		"\n\nОкно лаунчера останется открытым."
+	return "Не удалось проверить работающие базы:\n\n" + err.Error()
+}
+
+func closeStateErrorText(lang string, err error) string {
+	return closeStateErrorReason(lang, err) + closeFailureKeepOpenText(lang)
+}
+
+func stopBasesErrorReason(lang string, err error) string {
+	if isEnglishLang(lang) {
+		return "Could not stop all bases:\n\n" + err.Error()
+	}
+	return "Не удалось остановить все базы:\n\n" + err.Error()
 }
 
 func stopBasesErrorText(lang string, err error) string {
+	return stopBasesErrorReason(lang, err) + closeFailureKeepOpenText(lang)
+}
+
+func closeFailureKeepOpenText(lang string) string {
 	if isEnglishLang(lang) {
-		return "Could not stop all bases:\n\n" + err.Error() +
-			"\n\nThe launcher window will remain open."
+		return "\n\nThe launcher window will remain open."
 	}
-	return "Не удалось остановить все базы:\n\n" + err.Error() +
-		"\n\nОкно лаунчера останется открытым."
+	return "\n\nОкно лаунчера останется открытым."
+}
+
+func closeFailureExitText(lang string) string {
+	seconds := int(closeFailureNotice / time.Second)
+	if isEnglishLang(lang) {
+		return fmt.Sprintf("\n\nThe launcher will close in %d seconds.", seconds)
+	}
+	return fmt.Sprintf("\n\nЛаунчер завершится через %d с.", seconds)
+}
+
+func stopTimeoutReason(lang string) string {
+	seconds := int(closeStopTimeout / time.Second)
+	if isEnglishLang(lang) {
+		return fmt.Sprintf("The bases did not stop within %d seconds.", seconds)
+	}
+	return fmt.Sprintf("Базы не остановились за %d секунд.", seconds)
 }
 
 func stopTimeoutErrorText(lang string) string {
-	seconds := int(closeStopTimeout / time.Second)
 	if isEnglishLang(lang) {
-		return fmt.Sprintf("The bases did not stop within %d seconds.\n\nThe launcher window will remain open until the stop operation finishes.", seconds)
+		return stopTimeoutReason(lang) + "\n\nThe launcher window will remain open until the stop operation finishes."
 	}
-	return fmt.Sprintf("Базы не остановились за %d секунд.\n\nОкно лаунчера останется открытым до завершения остановки.", seconds)
+	return stopTimeoutReason(lang) + "\n\nОкно лаунчера останется открытым до завершения остановки."
 }
 
 func isEnglishLang(lang string) bool {
