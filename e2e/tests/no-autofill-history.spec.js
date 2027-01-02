@@ -6,7 +6,7 @@
 // Chromium 109: при "off" запись не сохраняется и подсказки не запрашиваются,
 // при "one-time-code", без атрибута и у type="search" — сохраняются.
 const { test, expect } = require('@playwright/test');
-const { login, open } = require('./helpers');
+const { ADMIN, login, open } = require('./helpers');
 
 // Текстовые поля страницы, у которых браузер мог бы вести историю ввода.
 const leaks = (page) => page.evaluate(() => Array.from(document.querySelectorAll('input, textarea'))
@@ -47,10 +47,15 @@ test('у текстовых полей формы, таблицы, списка 
   expect(await leaks(page), 'список справочника').toEqual([]);
 });
 
-// Поле входа и пароль сохраняют свои значения: им автозаполнение нужно.
-test('пароль на странице профиля не превращается в off', async ({ page }) => {
+// У свежей учётной записи 2FA выключена, но в карточке пользователя
+// поля смены пароля есть независимо от состояния второго фактора.
+test('поля смены пароля сохраняют autocomplete=new-password', async ({ page }) => {
   await login(page);
-  await open(page, '/ui/profile/2fa');
-  const values = await page.evaluate(() => Array.from(document.querySelectorAll('input[type=password]')).map((el) => el.getAttribute('autocomplete')));
-  for (const v of values) expect(v).not.toBe('off');
+  await open(page, '/ui/admin/users');
+  await page.getByRole('link', { name: ADMIN.login, exact: true }).click();
+  for (const name of ['new_password', 'confirm_password']) {
+    const field = page.locator(`input[type="password"][name="${name}"]`);
+    await expect(field).toBeVisible();
+    await expect(field).toHaveAttribute('autocomplete', 'new-password');
+  }
 });
