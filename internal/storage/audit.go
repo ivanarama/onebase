@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -225,11 +226,71 @@ func AuditDiff(old, new map[string]any, entity *metadata.Entity) []FieldChange {
 		nvRaw, _ := canonicalFieldValue(new, f.Name)
 		ov := auditVal(ovRaw)
 		nv := auditVal(nvRaw)
-		if fmt.Sprintf("%v", ov) != fmt.Sprintf("%v", nv) {
+		if f.Type == metadata.FieldTypeBool {
+			ov, nv = auditBool(ov), auditBool(nv)
+		}
+		if !sameAuditValue(f, ov, nv) {
 			changes = append(changes, FieldChange{Field: f.Name, Old: ov, New: nv})
 		}
 	}
 	return changes
+}
+
+// sameAuditValue решает, остался ли реквизит прежним. Дата сравнивается как
+// момент, а не текстом: SQLite отдаёт её в UTC, форма и DSL — в местной зоне, и
+// один и тот же момент выглядел бы изменением. Точность — секунда: столько
+// хранит SQLite, а ТекущаяДатаВремя() приносит ещё и наносекунды.
+func sameAuditValue(f metadata.Field, old, new any) bool {
+	if f.Type == metadata.FieldTypeDate {
+		oldMoment, oldOK := auditMoment(old)
+		newMoment, newOK := auditMoment(new)
+		if oldOK && newOK {
+			return oldMoment.Unix() == newMoment.Unix()
+		}
+	}
+	return fmt.Sprintf("%v", old) == fmt.Sprintf("%v", new)
+}
+
+// auditBool приводит булево значение к bool: SQLite хранит его числом 0/1, и без
+// этого неизменённый флажок попадал бы в журнал как «1 → true». nil остаётся
+// nil: незаданное значение — не «ложь».
+func auditBool(v any) any {
+	switch t := v.(type) {
+	case int64:
+		return t != 0
+	case int:
+		return t != 0
+	case float64: // число из JSON
+		return t != 0
+	case string:
+		if b, err := strconv.ParseBool(strings.TrimSpace(t)); err == nil {
+			return b
+		}
+	}
+	return v
+}
+
+// auditMoment приводит значение реквизита-даты к моменту. Все виды пустой даты
+// (nil, пустой указатель, пустая строка) дают нулевое время. Строка разбирается
+// так же, как при чтении из базы: без зоны — местные стенные часы.
+func auditMoment(v any) (time.Time, bool) {
+	switch t := v.(type) {
+	case nil:
+		return time.Time{}, true
+	case time.Time:
+		return t, true
+	case *time.Time:
+		if t == nil {
+			return time.Time{}, true
+		}
+		return *t, true
+	case string:
+		if strings.TrimSpace(t) == "" {
+			return time.Time{}, true
+		}
+		return ParseRegPeriod(t)
+	}
+	return time.Time{}, false
 }
 
 // refUUIDer is satisfied by *interpreter.Ref. Kept here to avoid
