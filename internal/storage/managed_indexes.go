@@ -71,6 +71,10 @@ func (db *DB) entityIndexSchema(ctx context.Context) (string, error) {
 }
 
 func (db *DB) readEntityIndexes(ctx context.Context, table string) ([]EntityIndexDefinition, error) {
+	return db.readTableIndexes(ctx, table, true)
+}
+
+func (db *DB) readTableIndexes(ctx context.Context, table string, includePrimary bool) ([]EntityIndexDefinition, error) {
 	schema, err := db.entityIndexSchema(ctx)
 	if err != nil {
 		return nil, err
@@ -89,6 +93,9 @@ func (db *DB) readEntityIndexes(ctx context.Context, table string) ([]EntityInde
 			if err := rows.Scan(&i.Name, &i.Unique, &origin, &partial, &i.Definition); err != nil {
 				rows.Close()
 				return nil, err
+			}
+			if !includePrimary && origin == "pk" {
+				continue
 			}
 			i.Plain = origin == "c" && !partial && i.Definition != ""
 			i.Opaque = partial
@@ -165,7 +172,7 @@ func (db *DB) readEntityIndexes(ctx context.Context, table string) ([]EntityInde
  LEFT JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.att),'[]')
  FROM pg_index i JOIN pg_class t ON t.oid=i.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace
  JOIN pg_class ic ON ic.oid=i.indexrelid JOIN pg_am am ON am.oid=ic.relam
- WHERE n.nspname=$1 AND t.relname=$2 ORDER BY ic.relname`, schema, table)
+ WHERE n.nspname=$1 AND t.relname=$2 AND ($3::boolean OR NOT i.indisprimary) ORDER BY ic.relname`, schema, table, includePrimary)
 	if err != nil {
 		return nil, err
 	}

@@ -179,3 +179,48 @@ func TestPreviewCatalogMergeKeysMatrix(t *testing.T) {
 		}
 	})
 }
+func TestPreviewCatalogMergePhysicalKeysMatrix(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		cat := &metadata.Entity{Name: "Things", Kind: metadata.KindCatalog, Fields: []metadata.Field{{Name: "Amount", Type: metadata.FieldTypeNumber}}, Indexes: []metadata.IndexSpec{{Unique: true, Fields: []string{"Amount"}}}}
+		ref := graphRef("Item", cat.Name)
+		other := &metadata.Entity{Name: "Others", Kind: metadata.KindCatalog, Fields: []metadata.Field{ref}}
+		src := graphSources{entities: []*metadata.Entity{cat, other}}
+		graphMust(t, db.Migrate(ctx, src.entities))
+		for i := 1; i <= 3; i++ {
+			graphMust(t, db.Upsert(ctx, cat.Name, graphID(i), map[string]any{"Amount": i}, cat))
+			if i < 3 {
+				graphMust(t, db.Upsert(ctx, other.Name, graphID(i+3), map[string]any{"Item": graphID(i)}, other))
+			}
+		}
+		req := storage.CatalogMergeRequest{Target: graphID(1), Duplicate: graphID(2), TargetVersion: 1, DuplicateVersion: 1}
+		preview := func() *storage.CatalogMergePreview {
+			t.Helper()
+			p, err := db.PreviewCatalogMerge(ctx, src, cat.Name, req, nil)
+			graphMust(t, err)
+			return p
+		}
+		req.Resolution = map[string]storage.MergeResolution{"Amount": {Use: "value", Value: json.Number("3.0")}}
+		if p := preview(); p.CanExecute || len(p.Conflicts) != 1 || p.Conflicts[0].Kind != "unique" {
+			t.Errorf("occupied number: %+v", p)
+		}
+		req.Resolution = nil
+		before := preview()
+		_, err := db.Exec(ctx, "CREATE UNIQUE INDEX external_pair ON others(item_id,id)")
+		graphMust(t, err)
+		after := preview()
+		if !before.CanExecute || !after.CanExecute || before.Hash == after.Hash || after.Hash != preview().Hash {
+			t.Fatal("external composite index must change only the fingerprint")
+		}
+		_, err = db.Exec(ctx, "CREATE UNIQUE INDEX external_item ON others(item_id)")
+		graphMust(t, err)
+		if p := preview(); !before.CanExecute || p.Hash == before.Hash || p.CanExecute || len(p.Conflicts) != 1 || p.Conflicts[0].Object != "others" {
+			t.Errorf("external index: %+v", p)
+		}
+		_, err = db.Exec(ctx, "CREATE UNIQUE INDEX partial_item ON others(item_id) WHERE item_id IS NOT NULL")
+		graphMust(t, err)
+		if _, err = db.PreviewCatalogMerge(ctx, src, cat.Name, req, nil); err == nil {
+			t.Error("accepted partial unique index")
+		}
+	})
+}

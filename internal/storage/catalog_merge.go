@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -182,6 +183,11 @@ func (db *DB) PreviewCatalogMerge(ctx context.Context, src CatalogMergeSources, 
 			if err != nil {
 				return nil, ErrMergeRequest
 			}
+			// Match Upsert before binding the CASE arm. SQLite stores decimals as canonical text.
+			v, err = canonicalNumberArg(f, v)
+			if err != nil {
+				return nil, ErrMergeRequest
+			}
 			overrides[metadata.ColumnName(f)] = v
 		default:
 			return nil, ErrMergeRequest
@@ -272,7 +278,25 @@ func (db *DB) PreviewCatalogMerge(ctx context.Context, src CatalogMergeSources, 
 		p.Sites = append(p.Sites, MergeSite{s.ReferenceSite, len(rows), rows})
 		ids = append(ids, rows)
 	}
-	keys, err := db.mergeKeys(ctx, p, e, sources, replacements, overrides)
+	physical := map[string][]string{}
+	var extra []mergeKey
+	for table := range schema {
+		indexes, err := db.readTableIndexes(ctx, table, false)
+		if err != nil {
+			return nil, err
+		}
+		for _, idx := range indexes {
+			if !idx.Unique {
+				continue
+			}
+			if !idx.Plain || idx.Opaque {
+				return nil, fmt.Errorf("unsupported unique index %s.%s", table, idx.Name)
+			}
+			physical[table] = append(physical[table], idx.Fingerprint())
+			extra = append(extra, mergeKey{"unique", table, idx.Columns})
+		}
+	}
+	keys, err := db.mergeKeys(ctx, p, e, sources, replacements, overrides, extra)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +306,7 @@ func (db *DB) PreviewCatalogMerge(ctx context.Context, src CatalogMergeSources, 
 			p.CanExecute = false
 		}
 	}
-	data, err := json.Marshal([]any{"catalog-preview-v1", name, p, ids, schema, e.Fields, e.Indexes, keys})
+	data, err := json.Marshal([]any{"catalog-preview-v1", name, p, ids, schema, e.Fields, e.Indexes, keys, physical})
 	if err != nil {
 		return nil, err
 	}
@@ -366,7 +390,7 @@ type mergeKey struct {
 
 // Project all columns of one future key together. Two changed rows can
 // collide even when neither key currently contains the target alone.
-func (db *DB) mergeKeys(ctx context.Context, p *CatalogMergePreview, e *metadata.Entity, sources []referenceSource, refs map[string]map[string]bool, overrides map[string]any) ([]mergeKey, error) {
+func (db *DB) mergeKeys(ctx context.Context, p *CatalogMergePreview, e *metadata.Entity, sources []referenceSource, refs map[string]map[string]bool, overrides map[string]any, keys []mergeKey) ([]mergeKey, error) {
 	tables := map[string]*metadata.Entity{metadata.TableName(e.Name): e}
 	info := map[string][]string{}
 	for _, s := range sources {
@@ -386,7 +410,7 @@ func (db *DB) mergeKeys(ctx context.Context, p *CatalogMergePreview, e *metadata
 		var expr, names, nonNull []string
 		changed := false
 		for i, col := range key {
-			x := col
+			x := quoteIdent(col)
 			var cases string
 			if v, ok := overrides[col]; ok && table == metadata.TableName(e.Name) {
 				if refs[table][col] && fmt.Sprint(v) == p.Duplicate.String() {
@@ -395,10 +419,10 @@ func (db *DB) mergeKeys(ctx context.Context, p *CatalogMergePreview, e *metadata
 				cases = " WHEN id=" + bind(idArg(db.dialect, p.Target)) + " THEN " + bind(v)
 			}
 			if refs[table][col] {
-				cases += " WHEN " + col + "=" + bind(idArg(db.dialect, p.Duplicate)) + " THEN " + bind(idArg(db.dialect, p.Target))
+				cases += " WHEN " + quoteIdent(col) + "=" + bind(idArg(db.dialect, p.Duplicate)) + " THEN " + bind(idArg(db.dialect, p.Target))
 			}
 			if cases != "" {
-				x = "CASE" + cases + " ELSE " + col + " END"
+				x = "CASE" + cases + " ELSE " + quoteIdent(col) + " END"
 				changed = true
 			}
 			alias := fmt.Sprintf("k%d", i)
@@ -419,7 +443,6 @@ func (db *DB) mergeKeys(ctx context.Context, p *CatalogMergePreview, e *metadata
 		}
 		return nil
 	}
-	var keys []mergeKey
 	for table, obj := range tables {
 		indexes, err := desiredEntityIndexes(obj)
 		if err != nil {
@@ -443,7 +466,11 @@ func (db *DB) mergeKeys(ctx context.Context, p *CatalogMergePreview, e *metadata
 		if a.Table != b.Table {
 			return a.Table < b.Table
 		}
-		return strings.Join(a.Columns, ",") < strings.Join(b.Columns, ",")
+		return slices.Compare(a.Columns, b.Columns) < 0
+	})
+	// Managed indexes usually occur in both metadata and the live catalog.
+	keys = slices.CompactFunc(keys, func(a, b mergeKey) bool {
+		return a.Table == b.Table && a.Kind == b.Kind && slices.Equal(a.Columns, b.Columns)
 	})
 	for _, k := range keys {
 		if err := check(k.Table, k.Kind, k.Columns); err != nil {
