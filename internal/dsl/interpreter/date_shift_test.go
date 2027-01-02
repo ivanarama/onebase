@@ -165,8 +165,8 @@ func TestЧисло_ДатаRoundTripВосстанавливаетНулиГо�
 	}
 }
 
-// Компактное число не кодирует зону и дробную секунду: сохраняются именно
-// видимые календарные компоненты до секунд, а восстановленная зона локальная.
+// Компактное число не кодирует зону и дробную секунду: сохраняются местные
+// календарные компоненты до секунд — те же, что показывает Строка().
 func TestЧисло_ДатаRoundTripИмеетТочностьДоСекунды(t *testing.T) {
 	source := time.Date(2026, time.May, 11, 10, 30, 45, 987654321,
 		time.FixedZone("external", 7*60*60))
@@ -174,9 +174,10 @@ func TestЧисло_ДатаRoundTripИмеетТочностьДоСекунд�
   Возврат Дата(Число(Вход));
 КонецФункции`, map[string]any{"Вход": source})
 	got := back.(time.Time)
-	if got.Year() != source.Year() || got.Month() != source.Month() || got.Day() != source.Day() ||
-		got.Hour() != source.Hour() || got.Minute() != source.Minute() || got.Second() != source.Second() {
-		t.Fatalf("календарные компоненты изменились: %v -> %v", source, got)
+	want := source.In(time.Local)
+	if got.Year() != want.Year() || got.Month() != want.Month() || got.Day() != want.Day() ||
+		got.Hour() != want.Hour() || got.Minute() != want.Minute() || got.Second() != want.Second() {
+		t.Fatalf("местные календарные компоненты изменились: %v -> %v", want, got)
 	}
 	if got.Nanosecond() != 0 || got.Location() != time.Local {
 		t.Fatalf("Дата(число) должна вернуть локальную точность до секунды: %v", got)
